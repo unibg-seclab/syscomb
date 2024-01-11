@@ -17,6 +17,7 @@
 #include "syscalls.skel.h"
 
 
+static char filtering_criteria = 0;	// no filtering
 static bool first_argument = false;
 static volatile sig_atomic_t exiting = 0;
 
@@ -72,6 +73,7 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state)
 			argp_usage(state);
 		}
 		env.pid = pid;
+		filtering_criteria = 'p';
 		break;
 	case 't':
 		errno = 0;
@@ -81,6 +83,7 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state)
 			argp_usage(state);
 		}
 		env.tid = pid;
+		filtering_criteria = 't';
 		break;
 	case 'u':
 		errno = 0;
@@ -90,11 +93,13 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state)
 			argp_usage(state);
 		}
 		env.uid = uid;
+		filtering_criteria = 'u';
 		break;
 	case ARGP_KEY_ARG:
 		if (!first_argument) {
 			first_argument = true;
 			env.command_starting_idx = state->next - 1;
+			filtering_criteria = 'c';
 		}
 		break;
 	default:
@@ -182,10 +187,20 @@ int main(int argc, char **argv)
 	}
 
 	/* initialize global data (filtering options) */
-	obj->rodata->targ_tgid = env.pid;
-	obj->rodata->targ_pid = env.tid;
-	obj->rodata->targ_uid = env.uid;
-	obj->rodata->wait_comm_init = env.command_starting_idx != 0;
+	switch (filtering_criteria) {
+	case 'p':
+		obj->rodata->targ_tgid = env.pid;
+		break;
+	case 't':
+		obj->rodata->targ_pid = env.tid;
+		break;
+	case 'u':
+		obj->rodata->targ_uid = env.uid;
+		break;
+	case 'c':
+		obj->rodata->wait_comm_init = env.command_starting_idx != 0;
+		break;
+	}
 
 	err = syscalls_bpf__load(obj);
 	if (err) {
@@ -210,7 +225,7 @@ int main(int argc, char **argv)
 
 	printf("%s\n", "Tracing...");
 
-	if (env.command_starting_idx) {
+	if (filtering_criteria == 'c') {
 		pid_t pid = fork();
 		if (pid == -1) {
 			fprintf(stderr, "failed to fork current process\n");
