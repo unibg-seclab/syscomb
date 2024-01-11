@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 #include <bpf/libbpf.h>
@@ -16,6 +15,37 @@
 #include "syscalls.h"
 #include "syscalls.skel.h"
 
+const char *argp_program_version = "syscalls 0.1";
+
+static const char argp_program_doc[] =
+	"Trace open family syscalls\n"
+	"\n"
+	"USAGE: syscalls [-h] [-v] [-d DURATION] [-p PID] [-t TID] [-u UID]\n"
+	"                [COMMAND ...]\n"
+	"\n"
+	"EXAMPLES:\n"
+	"    ./syscalls            # trace all syscalls\n"
+	"    ./syscalls -d 10      # trace for 10 seconds only\n"
+	"    ./syscalls -p 181     # only trace PID 181\n"
+	"    ./syscalls -t 123     # only trace TID 123\n"
+	"    ./syscalls -u 1000    # only trace UID 1000\n"
+	"    ./syscalls -- ls -l   # only trace current command\n"
+	"";
+
+static const struct argp_option opts[] = {
+	{ "duration", 'd', "DURATION", 0, "Duration to trace"},
+	{ NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
+	{ "pid", 'p', "PID", 0, "Process ID to trace" },
+	{ "tid", 't', "TID", 0, "Thread ID to trace" },
+	{ "uid", 'u', "UID", 0, "User ID to trace" },
+	{ "verbose", 'v', NULL, 0, "Verbose debug output" },
+	{},
+};
+
+static const struct timespec sleep_duration = {
+	.tv_sec = 0,
+	.tv_nsec = 100 * 1000000
+};
 
 static char filtering_criteria = 0;	// no filtering
 static bool first_argument = false;
@@ -25,40 +55,25 @@ static struct env {
 	pid_t pid;
 	pid_t tid;
 	uid_t uid;
+	long duration;
 	bool verbose;
 	int command_starting_idx;
 } env = { .uid = INVALID_UID };
 
-const char *argp_program_version = "syscalls 0.1";
-const char *argp_program_bug_address =
-	"https://github.com/iovisor/bcc/tree/master/libbpf-tools";
-const char argp_program_doc[] =
-	"Trace open family syscalls\n"
-	"\n"
-	"USAGE: syscalls [-h] [-v] [-p PID] [-t TID] [-u UID] [COMMAND ...]\n"
-	"\n"
-	"EXAMPLES:\n"
-	"    ./syscalls            # trace all syscalls\n"
-	"    ./syscalls -p 181     # only trace PID 181\n"
-	"    ./syscalls -t 123     # only trace TID 123\n"
-	"    ./syscalls -u 1000    # only trace UID 1000\n"
-	"    ./syscalls -- ls -l   # only trace current command\n"
-	"";
-
-static const struct argp_option opts[] = {
-	{ NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
-	{ "pid", 'p', "PID", 0, "Process ID to trace" },
-	{ "tid", 't', "TID", 0, "Thread ID to trace" },
-	{ "uid", 'u', "UID", 0, "User ID to trace" },
-	{ "verbose", 'v', NULL, 0, "Verbose debug output" },
-	{},
-};
-
 static error_t parse_arg(int key, char *arg, struct argp_state *state)
 {
-	long int pid, uid;
+	long pid, uid, duration;
 
 	switch (key) {
+	case 'd':
+		errno = 0;
+		duration = strtol(arg, NULL, 10);
+		if (errno || duration <= 0) {
+			fprintf(stderr, "Invalid duration: %s\n", arg);
+			argp_usage(state);
+		}
+		env.duration = duration;
+		break;
 	case 'h':
 		argp_usage(state);
 		break;
@@ -166,10 +181,10 @@ int main(int argc, char **argv)
 		.doc = argp_program_doc,
 	};
 	struct syscalls_bpf *obj;
-	__u64 time_end = 0;
 	int err, zero = 0;
 	uint8_t empty_bitmap[NOF_SYSCALLS];
 	uint8_t *syscalls;
+	time_t time_end;
 
 	err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
 	if (err)
@@ -255,10 +270,16 @@ int main(int argc, char **argv)
 		goto output;
 	}
 
-	/* main: poll */
+	if (env.duration) {
+		time_end = time(NULL) + env.duration;
+	}
+
+	/* main */
 	while (!exiting) {
-		struct timespec duration = { .tv_sec = 0, .tv_nsec = 100 * 1000000 };
-		nanosleep(&duration, NULL);
+		nanosleep(&sleep_duration, NULL);
+		if (env.duration && time(NULL) > time_end) {
+			goto output;
+		}
 	}
 
 output:
