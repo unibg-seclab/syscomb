@@ -1,0 +1,182 @@
+/*
+ * Copyright 2024 Unibg Seclab (https://seclab.unibg.it)
+ * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+ */
+
+#include <vmlinux.h>
+#include <bpf/bpf_helpers.h>
+#include <bpf/bpf_tracing.h>
+#include "syscalls.h"
+
+const volatile pid_t targ_pid = 0;
+const volatile pid_t targ_tgid = 0;
+const volatile uid_t targ_uid = 0;
+const volatile bool wait_comm_init = 0;
+
+pid_t targ_comm_pid = 0;
+bool enable_comm_tracing = false;
+
+// TODO: allow to configure max_entries from userspace
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__type(key, u64);
+	__type(value, u8[NOF_SYSCALLS]);
+	__uint(max_entries, 1024);
+} tracee_syscalls_map SEC(".maps");
+
+/*
+ * Get PID of the child process
+*/
+SEC("uprobe//proc/self/exe:attach_tracer")
+void BPF_UPROBE(attach_tracer) {
+	targ_comm_pid = bpf_get_current_pid_tgid();
+}
+
+/*
+ * Add task to the tracee task set and efficiently initialize the syscall
+ * bitmap
+*/
+int add_tracee_task(u64 id) {
+	u64 zero = 0;
+	u8 *empty_bitmap;
+
+	empty_bitmap = bpf_map_lookup_elem(&tracee_syscalls_map, &zero);
+	if (!empty_bitmap) {
+		bpf_printk("Error retrieving empty bitmap");
+		return 1;
+	}
+
+	return bpf_map_update_elem(&tracee_syscalls_map, &id, empty_bitmap, BPF_NOEXIST);
+}
+
+/*
+ * Enable tracing after the execution of execve for the child process finishes
+ * successfully
+*/
+int do_sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
+	u64 id;
+	pid_t pid;
+	long err;
+	
+	if (wait_comm_init && targ_comm_pid) {
+		id = bpf_get_current_pid_tgid();
+		pid = id; // extract pid from tgid and pid
+		if (targ_comm_pid == pid && !ctx->ret) {
+			enable_comm_tracing = true;
+			// Mark current task as a tracee
+			err = add_tracee_task(id);
+			if (err) {
+				bpf_printk("Error adding task to the tracee task set");
+			}
+		}
+	}
+	return 0;
+}
+
+SEC("tracepoint/syscalls/sys_exit_execve")
+int tracepoint__syscalls__sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
+	return do_sys_exit_execve(ctx);
+}
+
+SEC("tracepoint/syscalls/sys_exit_execveat")
+int tracepoint__syscalls__sys_exit_execveat(struct trace_event_raw_sys_exit *ctx) {
+	return do_sys_exit_execve(ctx);
+}
+
+/*
+ * Inherit tracee status from the parent task
+*/
+SEC("tp_btf/sched_process_fork")
+void BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
+              struct task_struct *child) {
+	void *is_tracee;
+	u64 parent_id, child_id;
+	long err;
+	
+	parent_id = ((u64)parent->tgid << 32) + parent->pid;
+	is_tracee = bpf_map_lookup_elem(&tracee_syscalls_map, &parent_id);
+    if (is_tracee) {
+		child_id = ((u64)child->tgid << 32) + child->pid;
+		err = add_tracee_task(child_id);
+		if (err) {
+			bpf_printk("Error adding task to the tracee task set");
+		}
+	}
+}
+
+// /*
+//  * Disable tracing of the current task. It is used on process exit to free
+//  * any tracing configuration associated with the pid of the process.
+//  */
+// SEC("tp_btf/sched_process_exit")
+// void BPF_PROG(tracepoint__sched__sched_process_exit, struct task_struct *task) {
+// 	u64 id = ((u64)task->tgid << 32) + task->pid;
+// 	bpf_map_delete_elem(&tracee_syscalls_map, &id);
+// }
+
+static __always_inline bool valid_uid(uid_t uid) {
+	return uid != INVALID_UID;
+}
+
+static __always_inline bool to_trace(u64 id) {
+	u32 tgid, pid, uid;
+	/* use kernel terminology here for tgid/pid: */
+	tgid = id >> 32;
+	pid = id;
+
+	/* filters */
+	if (wait_comm_init && (!targ_comm_pid || targ_comm_pid != pid ||
+			!enable_comm_tracing))
+		return false;
+	if (targ_tgid && targ_tgid != tgid)
+		return false;
+	if (targ_pid && targ_pid != pid)
+		return false;
+	if (valid_uid(targ_uid)) {
+		uid = (u32)bpf_get_current_uid_gid();
+		if (targ_uid != uid) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
+	u64 id = bpf_get_current_pid_tgid();
+	*syscalls = bpf_map_lookup_elem(&tracee_syscalls_map, &id);
+	if (*syscalls) {
+		return 0;
+	}
+
+	if (to_trace(id)) {
+		long err = add_tracee_task(id);
+		if (err) {
+			bpf_printk("Error adding task to the tracee task set");
+			return err;
+		}
+		*syscalls = bpf_map_lookup_elem(&tracee_syscalls_map, &id);
+		return 0;
+	}
+
+	return 0;
+}
+
+SEC("tracepoint/raw_syscalls/sys_enter")
+int tracepoint__raw_syscalls__sys_enter(struct trace_event_raw_sys_enter *ctx) {
+	u8 *syscalls;
+	int err = get_current_syscall_bitmap(&syscalls);
+	if (err) {
+		return 0;
+	}
+
+	if (syscalls) {
+		long syscall_id = ctx->id;
+		if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS) {
+			syscalls[syscall_id] = true;
+		}
+	}
+
+	return 0;
+}
+
+char LICENSE[] SEC("license") = "GPL";
