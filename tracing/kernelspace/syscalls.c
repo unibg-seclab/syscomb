@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <bpf/libbpf.h>
@@ -60,8 +61,7 @@ static struct env {
 	int command_starting_idx;
 } env = { .uid = INVALID_UID };
 
-static error_t parse_arg(int key, char *arg, struct argp_state *state)
-{
+static error_t parse_arg(int key, char *arg, struct argp_state *state) {
 	long pid, uid, duration;
 
 	switch (key) {
@@ -124,15 +124,13 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state)
 }
 
 static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
-			   va_list args)
-{
+			   va_list args) {
 	if (level == LIBBPF_DEBUG && !env.verbose)
 		return 0;
 	return vfprintf(stderr, format, args);
 }
 
-static void sig_int(int signo)
-{
+static void sig_int(int signo) {
 	exiting = 1;
 }
 
@@ -172,8 +170,7 @@ int get_syscalls(struct syscalls_bpf* obj, uint8_t* syscalls) {
 	return 0;
 }
 
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
 	LIBBPF_OPTS(bpf_object_open_opts, open_opts);
 	static const struct argp argp = {
 		.options = opts,
@@ -189,9 +186,6 @@ int main(int argc, char **argv)
 	err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
 	if (err)
 		return err;
-
-	// TODO: Handle explicity that specifying tgid, pid, uid and command are
-	// exclusive choices
 
 	libbpf_set_print(libbpf_print_fn);
 
@@ -240,8 +234,9 @@ int main(int argc, char **argv)
 
 	printf("%s\n", "Tracing...");
 
+	pid_t pid;
 	if (filtering_criteria == 'c') {
-		pid_t pid = fork();
+		pid = fork();
 		if (pid == -1) {
 			fprintf(stderr, "failed to fork current process\n");
 			goto cleanup;
@@ -262,9 +257,9 @@ int main(int argc, char **argv)
 	}
 
 	// Parent process
-	// TODO: Consider changing exiting criteria when exec subcommand
-	if (signal(SIGINT, sig_int) == SIG_ERR) {
-		fprintf(stderr, "can't set signal handler: %s\n",
+	if (signal(SIGINT, sig_int) == SIG_ERR || (filtering_criteria == 'c' &&
+			signal(SIGCHLD, sig_int) == SIG_ERR)) {
+		fprintf(stderr, "failed to set signal handler: %s\n",
 			strerror(errno));
 		err = 1;
 		goto output;
@@ -274,7 +269,6 @@ int main(int argc, char **argv)
 		time_end = time(NULL) + env.duration;
 	}
 
-	/* main */
 	while (!exiting) {
 		nanosleep(&sleep_duration, NULL);
 		if (env.duration && time(NULL) > time_end) {
