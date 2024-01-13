@@ -1,0 +1,79 @@
+apiVersion: security-profiles-operator.x-k8s.io/v1beta1
+kind: SeccompProfile
+metadata:
+  name: benchmark-loop
+spec:
+  architectures:
+  - SCMP_ARCH_X86_64
+  - SCMP_ARCH_X86
+  - SCMP_ARCH_X32
+  defaultAction: SCMP_ACT_ERRNO
+  syscalls:
+  - action: SCMP_ACT_ALLOW
+    names:
+    - access
+    - arch_prctl
+    - brk
+    - capget
+    - capset
+    - chdir
+    - clock_gettime
+    - clone
+    - close
+    - connect
+    - dup
+    - dup2
+    - epoll_ctl
+    - epoll_pwait
+    - execve
+    - exit_group
+    - faccessat2
+    - fadvise64
+    - fcntl
+    - fstat
+    - fstatfs
+    - futex
+    - getcwd
+    - getdents64
+    - getegid
+    - geteuid
+    - getgid
+    - getpgrp
+    - getpid
+    - getppid
+    - getrandom
+    - getuid
+    - ioctl
+    - lseek
+    - lstat
+    - mkdir
+    - mmap
+    - mount
+    - mprotect
+    - munmap
+    - nanosleep
+    - newfstatat
+    - openat
+    - pipe
+    - prctl
+    - pread64
+    - prlimit64
+    - read
+    - readlink
+    - rseq
+    - rt_sigaction
+    - rt_sigprocmask
+    - rt_sigreturn
+    - set_robust_list
+    - set_tid_address
+    - setgid
+    - setgroups
+    - setuid
+    - socket
+    - stat
+    - statfs
+    - sysinfo
+    - uname
+    - vfork
+    - wait4
+    - write

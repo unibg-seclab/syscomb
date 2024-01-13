@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: benchmark
+spec:
+  securityContext:
+    seccompProfile:
+      type: Unconfined
+  containers:
+  - name: benchmark
+    image: benchmark:0.1.0
+    imagePullPolicy: IfNotPresent
+  restartPolicy: Never

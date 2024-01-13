@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: benchmark-loop
+spec:
+  securityContext:
+    seccompProfile:
+      type: Localhost
+      localhostProfile: operator/gadget/benchmark-loop.json
+  containers:
+  - name: benchmark-loop
+    image: benchmark-loop:0.1.0
+    imagePullPolicy: IfNotPresent
