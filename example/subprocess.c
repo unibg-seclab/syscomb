@@ -7,5 +7,5 @@
 
 int main () {
     system("ls -l");
-    return(0);
+    return 0;
 } 
