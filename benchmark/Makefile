@@ -1,6 +1,6 @@
 $(call allow-override,CC,$(CROSS_COMPILE)cc)
 
-APPS = benchmark
+APPS = benchmark benchmark-loop
 
 .PHONY: all
 all: $(APPS)
