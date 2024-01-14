@@ -1,0 +1,19 @@
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: pod-clock-killer
+spec:
+  podSelector:
+    matchLabels:
+      app: benchmark-loop
+  kprobes:
+  - call: list:syscalls-to-block
+    selectors:
+    - matchActions:
+      - action: Sigkill
+#       - action: NoPost  # suppresss event for performance
+  lists:
+  - name: syscalls-to-block
+    type: syscalls
+    values:
+    - sys_clock_gettime
