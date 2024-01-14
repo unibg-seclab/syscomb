@@ -4,10 +4,8 @@ To test the performance of ptrace-based tracing solutions, we rely on the use
 of `strace` a diagnostic, debugging and instructional userspace utility for
 Linux.
 
->NOTE: To generate the seccomp policy starting from the activity trace we use
-> some of the tools of the Minijail project
 
-## Tracing and seccomp policy generation
+## Tracing
 
 Trace the syscalls invoked by the command:
 
@@ -15,8 +13,10 @@ Trace the syscalls invoked by the command:
 strace -f -e raw=all -o <OUTPUT> -- <COMMAND>
 ```
 
-Generate the human-readable seccomp policy from the activity trace produced by
-`strace`:
+# Seccomp policy generation
+
+To generate the human-readable seccomp policy starting from the activity trace
+we use a tool of the Minijail project.
 
 ```shell
 ./tools/generate_seccomp_policy.py "${output}.strace" > "${output}.policy"
