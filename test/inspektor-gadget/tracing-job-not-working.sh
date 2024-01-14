@@ -1,6 +1,6 @@
 #!/bin/bash
 
-kind create cluster --name=ig --config=../kind-config.yaml
+kind create cluster --config=kind-config.yaml --name=ig --wait=30s
 
 echo -e '\n[*] Build benchmark image'
 docker build -t benchmark:0.1.0 ../../benchmark

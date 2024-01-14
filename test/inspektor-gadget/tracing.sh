@@ -1,6 +1,6 @@
 #!/bin/bash
 
-kind create cluster --name=ig --config=../kind-config.yaml
+kind create cluster --config=kind-config.yaml --name=ig --wait=30s
 
 echo -e '\n[*] Build benchmark-loop image'
 docker build -f ../../benchmark/Dockerfile.loop -t benchmark-loop:0.1.0 ../../benchmark
@@ -30,4 +30,3 @@ kubectl gadget advise seccomp-profile stop $(cat ig.token)
 kubectl delete -f ../../benchmark/unconfined-benchmark-loop.yaml
 
 kind delete cluster --name ig
-
