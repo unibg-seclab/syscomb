@@ -15,3 +15,8 @@ for information about the tools it provides.
 > NOTE: In case you are worndering how to generate the constants.json file
 > encoding an accurate list of all the syscalls of the current system, one of the
 > Minijail tools is the answer.
+
+> ADDITIONAL NOTE: The list of all the syscalls produced by Minijail does not
+> seem to be as accurate as initially thought. Indeed, by looking at the BTF
+> entries Tetragon detects some syscalls that Minijail misses (although missing
+> a pletora of other ones).

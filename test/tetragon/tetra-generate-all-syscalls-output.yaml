@@ -1,0 +1,993 @@
+kind: TracingPolicy
+metadata:
+  creationTimestamp: "2024-01-15T11:03:31Z"
+  name: syscalls
+spec:
+  kprobes:
+  - call: sys_settimeofday
+    return: false
+    syscall: true
+  - call: sys_execveat
+    return: false
+    syscall: true
+  - call: sys_io_pgetevents
+    return: false
+    syscall: true
+  - call: sys_munmap
+    return: false
+    syscall: true
+  - call: sys_recvmsg
+    return: false
+    syscall: true
+  - call: sys_fsync
+    return: false
+    syscall: true
+  - call: sys_migrate_pages
+    return: false
+    syscall: true
+  - call: sys_symlinkat
+    return: false
+    syscall: true
+  - call: sys_rt_sigaction
+    return: false
+    syscall: true
+  - call: sys_getdents
+    return: false
+    syscall: true
+  - call: sys_getsid
+    return: false
+    syscall: true
+  - call: sys_fremovexattr
+    return: false
+    syscall: true
+  - call: sys_rt_tgsigqueueinfo
+    return: false
+    syscall: true
+  - call: sys_lstat
+    return: false
+    syscall: true
+  - call: sys_madvise
+    return: false
+    syscall: true
+  - call: sys_lchown
+    return: false
+    syscall: true
+  - call: sys_process_vm_writev
+    return: false
+    syscall: true
+  - call: sys_io_uring_register
+    return: false
+    syscall: true
+  - call: sys_quotactl_fd
+    return: false
+    syscall: true
+  - call: sys_io_getevents
+    return: false
+    syscall: true
+  - call: sys_remap_file_pages
+    return: false
+    syscall: true
+  - call: sys_epoll_ctl
+    return: false
+    syscall: true
+  - call: sys_mkdirat
+    return: false
+    syscall: true
+  - call: sys_pwrite64
+    return: false
+    syscall: true
+  - call: sys_chdir
+    return: false
+    syscall: true
+  - call: sys_exit_group
+    return: false
+    syscall: true
+  - call: sys_fanotify_mark
+    return: false
+    syscall: true
+  - call: sys_renameat2
+    return: false
+    syscall: true
+  - call: sys_connect
+    return: false
+    syscall: true
+  - call: sys_uname
+    return: false
+    syscall: true
+  - call: sys_clock_getres
+    return: false
+    syscall: true
+  - call: sys_setrlimit
+    return: false
+    syscall: true
+  - call: sys_membarrier
+    return: false
+    syscall: true
+  - call: sys_pwritev2
+    return: false
+    syscall: true
+  - call: sys_io_uring_enter
+    return: false
+    syscall: true
+  - call: sys_shmdt
+    return: false
+    syscall: true
+  - call: sys_fchmod
+    return: false
+    syscall: true
+  - call: sys_sendmmsg
+    return: false
+    syscall: true
+  - call: sys_epoll_pwait
+    return: false
+    syscall: true
+  - call: sys_getitimer
+    return: false
+    syscall: true
+  - call: sys_sendto
+    return: false
+    syscall: true
+  - call: sys_setpgid
+    return: false
+    syscall: true
+  - call: sys_readv
+    return: false
+    syscall: true
+  - call: sys_set_mempolicy
+    return: false
+    syscall: true
+  - call: sys_mq_notify
+    return: false
+    syscall: true
+  - call: sys_tgkill
+    return: false
+    syscall: true
+  - call: sys_eventfd2
+    return: false
+    syscall: true
+  - call: sys_fsopen
+    return: false
+    syscall: true
+  - call: sys_unlink
+    return: false
+    syscall: true
+  - call: sys_setfsgid
+    return: false
+    syscall: true
+  - call: sys_epoll_create
+    return: false
+    syscall: true
+  - call: sys_semtimedop
+    return: false
+    syscall: true
+  - call: sys_socketpair
+    return: false
+    syscall: true
+  - call: sys_setgid
+    return: false
+    syscall: true
+  - call: sys_sched_setparam
+    return: false
+    syscall: true
+  - call: sys_munlockall
+    return: false
+    syscall: true
+  - call: sys_quotactl
+    return: false
+    syscall: true
+  - call: sys_bpf
+    return: false
+    syscall: true
+  - call: sys_io_cancel
+    return: false
+    syscall: true
+  - call: sys_get_mempolicy
+    return: false
+    syscall: true
+  - call: sys_unlinkat
+    return: false
+    syscall: true
+  - call: sys_rt_sigpending
+    return: false
+    syscall: true
+  - call: sys_get_thread_area
+    return: false
+    syscall: true
+  - call: sys_clock_nanosleep
+    return: false
+    syscall: true
+  - call: sys_kexec_load
+    return: false
+    syscall: true
+  - call: sys_ioprio_get
+    return: false
+    syscll: true
+  - call: sys_kill
+    return: false
+    syscall: true
+  - call: sys_getresuid
+    return: false
+    syscall: true
+  - call: sys_name_to_handle_at
+    return: false
+    syscall: true
+  - call: sys_timer_create
+    return: false
+    syscall: true
+  - call: sys_sched_getattr
+    return: false
+    syscall: true
+  - call: sys_preadv2
+    return: false
+    syscall: true
+  - call: sys_semctl
+    return: false
+    syscall: true
+  - call: sys_readlink
+    return: false
+    syscall: true
+  - call: sys_getrlimit
+    return: false
+    syscall: true
+  - call: sys_sendfile
+    return: false
+    syscall: true
+  - call: sys_truncate
+    return: false
+    syscall: true
+  - call: sys_landlock_add_rule
+    return: false
+    syscall: true
+  - call: sys_ioctl
+    return: false
+    syscall: true
+  - call: sys_mknod
+    return: false
+    syscall: true
+  - call: sys_acct
+    return: false
+    syscall: true
+  - call: sys_getsockname
+    return: false
+    syscall: true
+  - call: sys_exit
+    return: false
+    syscall: true
+  - call: sys_fallocate
+    return: false
+    syscall: true
+  - call: sys_inotify_init1
+    return: false
+    syscall: true
+  - call: sys_perf_event_open
+    return: false
+    syscall: true
+  - call: sys_pidfd_open
+    return: false
+    syscall: true
+  - call: sys_dup
+    return: false
+    syscall: true
+  - call: sys_ioperm
+    return: false
+    syscall: true
+  - call: sys_setxattr
+    return: false
+    syscall: true
+  - call: sys_waitid
+    return: false
+    syscall: true
+  - call: sys_pwritev
+    return: false
+    syscall: true
+  - call: sys_fdatasync
+    return: false
+    syscall: true
+  - call: sys_getdents64
+    return: false
+    syscall: true
+  - call: sys_clock_settime
+    return: false
+    syscall: true
+  - call: sys_flistxattr
+    return: false
+    syscall: true
+  - call: sys_inotify_init
+    return: false
+    syscall: true
+  - call: sys_setsockopt
+    return: false
+    syscall: true
+  - call: sys_getpriority
+    return: false
+    syscall: true
+  - call: sys_readahead
+    return: false
+    syscall: true
+  - call: sys_newfstatat
+    return: false
+    syscall: true
+  - call: sys_set_robust_list
+    return: false
+    syscall: true
+  - call: sys_dup3
+    return: false
+    syscall: true
+  - call: sys_accept
+    return: false
+    syscall: true
+  - call: sys_wait4
+    return: false
+    syscall: true
+  - call: sys_add_key
+    return: false
+    syscall: true
+  - call: sys_sync_file_range
+    return: false
+    syscall: true
+  - call: sys_times
+    return: false
+    syscall: true
+  - call: sys_statfs
+    return: false
+    syscall: true
+  - call: sys_timer_getoverrun
+    return: false
+    syscall: true
+  - call: sys_sched_getaffinity
+    return: false
+    syscall: true
+  - call: sys_timer_delete
+    return: false
+    syscall: true
+  - call: sys_signalfd4
+    return: false
+    syscall: true
+  - call: sys_mount_setattr
+    return: false
+    syscall: true
+  - call: sys_process_mrelease
+    return: false
+    syscall: true
+  - call: sys_setresgid
+    return: false
+    syscall: true
+  - call: sys_setdomainname
+    return: false
+    syscall: true
+  - call: sys_ppoll
+    return: false
+    syscall: true
+  - call: sys_tee
+    return: false
+    syscall: true
+  - call: sys_clone3
+    return: false
+    syscall: true
+  - call: sys_rt_sigqueueinfo
+    return: false
+    syscall: true
+  - call: sys_munlock
+    return: false
+    syscall: true
+  - call: sys_chroot
+    return: false
+    syscall: true
+  - call: sys_io_submit
+    return: false
+    syscall: true
+  - call: sys_mq_open
+    return: false
+    syscall: true
+  - call: sys_mq_unlink
+    return: false
+    syscall: true
+  - call: sys_pidfd_send_signal
+    return: false
+    syscall: true
+  - call: sys_write
+    return: false
+    syscall: true
+  - call: sys_recvfrom
+    return: false
+    syscall: true
+  - call: sys_pivot_root
+    return: false
+    syscall: true
+  - call: sys_listxattr
+    return: false
+    syscall: true
+  - call: sys_mknodat
+    return: false
+    syscall: true
+  - call: sys_rseq
+    return: false
+    syscall: true
+  - call: sys_semop
+    return: false
+    syscall: true
+  - call: sys_msgget
+    return: false
+    syscall: true
+  - call: sys_ftruncate
+    return: false
+    syscall: true
+  - call: sys_mq_timedreceive
+    return: false
+    syscall: true
+  - call: sys_unshare
+    return: false
+    syscall: true
+  - call: sys_splice
+    return: false
+    syscall: true
+  - call: sys_shutdown
+    return: false
+    syscall: true
+  - call: sys_setreuid
+    return: false
+    syscall: true
+  - call: sys_sched_getscheduler
+    return: false
+    syscall: true
+  - call: sys_setfsuid
+    return: false
+    syscall: true
+  - call: sys_epoll_wait
+    return: false
+    syscall: true
+  - call: sys_stat
+    return: false
+    syscall: true
+  - call: sys_shmget
+    return: false
+    syscall: true
+  - call: sys_arch_prctl
+    return: false
+    syscall: true
+  - call: sys_delete_module
+    return: false
+    syscall: true
+  - call: sys_faccessat2
+    return: false
+    syscall: true
+  - call: sys_lseek
+    return: false
+    syscall: true
+  - call: sys_brk
+    return: false
+    syscall: true
+  - call: sys_fsmount
+    return: false
+    syscall: true
+  - call: sys_openat2
+    return: false
+    syscall: true
+  - call: sys_shmat
+    return: false
+    syscall: true
+  - call: sys_sethostname
+    return: false
+    syscall: true
+  - call: sys_timerfd_settime
+    return: false
+    syscall: true
+  - call: sys_sched_get_priority_max
+    return: false
+    syscall: true
+  - call: sys_inotify_add_watch
+    return: false
+    syscall: true
+  - call: sys_mprotect
+    return: false
+    syscall: true
+  - call: sys_getresgid
+    return: false
+    syscall: true
+  - call: sys_capget
+    return: false
+    syscall: true
+  - call: sys_ioprio_set
+    return: false
+    syscall: true
+  - call: sys_recvmmsg
+    return: false
+    syscall: true
+  - call: sys_msgsnd
+    return: false
+    syscall: true
+  - call: sys_setgroups
+    return: false
+    syscall: true
+  - call: sys_timer_gettime
+    return: false
+    syscall: true
+  - call: sys_signalfd
+    return: false
+    syscall: true
+  - call: sys_setns
+    return: false
+    syscall: true
+  - call: sys_process_vm_readv
+    return: false
+    syscall: true
+  - call: sys_rt_sigsuspend
+    return: false
+    syscall: true
+  - call: sys_ustat
+    return: false
+    syscall: true
+  - call: sys_mbind
+    return: false
+    syscall: true
+  - call: sys_lremovexattr
+    return: false
+    syscall: true
+  - call: sys_open_by_handle_at
+    return: false
+    syscall: true
+  - call: sys_open_tree
+    return: false
+    syscall: true
+  - call: sys_close
+    return: false
+    syscall: true
+  - call: sys_setitimer
+    return: false
+    syscall: true
+  - call: sys_lgetxattr
+    return: false
+    syscall: true
+  - call: sys_accept4
+    return: false
+    syscall: true
+  - call: sys_userfaultfd
+    return: false
+    syscall: true
+  - call: sys_pread64
+    return: false
+    syscall: true
+  - call: sys_access
+    return: false
+    syscall: true
+  - call: sys_ptrace
+    return: false
+    syscall: true
+  - call: sys_lsetxattr
+    return: false
+    syscall: true
+  - call: sys_mq_timedsend
+    return: false
+    syscall: true
+  - call: sys_get_robust_list
+    return: false
+    syscall: true
+  - call: sys_semget
+    return: false
+    syscall: true
+  - call: sys_msgrcv
+    return: false
+    syscall: true
+  - call: sys_fchown
+    return: false
+    syscall: true
+  - call: sys_mlock2
+    return: false
+    syscall: true
+  - call: sys_getrandom
+    return: false
+    syscall: true
+  - call: sys_close_range
+    return: false
+    syscall: true
+  - call: sys_sched_getparam
+    return: false
+    syscall: true
+  - call: sys_prctl
+    return: false
+    syscall: true
+  - call: sys_clock_adjtime
+    return: false
+    syscall: true
+  - call: sys_sigaltstack
+    return: false
+    syscall: true
+  - call: sys_fchownat
+    return: false
+    syscall: true
+  - call: sys_pipe2
+    return: false
+    syscall: true
+  - call: sys_epoll_pwait2
+    return: false
+    syscall: true
+  - call: sys_select
+    return: false
+    syscall: true
+  - call: sys_rmdir
+    return: false
+    syscall: true
+  - call: sys_syslog
+    return: false
+    syscall: true
+  - call: sys_sched_setaffinity
+    return: false
+    syscall: true
+  - call: sys_renameat
+    return: false
+    syscall: true
+  - call: sys_pidfd_getfd
+    return: false
+    syscall: true
+  - call: sys_clock_gettime
+    return: false
+    syscall: true
+  - call: sys_mmap
+    return: false
+    syscall: true
+  - call: sys_setpriority
+    return: false
+    syscall: true
+  - call: sys_mlock
+    return: false
+    syscall: true
+  - call: sys_chmod
+    return: false
+    syscall: true
+  - call: sys_fchmodat
+    return: false
+    syscall: true
+  - call: sys_fanotify_init
+    return: false
+    syscall: true
+  - call: sys_kcmp
+    return: false
+    syscall: true
+  - call: sys_kexec_file_load
+    return: false
+    syscall: true
+  - call: sys_read
+    return: false
+    syscall: true
+  - call: sys_socket
+    return: false
+    syscall: true
+  - call: sys_execve
+    return: false
+    syscall: true
+  - call: sys_timer_settime
+    return: false
+    syscall: true
+  - call: sys_pkey_free
+    return: false
+    syscall: true
+  - call: sys_fspick
+    return: false
+    syscall: true
+  - call: sys_uselib
+    return: false
+    syscall: true
+  - call: sys_sched_setscheduler
+    return: false
+    syscall: true
+  - call: sys_llistxattr
+    return: false
+    syscall: true
+  - call: sys_reboot
+    return: false
+    syscall: true
+  - call: sys_removexattr
+    return: false
+    syscall: true
+  - call: sys_utimes
+    return: false
+    syscall: true
+  - call: sys_readlinkat
+    return: false
+    syscall: true
+  - call: sys_seccomp
+    return: false
+    syscall: true
+  - call: sys_flock
+    return: false
+    syscall: true
+  - call: sys_getgroups
+    return: false
+    syscall: true
+  - call: sys_capset
+    return: false
+    syscall: true
+  - call: sys_fsetxattr
+    return: false
+    syscall: true
+  - call: sys_inotify_rm_watch
+    return: false
+    syscall: true
+  - call: sys_openat
+    return: false
+    syscall: true
+  - call: sys_fstat
+    return: false
+    syscall: true
+  - call: sys_mlockall
+    return: false
+    syscall: true
+  - call: sys_swapoff
+    return: false
+    syscall: true
+  - call: sys_prlimit64
+    return: false
+    syscall: true
+  - call: sys_finit_module
+    return: false
+    syscall: true
+  - call: sys_writev
+    return: false
+    syscall: true
+  - call: sys_mq_getsetattr
+    return: false
+    syscall: true
+  - call: sys_set_thread_area
+    return: false
+    syscall: true
+  - call: sys_memfd_create
+    return: false
+    syscall: true
+  - call: sys_alarm
+    return: false
+    syscall: true
+  - call: sys_getsockopt
+    return: false
+    syscall: true
+  - call: sys_sched_rr_get_interval
+    return: false
+    syscall: true
+  - call: sys_io_setup
+    return: false
+    syscall: true
+  - call: sys_set_tid_address
+    return: false
+    syscall: true
+  - call: sys_creat
+    return: false
+    syscall: true
+  - call: sys_iopl
+    return: false
+    syscall: true
+  - call: sys_futex
+    return: false
+    syscall: true
+  - call: sys_shmctl
+    return: false
+    syscall: true
+  - call: sys_sendmsg
+    return: false
+    syscall: true
+  - call: sys_fcntl
+    return: false
+    syscall: true
+  - call: sys_move_pages
+    return: false
+    syscall: true
+  - call: sys_getcpu
+    return: false
+    syscall: true
+  - call: sys_sched_setattr
+    return: false
+    syscall: true
+  - call: sys_io_uring_setup
+    return: false
+    syscall: true
+  - call: sys_setresuid
+    return: false
+    syscall: true
+  - call: sys_init_module
+    return: false
+    syscall: true
+  - call: sys_request_key
+    return: false
+    syscall: true
+  - call: sys_fadvise64
+    return: false
+    syscall: true
+  - call: sys_statx
+    return: false
+    syscall: true
+  - call: sys_msync
+    return: false
+    syscall: true
+  - call: sys_getcwd
+    return: false
+    syscall: true
+  - call: sys_chown
+    return: false
+    syscall: true
+  - call: sys_utimensat
+    return: false
+    syscall: true
+  - call: sys_timerfd_gettime
+    return: false
+    syscall: true
+  - call: sys_getpeername
+    return: false
+    syscall: true
+  - call: sys_umask
+    return: false
+    syscall: true
+  - call: sys_mkdir
+    return: false
+    syscall: true
+  - call: sys_setuid
+    return: false
+    syscall: true
+  - call: sys_personality
+    return: false
+    syscall: true
+  - call: sys_modify_ldt
+    return: false
+    syscall: true
+  - call: sys_faccessat
+    return: false
+    syscall: true
+  - call: sys_vmsplice
+    return: false
+    syscall: true
+  - call: sys_preadv
+    return: false
+    syscall: true
+  - call: sys_dup2
+    return: false
+    syscall: true
+  - call: sys_utime
+    return: false
+    syscall: true
+  - call: sys_fstatfs
+    return: false
+    syscall: true
+  - call: sys_gettimeofday
+    return: false
+    syscall: true
+  - call: sys_io_destroy
+    return: false
+    syscall: true
+  - call: sys_copy_file_range
+    return: false
+    syscall: true
+  - call: sys_pipe
+    return: false
+    syscall: true
+  - call: sys_fchdir
+    return: false
+    syscall: true
+  - call: sys_rename
+    return: false
+    syscall: true
+  - call: sys_swapon
+    return: false
+    syscall: true
+  - call: sys_futimesat
+    return: false
+    syscall: true
+  - call: sys_linkat
+    return: false
+    syscall: true
+  - call: sys_epoll_create1
+    return: false
+    syscall: true
+  - call: sys_landlock_create_ruleset
+    return: false
+    syscall: true
+  - call: sys_msgctl
+    return: false
+    syscall: true
+  - call: sys_setregid
+    return: false
+    syscall: true
+  - call: sys_sysfs
+    return: false
+    syscall: true
+  - call: sys_memfd_secret
+    return: false
+    syscall: true
+  - call: sys_pselect6
+    return: false
+    syscall: true
+  - call: sys_pkey_alloc
+    return: false
+    syscall: true
+  - call: sys_move_mount
+    return: false
+    syscall: true
+  - call: sys_open
+    return: false
+    syscall: true
+  - call: sys_mount
+    return: false
+    syscall: true
+  - call: sys_sysinfo
+    return: false
+    syscall: true
+  - call: sys_rt_sigtimedwait
+    return: false
+    syscall: true
+  - call: sys_sched_get_priority_min
+    return: false
+    syscall: true
+  - call: sys_adjtimex
+    return: false
+    syscall: true
+  - call: sys_fgetxattr
+    return: false
+    syscall: true
+  - call: sys_rt_sigprocmask
+    return: false
+    syscall: true
+  - call: sys_clone
+    return: false
+    syscall: true
+  - call: sys_getrusage
+    return: false
+    syscall: true
+  - call: sys_tkill
+    return: false
+    syscall: true
+  - call: sys_eventfd
+    return: false
+    syscall: true
+  - call: sys_fsconfig
+    return: false
+    syscall: true
+  - call: sys_timerfd_create
+    return: false
+    syscall: true
+  - call: sys_syncfs
+    return: false
+    syscall: true
+  - call: sys_pkey_mprotect
+    return: false
+    syscall: true
+  - call: sys_symlink
+    return: false
+    syscall: true
+  - call: sys_getxattr
+    return: false
+    syscall: true
+  - call: sys_lookup_dcookie
+    return: false
+    syscall: true
+  - call: sys_keyctl
+    return: false
+    syscall: true
+  - call: sys_landlock_restrict_self
+    return: false
+    syscall: true
+  - call: sys_poll
+    return: false
+    syscall: true
+  - call: sys_nanosleep
+    return: false
+    syscall: true
+  - call: sys_time
+    return: false
+    syscall: true
+  - call: sys_bind
+    return: false
+    syscall: true
+  - call: sys_listen
+    return: false
+    syscall: true
+  - call: sys_mremap
+    return: false
+    syscall: true
+  - call: sys_getpgid
+    return: false
+    syscall: true
+  - call: sys_process_madvise
+    return: false
+    syscall: true
+  - call: sys_mincore
+    return: false
+    syscall: true
+  - call: sys_link
+    return: false
+    syscall: truea

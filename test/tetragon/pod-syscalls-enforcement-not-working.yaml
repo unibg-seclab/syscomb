@@ -18,13 +18,13 @@ spec:
   - name: syscalls-to-block
     type: syscalls
     values:
-    - sys__sysctl
+    # - sys__sysctl
     - sys_accept
     - sys_accept4
     - sys_acct
     - sys_add_key
     - sys_adjtimex
-    - sys_afs_syscall
+    # - sys_afs_syscall
     - sys_alarm
     - sys_bind
     - sys_bpf
@@ -36,16 +36,18 @@ spec:
     - sys_clock_nanosleep
     - sys_clock_settime
     - sys_clone3
+    - sys_close_range
     - sys_copy_file_range
     - sys_creat
-    - sys_create_module
+    # - sys_create_module
     - sys_delete_module
     - sys_dup3
     - sys_epoll_create
     - sys_epoll_create1
-    - sys_epoll_ctl_old
+    # - sys_epoll_ctl_old
+    - sys_epoll_pwait2
     - sys_epoll_wait
-    - sys_epoll_wait_old
+    # - sys_epoll_wait_old
     - sys_eventfd
     - sys_eventfd2
     - sys_execveat
@@ -74,7 +76,7 @@ spec:
     - sys_fsync
     - sys_ftruncate
     - sys_futimesat
-    - sys_get_kernel_syms
+    # - sys_get_kernel_syms
     - sys_get_mempolicy
     - sys_get_robust_list
     - sys_get_thread_area
@@ -84,7 +86,7 @@ spec:
     - sys_getitimer
     - sys_getpeername
     - sys_getpgid
-    - sys_getpmsg
+    # - sys_getpmsg
     - sys_getpriority
     - sys_getresgid
     - sys_getresuid
@@ -93,7 +95,7 @@ spec:
     - sys_getsid
     - sys_getsockname
     - sys_getsockopt
-    - sys_gettid
+    # - sys_gettid
     - sys_gettimeofday
     - sys_getxattr
     - sys_init_module
@@ -119,6 +121,9 @@ spec:
     - sys_kexec_load
     - sys_keyctl
     - sys_kill
+    - sys_landlock_add_rule
+    - sys_landlock_create_ruleset
+    - sys_landlock_restrict_self
     - sys_lchown
     - sys_lgetxattr
     - sys_link
@@ -133,6 +138,7 @@ spec:
     - sys_mbind
     - sys_membarrier
     - sys_memfd_create
+    - sys_memfd_secret
     - sys_migrate_pages
     - sys_mincore
     - sys_mkdirat
@@ -159,11 +165,12 @@ spec:
     - sys_munlock
     - sys_munlockall
     - sys_name_to_handle_at
-    - sys_nfsservctl
+    # - sys_nfsservctl
     - sys_open
     - sys_open_by_handle_at
     - sys_open_tree
-    - sys_pause
+    - sys_openat2
+    # - sys_pause
     - sys_perf_event_open
     - sys_personality
     - sys_pidfd_open
@@ -177,16 +184,19 @@ spec:
     - sys_ppoll
     - sys_preadv
     - sys_preadv2
+    - sys_process_madvise
+    - sys_process_mrelease
     - sys_process_vm_readv
     - sys_process_vm_writev
     - sys_pselect6
     - sys_ptrace
-    - sys_putpmsg
+    # - sys_putpmsg
     - sys_pwrite64
     - sys_pwritev
     - sys_pwritev2
-    - sys_query_module
+    # - sys_query_module
     - sys_quotactl
+    - sys_quotactl_fd
     - sys_readahead
     - sys_readlinkat
     - sys_readv
@@ -200,7 +210,7 @@ spec:
     - sys_renameat
     - sys_renameat2
     - sys_request_key
-    - sys_restart_syscall
+    # - sys_restart_syscall
     - sys_rmdir
     - sys_rt_sigpending
     - sys_rt_sigqueueinfo
@@ -218,9 +228,9 @@ spec:
     - sys_sched_setattr
     - sys_sched_setparam
     - sys_sched_setscheduler
-    - sys_sched_yield
+    # - sys_sched_yield
     - sys_seccomp
-    - sys_security
+    # - sys_security
     - sys_select
     - sys_semctl
     - sys_semget
@@ -245,7 +255,7 @@ spec:
     - sys_setresuid
     - sys_setreuid
     - sys_setrlimit
-    - sys_setsid
+    # - sys_setsid
     - sys_setsockopt
     - sys_settimeofday
     - sys_setxattr
@@ -264,7 +274,7 @@ spec:
     - sys_swapon
     - sys_symlink
     - sys_symlinkat
-    - sys_sync
+    # - sys_sync
     - sys_sync_file_range
     - sys_syncfs
     - sys_sysfs
@@ -283,9 +293,9 @@ spec:
     - sys_times
     - sys_tkill
     - sys_truncate
-    - sys_tuxcall
+    # - sys_tuxcall
     - sys_umask
-    - sys_umount2
+    # - sys_umount2
     - sys_unlink
     - sys_unlinkat
     - sys_unshare
@@ -295,8 +305,8 @@ spec:
     - sys_utime
     - sys_utimensat
     - sys_utimes
-    - sys_vhangup
+    # - sys_vhangup
     - sys_vmsplice
-    - sys_vserver
+    # - sys_vserver
     - sys_waitid
     - sys_writev
