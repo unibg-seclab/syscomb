@@ -11,6 +11,24 @@ Baselines:
 
 Running `benchmark` with tracing showcases a huge slowdown (i.e., ~5482ns).
 
+## Containers
+
+For our tests on containers we used `docker`, a tool to build, share, and run
+applications anywhere — without tedious environment configuration or
+management.
+
+Baselines:
+- running `benchmark` without seccomp profiles exhibits no slowdown (i.e.,
+  ~119ns)
+- running `benchmark` with the enforcement of a seccomp profile exhibits a
+  very small slowdown (i.e., ~157ns)
+
+### Slim Toolkit
+
+#### Tracing
+
+Running `benchmark` with tracing showcases significant slowdown (i.e., ~819ns).
+
 ## Kubernetes (KinD)
 
 For our tests in Kubernetes we used `kind`, a tool for running local Kubernetes
@@ -23,11 +41,12 @@ Baselines:
 - running `benchmark` with the enforcement of a seccomp profile exhibits a
   small slowdown (i.e., ~197ns)
 
-### Inspektor Gadjet
+### Inspektor Gadget
 
 #### Tracing
 
-Running `benchmark` with tracing showcases significant slowdown (i.e., ~819ns).
+Running `benchmark` with tracing showcases significant slowdown (i.e.,
+~6146ns).
 
 ### Tetragon
 

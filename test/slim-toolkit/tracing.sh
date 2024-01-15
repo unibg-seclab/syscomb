@@ -3,8 +3,8 @@
 echo -e '[*] Build benchmark image'
 docker build -f ../../benchmark/Dockerfile -t benchmark:0.1.0 ../../benchmark
 
-echo -e '\n[*] Run benchmark pod w/o profiling'
-docker run -it --rm benchmark:0.1.0
+echo -e '\n[*] Run benchmark pod w/o profiling and w/o default seccomp filter'
+docker run -it --rm --security-opt=seccomp:unconfined benchmark:0.1.0
 
 echo -e '\n[*] Run benchmark pod w/ Slim Toolkit profiling'
 slim profile --continue-after=30 --copy-meta-artifacts=profile-artifacts --http-probe=false benchmark:0.1.0 &
