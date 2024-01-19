@@ -75,7 +75,7 @@ Here, among other policies, there are two that gather syscall events:
   > NOTE: The syscall identifier of the syscall event is associated with the
   > jsonpath `.process_tracepoint.args[].size_arg`
 
-### Enforcement
+## Enforcement
 
 See the [documentation](https://tetragon.io/docs/concepts/enforcement/) for
 Tetragon enforcement system.
@@ -107,7 +107,7 @@ There are two ways that Tetragon performs enforcement:
   some cases it may be sufficient to ensure the process is stopped and the
   process does not handle the return of the call.
 
-#### Limitations
+## Limitations
 
 - both methods follow a deny-list approach
 
@@ -139,3 +139,10 @@ There are two ways that Tetragon performs enforcement:
   Anyway even using the set of syscall generated with the `tetra` CLI the
   actual attachment of the tracing policy fails to trace the syscalls without
   throwing any errors.
+
+- both enforcement methods follow a deny-list approach
+
+  This can prove suboptimal since the introduction of a new syscall in the
+  kernel would require the update of the policy to keep up with the kernel
+  change. Indeed, currently Tetragon does not provide a way to follow an
+  allow-list approach.
