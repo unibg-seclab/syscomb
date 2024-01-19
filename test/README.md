@@ -27,7 +27,7 @@ Baselines:
 
 #### Tracing
 
-Running `benchmark` with tracing showcases significant slowdown (i.e., ~819ns).
+Running `benchmark` with tracing showcases a huge slowdown (i.e., ~6373ns).
 
 ## Kubernetes (KinD)
 
@@ -46,7 +46,7 @@ Baselines:
 #### Tracing
 
 Running `benchmark` with tracing showcases significant slowdown (i.e.,
-~6146ns).
+~810ns).
 
 ### Tetragon
 
@@ -60,7 +60,18 @@ Running `benchmark` with tracing showcases very significant slowdown (i.e.,
 
 #### Enforcement
 
-Running `benchmark` with tracing showcases no slowdown (i.e., ~1188ns).
+Running `benchmark` with tracing showcases significant slowdown (i.e.,
+~1188ns).
 
 > NOTE: This number refer to the use of the tracepoint to hook sys_enter,
 > further study is necessary to see if we could use also the kprobes one.
+
+> ADDITIONAL NOTE: Not posting security events does not seem to affect
+> performance.
+
+### Tracee
+
+#### Tracing
+
+Running `benchmark` with tracing showcases very significant slowdown (i.e.,
+~3846ns).
