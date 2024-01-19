@@ -13,7 +13,7 @@ Trace the syscalls invoked by the command:
 strace -f -e raw=all -o <OUTPUT> -- <COMMAND>
 ```
 
-# Seccomp policy generation
+## Seccomp policy generation
 
 To generate the human-readable seccomp policy starting from the activity trace
 we use a tool of the Minijail project.
