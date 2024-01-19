@@ -1,0 +1,4 @@
+bin-syscalls-tracepoint-enforcement.yaml
+bin-syscalls-tracepoint-killer.yaml
+bin-syscalls-tracepoint.yaml
+bin-syscalls.yaml
