@@ -1,0 +1,15 @@
+apiVersion: tracee.aquasec.com/v1beta1
+kind: Policy
+metadata:
+    name: bin-syscalls
+    annotations:
+        description: trace benchmark syscalls
+spec:
+    scope:
+      - executable=BENCHMARK_PATH
+    rules:
+      - event: syscalls
+    output:
+        json:
+            files:
+                - stdout
