@@ -31,7 +31,10 @@ kubectl wait --for=condition=ready --timeout=30s pods/benchmark-loop
 echo -e 'Waiting for benchmark execution...'
 sleep 10
 kubectl logs --tail=2 benchmark-loop
-kubectl logs ds/tracee -n tracee --limit-bytes=1000000 > tracee.log
+echo -e 'Exporting tracee logs...'
+kubectl logs ds/tracee -n tracee --limit-bytes=1000000 --since=0 > tracee.log
+# Remove first and last line because they are most likely incomplete
+sed -i '1d;$d' tracee.log
 kubectl delete -f ../../../benchmark/unconfined-benchmark-loop.yaml
 
 kind delete cluster --name tracee

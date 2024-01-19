@@ -17,5 +17,6 @@ docker run --name tracee -it --rm \
 echo -e 'Waiting for the tracee daemon...'
 sleep 5
 ../../../benchmark/benchmark 1000000
+echo -e 'Exporting tracee logs...'
 docker logs tracee > tracee.log
 docker stop tracee
