@@ -41,6 +41,12 @@ Baselines:
 - running `benchmark` with the enforcement of a seccomp profile exhibits a
   small slowdown (i.e., ~197ns)
 
+### Falco
+
+#### Tracing
+
+Running `benchmark` with tracing showcases small slowdown (i.e., ~351ns).
+
 ### Inspektor Gadget
 
 #### Tracing

@@ -1,0 +1,13 @@
+customRules:
+  pod-syscalls.yaml: |-
+    - macro: container
+      condition: (container.id != host)
+
+    - macro: benchmark
+      condition: container and k8s.pod.name="benchmark-loop"
+
+    - rule: Trace syscalls of a benchmark pod
+      desc: Trace syscalls enter events caused by a benchmark pod
+      condition: syscall.type exists and evt.dir = > and benchmark
+      output: syscall=%syscall.type
+      priority: INFO
