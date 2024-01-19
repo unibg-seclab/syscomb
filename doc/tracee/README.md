@@ -44,5 +44,5 @@ To generate the human-readable seccomp policy starting from the activity trace
 we use one of our utility tools.
 
 ```shell
-./tools/generate_seccomp_policy.py "${output}.strace" > "${output}.policy"
+./get-k8s-seccomp-profile.py <LOGS>
 ```
