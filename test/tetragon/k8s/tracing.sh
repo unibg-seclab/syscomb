@@ -7,15 +7,6 @@ docker build -f ../../../benchmark/Dockerfile.loop -t benchmark-loop:0.1.0 ../..
 kind load docker-image --name=tetra benchmark-loop:0.1.0
 kubectl cluster-info --context kind-tetra > /dev/null
 
-echo -e '\n[*] Run benchmark pod w/o tetragon tracing'
-kubectl apply -f ../../../benchmark/unconfined-benchmark-loop.yaml
-echo -e 'Waiting for pod deployment...'
-kubectl wait --for=condition=ready --timeout=30s pods/benchmark-loop
-echo -e 'Waiting for benchmark...'
-sleep 2
-kubectl logs --tail=2 benchmark-loop
-kubectl delete -f ../../../benchmark/unconfined-benchmark-loop.yaml
-
 echo -e '\n[*] Run benchmark job w/ tetragon tracing'
 helm repo add cilium https://helm.cilium.io
 helm repo update

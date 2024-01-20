@@ -1,9 +1,6 @@
 #!/bin/bash
 
-echo -e '[*] Run benchmark w/o tracee tracing'
-../../../benchmark/benchmark 1000000
-
-echo -e '\n[*] Run benchmark w/ tracee tracing'
+echo -e '[*] Run benchmark w/ tracee tracing'
 BENCHMARK_PATH=$(realpath ../../../benchmark/benchmark | sed 's_/_\\/_g')
 sed "s/BENCHMARK_PATH/$BENCHMARK_PATH/g" bin-list-syscalls-template.yaml > bin-list-syscalls.yaml
 docker run --name tracee -it --rm \

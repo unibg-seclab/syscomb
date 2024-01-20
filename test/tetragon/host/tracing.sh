@@ -1,9 +1,6 @@
 #!/bin/bash
 
-echo -e '\n[*] Run benchmark w/o tetragon tracing'
-../../../benchmark/benchmark 1000000
-
-echo -e '\n[*] Run benchmark w/ tetragon tracing'
+echo -e '[*] Run benchmark w/ tetragon tracing'
 BENCHMARK_PATH=$(realpath ../../../benchmark/benchmark | sed 's_/_\\/_g')
 sed "s/BENCHMARK_PATH/$BENCHMARK_PATH/g" bin-syscalls-tracepoint-template.yaml > bin-syscalls-tracepoint.yaml
 docker run --name tetragon-container --rm --pull always \
