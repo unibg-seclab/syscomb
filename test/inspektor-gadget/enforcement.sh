@@ -45,4 +45,11 @@ sleep 2
 kubectl logs --tail=2 benchmark-loop
 kubectl delete -f ../../benchmark/confined-benchmark-loop.yaml
 
+# echo -e '\n[*] Uninstall seccomp profile operator'
+# kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/security-profiles-operator/main/deploy/operator.yaml
+# kubectl delete -f https://github.com/cert-manager/cert-manager/releases/download/v1.13.2/cert-manager.yaml
+
+# echo -e '\n[*] Uninstall Inspektor Gadget'
+# kubectl gadget undeploy
+
 kind delete cluster --name ig

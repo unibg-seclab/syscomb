@@ -36,5 +36,6 @@ kubectl logs ds/tracee -n tracee --limit-bytes=1000000 --since=0 > tracee.log
 # Remove first and last line because they are most likely incomplete
 sed -i '1d;$d' tracee.log
 kubectl delete -f ../../../benchmark/unconfined-benchmark-loop.yaml
+helm uninstall -n tracee tracee
 
 kind delete cluster --name tracee

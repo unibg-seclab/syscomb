@@ -31,5 +31,6 @@ echo -e 'Waiting for benchmark...'
 sleep 10
 kubectl logs --tail=2 benchmark-loop
 kubectl delete -f ../../../benchmark/unconfined-benchmark-loop.yaml
+helm uninstall -n falco falco
 
 kind delete cluster --name=falco

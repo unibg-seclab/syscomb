@@ -25,6 +25,7 @@ kubectl wait --for=jsonpath='{.status.phase}'=Succeeded --timeout=30s pods/bench
 kubectl gadget advise seccomp-profile stop $(cat ig.token)
 kubectl logs benchmark
 kubectl delete -f ../../benchmark/unconfined-benchmark.yaml
+# kubectl gadget undeploy
 
 kind delete cluster --name ig
 

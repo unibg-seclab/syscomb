@@ -19,9 +19,8 @@ kubectl delete -f ../../../benchmark/unconfined-benchmark-loop.yaml
 echo -e '\n[*] Run benchmark job w/ tetragon enforcement'
 helm repo add cilium https://helm.cilium.io
 helm repo update
-# EXTRA_HELM_FLAGS=(--set tetragon.hostProcPath=/procHost --set tetragon.exportAllowList="{\"event_set\":[\"PROCESS_KPROBE\", \"PROCESS_UPROBE\", \"PROCESS_TRACEPOINT\"]}")
 EXTRA_HELM_FLAGS=(--set tetragon.hostProcPath=/procHost)
-helm install ${EXTRA_HELM_FLAGS[@]} tetragon cilium/tetragon -n kube-system
+helm install -n kube-system ${EXTRA_HELM_FLAGS[@]} tetragon cilium/tetragon
 echo -e 'Waiting for the deployment of tetragon...'
 kubectl rollout status -n kube-system ds/tetragon
 kubectl apply -f pod-syscalls-tracepoint-enforcement.yaml
@@ -34,6 +33,6 @@ echo -e 'Waiting for benchmark...'
 sleep 10
 kubectl logs --tail=2 benchmark-loop
 kubectl delete -f ../../../benchmark/unconfined-benchmark-loop.yaml
-helm uninstall tetragon -n kube-system
+helm uninstall -n kube-system tetragon
 
 kind delete cluster --name tetra

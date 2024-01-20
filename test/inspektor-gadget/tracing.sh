@@ -28,5 +28,6 @@ kubectl logs --tail=2 benchmark-loop
 echo -e '\n[*] Seccomp profile'
 kubectl gadget advise seccomp-profile stop $(cat ig.token)
 kubectl delete -f ../../benchmark/unconfined-benchmark-loop.yaml
+# kubectl gadget undeploy
 
 kind delete cluster --name ig

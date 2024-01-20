@@ -27,6 +27,7 @@ kubectl gadget advise seccomp-profile stop $(cat ig.token)
 POD=$(kubectl get pods --selector job-name=benchmark -o jsonpath='{.items[0].metadata.name}')
 kubectl logs $POD
 kubectl delete -f ../../benchmark/unconfined-benchmark-job.yaml
+# kubectl gadget undeploy
 
 kind delete cluster --name ig
 
