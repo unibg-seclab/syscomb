@@ -5,7 +5,7 @@
 Baselines:
 
 - running `benchmark` without seccomp filters takes ~119ns
-- running `benchmark` without seccomp filters takes ~???ns
+- running `benchmark` without seccomp filters takes ~157ns
 
 ### Ptrace
 
@@ -39,13 +39,17 @@ Baselines:
 - running `benchmark` without seccomp profiles exhibits no slowdown (i.e.,
   ~119ns)
 - running `benchmark` with the enforcement of a seccomp profile exhibits a
-  small slowdown (i.e., ~197ns)
+  small slowdown (i.e., ~157ns)
 
 ### Falco
 
 #### Tracing
 
 Running `benchmark` with tracing showcases small slowdown (i.e., ~351ns).
+
+> NOTE: Due to the default size of the buffers it looses the majority of the
+> syscall events. However, with some tweaking, it could meet the required
+> bandwidth.
 
 ### Inspektor Gadget
 

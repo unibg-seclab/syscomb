@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo -e '[*] Run benchmark w/ tetragon tracing'
+echo -e '[*] Run benchmark binary w/ tetragon tracing'
 BENCHMARK_PATH=$(realpath ../../../benchmark/benchmark | sed 's_/_\\/_g')
 # NOTE: Using bin-syscalls-tracepoint-enforcement-template.yaml for some
 # unknown reasons would crash the entire system
