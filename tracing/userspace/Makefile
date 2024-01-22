@@ -65,7 +65,7 @@ $(call allow-override,CC,$(CROSS_COMPILE)cc)
 $(call allow-override,LD,$(CROSS_COMPILE)ld)
 
 .PHONY: all
-all: $(APPS) victim benchmark
+all: $(APPS)
 
 .PHONY: clean
 clean:
