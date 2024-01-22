@@ -51,6 +51,24 @@ Running `benchmark` with tracing showcases small slowdown (i.e., ~351ns).
 > syscall events. However, with some tweaking, it could meet the required
 > bandwidth.
 
+### int3
+
+To reproduce the test (with the syscall bitmap) go into the zpoline directory
+and run:
+
+```shell
+./tracing.sh int3-syscalls-bitmap
+```
+
+#### Tracing
+
+Running `benchmark` with tracing showcases slowdown (i.e., ~2170ns with empty
+hook, ~2172ns with syscall 'bitmap', ~2300ns with output redirection to file,
+~4253ns with print at every hook).
+
+> NOTE: The solution with output redirecting to a file seems to lose some
+> syscall events.
+
 ### Inspektor Gadget
 
 #### Tracing
