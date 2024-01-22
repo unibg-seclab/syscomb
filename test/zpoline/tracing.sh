@@ -3,7 +3,7 @@
 set -e
 
 if [ "$#" -ne 1 ]; then
-    echo "ERROR: Missing BRANCH argument (valid branches are: master and zpoline-syscalls-bitmap)"
+    echo "ERROR: Missing BRANCH argument (valid branches are: master, int3-syscalls-bitmap, sud-syscalls-bitmap, and zpoline-syscalls-bitmap)"
     exit 1
 fi
 
@@ -16,5 +16,5 @@ echo -e '\n[*] Build zpoline libraries'
 make -C ${ZPOLINE_PATH}
 make -C ${ZPOLINE_PATH}/apps/basic
 
-echo -e '\n[*] Run benchmark binary baseline'
+echo -e '\n[*] Run benchmark binary with int3/sud/zpoline tracing'
 LIBZPHOOK=${ZPOLINE_PATH}/apps/basic/libzphook_basic.so LD_PRELOAD=${ZPOLINE_PATH}/libzpoline.so ../../benchmark/benchmark 1000000
