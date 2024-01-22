@@ -76,6 +76,17 @@ hook, ~2172ns with syscall 'bitmap', ~2300ns with output redirection to file,
 Running `benchmark` with tracing showcases significant slowdown (i.e.,
 ~810ns).
 
+### Syscall User Dispatch (SUD)
+
+#### Tracing
+
+Running `benchmark` with tracing showcases slowdown (i.e., ~1966ns with empty
+hook, ~1978ns with syscall 'bitmap', ~2120ns with output redirection to file,
+~4048ns with print at every hook).
+
+> NOTE: The solution with output redirecting to a file seems to lose some
+> syscall events.
+
 ### Tetragon
 
 #### Tracing
