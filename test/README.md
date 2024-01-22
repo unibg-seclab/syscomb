@@ -7,9 +7,69 @@ Baselines:
 - running `benchmark` without seccomp filters takes ~119ns
 - running `benchmark` without seccomp filters takes ~157ns
 
+### int3
+
+To reproduce the test (with the syscall bitmap) go into the zpoline directory
+and run:
+
+```shell
+./tracing.sh int3-syscalls-bitmap
+```
+
+#### Tracing
+
+Running `benchmark` with tracing showcases slowdown (i.e., ~2170ns with empty
+hook, ~2172ns with syscall 'bitmap', ~2300ns with output redirection to file,
+~4253ns with print at every hook).
+
+> NOTE: The solution with output redirecting to a file seems to lose some
+> syscall events.
+
+### Our kernelspace solution
+
+#### Tracing
+
+Running `benchmark` with tracing showcases significant slowdown (i.e., ~246ns).
+
 ### Ptrace
 
 Running `benchmark` with tracing showcases a huge slowdown (i.e., ~5482ns).
+
+### Syscall User Dispatch (SUD)
+
+To reproduce the test (with the syscall bitmap) go into the zpoline directory
+and run:
+
+```shell
+./tracing.sh sud-syscalls-bitmap
+```
+
+#### Tracing
+
+Running `benchmark` with tracing showcases slowdown (i.e., ~1966ns with empty
+hook, ~1978ns with syscall 'bitmap', ~2120ns with output redirection to file,
+~4048ns with print at every hook).
+
+> NOTE: The solution with output redirecting to a file seems to lose some
+> syscall events.
+
+### zpoline
+
+To reproduce the test (with the syscall bitmap) go into the zpoline directory
+and run:
+
+```shell
+./tracing.sh zpoline-syscalls-bitmap
+```
+
+#### Tracing
+
+Running `benchmark` with tracing showcases slowdown (i.e., ~162ns with empty
+hook, ~174ns with syscall 'bitmap', ~254ns with output redirection to file,
+~1992ns with print at every hook).
+
+> NOTE: The solution with output redirecting to a file seems to lose some
+> syscall events.
 
 ## Containers
 
@@ -51,41 +111,11 @@ Running `benchmark` with tracing showcases small slowdown (i.e., ~351ns).
 > syscall events. However, with some tweaking, it could meet the required
 > bandwidth.
 
-### int3
-
-To reproduce the test (with the syscall bitmap) go into the zpoline directory
-and run:
-
-```shell
-./tracing.sh int3-syscalls-bitmap
-```
-
-#### Tracing
-
-Running `benchmark` with tracing showcases slowdown (i.e., ~2170ns with empty
-hook, ~2172ns with syscall 'bitmap', ~2300ns with output redirection to file,
-~4253ns with print at every hook).
-
-> NOTE: The solution with output redirecting to a file seems to lose some
-> syscall events.
-
 ### Inspektor Gadget
 
 #### Tracing
 
-Running `benchmark` with tracing showcases significant slowdown (i.e.,
-~810ns).
-
-### Syscall User Dispatch (SUD)
-
-#### Tracing
-
-Running `benchmark` with tracing showcases slowdown (i.e., ~1966ns with empty
-hook, ~1978ns with syscall 'bitmap', ~2120ns with output redirection to file,
-~4048ns with print at every hook).
-
-> NOTE: The solution with output redirecting to a file seems to lose some
-> syscall events.
+Running `benchmark` with tracing showcases significant slowdown (i.e., ~810ns).
 
 ### Tetragon
 
@@ -114,14 +144,3 @@ Running `benchmark` with tracing showcases significant slowdown (i.e.,
 
 Running `benchmark` with tracing showcases very significant slowdown (i.e.,
 ~3846ns).
-
-### zpoline
-
-#### Tracing
-
-Running `benchmark` with tracing showcases slowdown (i.e., ~162ns with empty
-hook, ~174ns with syscall 'bitmap', ~254ns with output redirection to file,
-~1992ns with print at every hook).
-
-> NOTE: The solution with output redirecting to a file seems to lose some
-> syscall events.
