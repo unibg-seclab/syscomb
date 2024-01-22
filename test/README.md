@@ -85,3 +85,14 @@ Running `benchmark` with tracing showcases significant slowdown (i.e.,
 
 Running `benchmark` with tracing showcases very significant slowdown (i.e.,
 ~3846ns).
+
+### zpoline
+
+#### Tracing
+
+Running `benchmark` with tracing showcases slowdown (i.e., ~162ns with empty
+hook, ~174ns with syscall 'bitmap', ~254ns with output redirection to file,
+~1992ns with print at every hook).
+
+> NOTE: The solution with output redirecting to a file seems to lose some
+> syscall events.
