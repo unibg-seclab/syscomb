@@ -31,6 +31,12 @@ hook, ~2172ns with syscall 'bitmap', ~2300ns with output redirection to file,
 
 Running `benchmark` with tracing showcases significant slowdown (i.e., ~246ns).
 
+### Our userspace solution
+
+#### Tracing
+
+Running `benchmark` with tracing showcases significant slowdown (i.e., ~263ns).
+
 ### Ptrace
 
 Running `benchmark` with tracing showcases a huge slowdown (i.e., ~5482ns).
