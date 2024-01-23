@@ -1,0 +1,4 @@
+bitmap.so
+print.so
+LD_PRELOAD-with-redirection.log
+LD_PRELOAD.log
