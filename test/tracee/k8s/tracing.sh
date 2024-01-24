@@ -2,8 +2,7 @@
 
 kind create cluster --config=kind-config.yaml --name=tracee --wait=30s
 
-echo -e '[*] Build benchmark-loop image'
-docker build -f ../../../benchmark/Dockerfile.loop -t benchmark-loop:0.1.0 ../../../benchmark
+echo -e '[*] Load benchmark-loop image'
 kind load docker-image --name=tracee benchmark-loop:0.1.0
 kubectl cluster-info --context kind-tracee > /dev/null
 

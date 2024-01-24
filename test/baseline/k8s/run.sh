@@ -2,8 +2,7 @@
 
 kind create cluster --config=kind-config.yaml --name=baseline --wait=30s
 
-echo -e '\n[*] Build benchmark-loop image'
-docker build -f ../../../benchmark/Dockerfile.loop -t benchmark-loop:0.1.0 ../../../benchmark
+echo -e '\n[*] Load benchmark-loop image'
 kind load docker-image --name=baseline benchmark-loop:0.1.0
 kubectl cluster-info --context kind-baseline > /dev/null
 

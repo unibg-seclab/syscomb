@@ -2,8 +2,7 @@
 
 kind create cluster --config=kind-config.yaml --name=ig --wait=30s
 
-echo -e '\n[*] Build benchmark image'
-docker build -t benchmark:0.1.0 ../../benchmark
+echo -e '\n[*] Load benchmark image'
 kind load docker-image --name=ig benchmark:0.1.0
 kubectl cluster-info --context kind-ig > /dev/null
 

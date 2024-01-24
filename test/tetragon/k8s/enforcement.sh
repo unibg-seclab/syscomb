@@ -2,8 +2,7 @@
 
 kind create cluster --config=kind-config.yaml --name=tetra --wait=30s
 
-echo -e '\n[*] Build benchmark image'
-docker build -f ../../../benchmark/Dockerfile.loop -t benchmark-loop:0.1.0 ../../../benchmark
+echo -e '\n[*] Load benchmark image'
 kind load docker-image --name=tetra benchmark-loop:0.1.0
 kubectl cluster-info --context kind-tetra > /dev/null
 
