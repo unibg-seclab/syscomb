@@ -1,4 +1,16 @@
 #!/usr/bin/env python
+"""
+Extract the list of syscalls to be added to the Tetragon enforcement policy.
+
+The script expects two parameters:
+- SYSCALLS: in the form of Tetragon tracing policy (e.g., generated with the
+  tetra CLI `tetra tracingpolicy generate all-syscalls-list`)
+- SECCOMPPROFILE: in YAML format expected by Kubernetes (e.g., generated with
+  Inspektor Gadget)
+
+And prints as a result the YAML formatted list of syscalls to be added to the
+Tetragon enforcement policy.
+"""
 
 import sys
 import yaml

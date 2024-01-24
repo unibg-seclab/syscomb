@@ -1,8 +1,16 @@
 #!/usr/bin/env python
+"""
+Extract the list of syscalls to be added to the Tracee policy.
+
+The script expects one parameter:
+- SYSCALLS: in the form of Minijail constants.json
+
+And prints as a result the YAML formatted list of syscalls to be added to the
+Tracee policy.
+"""
 
 import json
 import sys
-import yaml
 
 if len(sys.argv) != 2:
     print("ERROR: Missing arguments", file=sys.stderr)

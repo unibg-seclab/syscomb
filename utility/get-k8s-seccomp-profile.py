@@ -1,4 +1,14 @@
 #!/usr/bin/env python
+"""
+Generate SeccompProfile by parsing JSON entries in the log.
+
+The script expects one parameter:
+- LOG: the log file from which to extract list of syscall names (e.g, Tracee
+  log)
+
+And prints as a result the Kubernetes SeccompProfile allowing the specific set
+of syscall present in the log.
+"""
 
 import json
 import sys
