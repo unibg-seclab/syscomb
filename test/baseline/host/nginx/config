@@ -1,15 +1,19 @@
 daemon off;
+events {
+	
+}
+http {
+	server {
+		listen 3333 default_server;
 
-server {
-	listen 3333 default_server;
+		root /var/www/html;
 
-	root /var/www/html;
+		index index.html index.htm index.nginx-debian.html;
 
-	index index.html index.htm index.nginx-debian.html;
+		server_name _;
 
-	server_name _;
-
-	location / {
-		try_files $uri $uri/ =404;
+		location / {
+			try_files $uri $uri/ =404;
+		}
 	}
 }
