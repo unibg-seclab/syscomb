@@ -1,4 +1,5 @@
 #!/bin/bash
 
 echo -e '[*] Run benchmark binary baseline'
-../../../benchmark/benchmark 1000000
+d="$(git rev-parse --show-toplevel)"
+$d/benchmark/benchmark 1000000
