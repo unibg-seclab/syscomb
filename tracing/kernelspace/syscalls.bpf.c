@@ -16,6 +16,7 @@ const volatile bool wait_comm_init = 0;
 pid_t targ_comm_pid = 0;
 bool enable_comm_tracing = false;
 
+// TODO: try using a BPF_MAP_TYPE_TASK_STORAGE
 // TODO: allow to configure max_entries from userspace
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
