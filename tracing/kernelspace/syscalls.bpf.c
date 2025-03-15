@@ -161,22 +161,20 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
 	return 0;
 }
 
-SEC("tracepoint/raw_syscalls/sys_enter")
-int tracepoint__raw_syscalls__sys_enter(struct trace_event_raw_sys_enter *ctx) {
+SEC("tp_btf/sys_enter")
+void BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
+			 long syscall_id) {
 	u8 *syscalls;
 	int err = get_current_syscall_bitmap(&syscalls);
 	if (err) {
-		return 0;
+		return;
 	}
 
 	if (syscalls) {
-		long syscall_id = ctx->id;
 		if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS) {
 			syscalls[syscall_id] = true;
 		}
 	}
-
-	return 0;
 }
 
 char LICENSE[] SEC("license") = "GPL";

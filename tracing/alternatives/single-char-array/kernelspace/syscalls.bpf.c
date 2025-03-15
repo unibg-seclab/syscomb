@@ -99,7 +99,6 @@ int tracepoint__raw_syscalls__sys_enter(struct trace_event_raw_sys_enter *ctx)
 	u32 pid = id;
 
 	if (trace_allowed(tgid, pid)) {
-		// TODO: Consider using a bitmap instead of a bytemap
 		long id = ctx->id;
 		if (id >= 0 && id < NOF_SYSCALLS) {
 			// syscalls[id] = 1;
