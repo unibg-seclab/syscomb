@@ -134,7 +134,8 @@ int main(int argc, char **argv) {
 		.doc = argp_program_doc,
 	};
 	struct syscalls_bpf *obj;
-	int err, zero = 0;
+	int err = 0;
+	uint32_t zero = 0;
 	uint8_t allow_all_bitmap[NOF_SYSCALLS];
 
 	err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
@@ -173,8 +174,8 @@ int main(int argc, char **argv) {
 
 	// Initialize syscalls map with an allow all bitmap for key = 0
 	memset(allow_all_bitmap, 1, NOF_SYSCALLS);
-	err = bpf_map__update_elem(obj->maps.tracee_syscalls_map, &zero,
-		sizeof(uint64_t), allow_all_bitmap, NOF_SYSCALLS, BPF_NOEXIST);
+	err = bpf_map__update_elem(obj->maps.syscall_filters_map, &zero,
+							   sizeof(uint32_t), allow_all_bitmap, NOF_SYSCALLS, BPF_ANY);
 	if (err) {
 		fprintf(stderr, "failed to initialize syscalls map: %d\n", err);
 		goto cleanup;
