@@ -47,6 +47,10 @@ redirection to file, ~4253ns with print at every hook).
 
 Running `benchmark` with tracing showcases small slowdown (i.e., ~246ns).
 
+#### Enforcement (dummy)
+
+Running `benchmark` with enforcement showcases small slowdown (i.e., ~327ns).
+
 ### Our userspace solution
 
 #### Tracing
