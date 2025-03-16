@@ -20,7 +20,7 @@ const volatile uid_t targ_uid = 0;
 const volatile bool wait_comm_init = 0;
 const volatile __u32 zero = 0;
 
-pid_t targ_comm_pid = 0;
+__u64 target_task_id = 0;
 bool enable_comm_tracing = false;
 
 // TODO: allow to configure max_entries from userspace
@@ -43,7 +43,7 @@ struct {
 */
 SEC("uprobe//proc/self/exe:attach_tracer")
 void BPF_UPROBE(attach_tracer) {
-	targ_comm_pid = bpf_get_current_pid_tgid();
+	target_task_id = bpf_get_current_pid_tgid();
 }
 
 /*
@@ -51,17 +51,16 @@ void BPF_UPROBE(attach_tracer) {
  * successfully
 */
 int do_sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
-	u64 id;
+	__u64 task_id;
 	pid_t pid;
 	long err;
-	
-	if (wait_comm_init && targ_comm_pid) {
-		id = bpf_get_current_pid_tgid();
-		pid = id; // extract pid from tgid and pid
-		if (targ_comm_pid == pid && !ctx->ret) {
+
+	if (wait_comm_init && target_task_id) {
+		task_id = bpf_get_current_pid_tgid();
+		if (target_task_id == task_id && !ctx->ret) {
 			enable_comm_tracing = true;
 			// Mark current task as subject to the syscall filter
-			err = bpf_map_update_elem(&task_to_syscall_filter_map, &id,
+			err = bpf_map_update_elem(&task_to_syscall_filter_map, &task_id,
 									  (void *) &zero, BPF_NOEXIST);
 			if (err) {
 				bpf_printk("Error adding task to the tracee task set");
@@ -86,15 +85,15 @@ int tracepoint__syscalls__sys_exit_execveat(struct trace_event_raw_sys_exit *ctx
 */
 SEC("tp_btf/sched_process_fork")
 void BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
-              struct task_struct *child) {
+			  struct task_struct *child) {
 	void *is_tracee;
-	u64 parent_id, child_id;
+	__u64 parent_id, child_id;
 	long err;
 	
-	parent_id = ((u64)parent->tgid << 32) + parent->pid;
+	parent_id = ((__u64)parent->tgid << 32) + parent->pid;
 	is_tracee = bpf_map_lookup_elem(&task_to_syscall_filter_map, &parent_id);
-    if (is_tracee) {
-		child_id = ((u64)child->tgid << 32) + child->pid;
+	if (is_tracee) {
+		child_id = ((__u64)child->tgid << 32) + child->pid;
 		err = bpf_map_update_elem(&task_to_syscall_filter_map, &child_id,
 								  (void *) &zero, BPF_NOEXIST);
 		if (err) {
@@ -109,7 +108,7 @@ void BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
  */
 SEC("tp_btf/sched_process_exit")
 void BPF_PROG(tracepoint__sched__sched_process_exit, struct task_struct *task) {
-	u64 task_id = ((u64)task->tgid << 32) + task->pid;
+	__u64 task_id = ((__u64)task->tgid << 32) + task->pid;
 	bpf_map_delete_elem(&task_to_syscall_filter_map, &task_id);
 }
 
@@ -124,7 +123,7 @@ static __always_inline bool to_trace(u64 id) {
 	pid = id;
 
 	/* filters */
-	if (wait_comm_init && (!targ_comm_pid || targ_comm_pid != pid ||
+	if (wait_comm_init && (!target_task_id || target_task_id != pid ||
 			!enable_comm_tracing))
 		return false;
 	if (targ_tgid && targ_tgid != tgid)
@@ -143,9 +142,11 @@ static __always_inline bool to_trace(u64 id) {
 static __always_inline int get_current_syscall_bitmap(__u8** syscalls) {
 	u64 task_id = bpf_get_current_pid_tgid();
 	__u32 *idx = bpf_map_lookup_elem(&task_to_syscall_filter_map, &task_id);
-	*syscalls = bpf_map_lookup_elem(&syscall_filters_map, &idx);
-	if (*syscalls) {
-		return 0;
+	if (idx) {
+		*syscalls = bpf_map_lookup_elem(&syscall_filters_map, idx);
+		if (*syscalls) {
+			return 0;
+		}
 	}
 
 	if (to_trace(task_id)) {
@@ -156,7 +157,9 @@ static __always_inline int get_current_syscall_bitmap(__u8** syscalls) {
 			return err;
 		}
 		idx = bpf_map_lookup_elem(&task_to_syscall_filter_map, &task_id);
-		*syscalls = bpf_map_lookup_elem(&syscall_filters_map, &idx);
+		if (idx) {
+			*syscalls = bpf_map_lookup_elem(&syscall_filters_map, idx);
+		}
 		return 0;
 	}
 
