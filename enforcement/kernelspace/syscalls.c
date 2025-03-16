@@ -187,6 +187,9 @@ int main(int argc, char **argv) {
 		goto cleanup;
 	}
 
+	// TODO: Manually attach function to multiple kprobes matching a pattern
+	// with bpf_program__attach_kprobe_multi_opts()
+
 	printf("%s\n", "Enforcement...");
 
 	pid_t pid;

@@ -49,7 +49,7 @@ Running `benchmark` with tracing showcases small slowdown (i.e., ~246ns).
 
 #### Enforcement (dummy)
 
-Running `benchmark` with enforcement showcases small slowdown (i.e., ~327ns).
+Running `benchmark` with enforcement showcases small slowdown (i.e., ~218ns).
 
 ### Our userspace solution
 
