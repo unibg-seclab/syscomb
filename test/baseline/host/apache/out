@@ -1,30 +1,13 @@
------------ With KeepAlive
-Running 30s test @ http://localhost:3335/
-  12 threads and 100 connections
-  Thread Stats   Avg      Stdev     Max   +/- Stdev
-    Latency   623.04us    1.29ms  45.21ms   95.25%
-    Req/Sec    18.11k     2.37k   26.44k    73.45%
-  Latency Distribution
-     50%  424.00us
-     75%  646.00us
-     90%    0.95ms
-     99%    4.50ms
-  6508792 requests in 30.10s, 66.23GB read
-  Socket errors: connect 0, read 2203, write 0, timeout 0
-Requests/sec: 216239.45
-Transfer/sec:      2.20GB
-
------------ Without KeepAlive
 Running 30s test @ http://localhost:3335
   12 threads and 100 connections
   Thread Stats   Avg      Stdev     Max   +/- Stdev
-    Latency     3.13ms    4.60ms  31.20ms   85.90%
-    Req/Sec     1.99k     2.62k    8.84k    80.06%
+    Latency     2.27ms    4.11ms  96.60ms   87.09%
+    Req/Sec     3.46k     4.56k   15.15k    79.11%
   Latency Distribution
-     50%    1.01ms
-     75%    3.01ms
-     90%   10.19ms
-     99%   20.30ms
-  690734 requests in 30.10s, 7.04GB read
-Requests/sec:  22949.46
-Transfer/sec:    239.55MB
+     50%  462.00us
+     75%    1.38ms
+     90%    8.07ms
+     99%   18.54ms
+  1206293 requests in 30.10s, 12.30GB read
+Requests/sec:  40072.24
+Transfer/sec:    418.27MB
