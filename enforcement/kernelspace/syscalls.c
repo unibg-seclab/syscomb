@@ -202,7 +202,6 @@ int main(int argc, char **argv) {
 		
 		if (pid == 0) {
 			// Run command in the child process
-			// TODO: Avoid uprobe by getting the current tid and setting it
 			attach_tracer();
 			err = execvp(argv[env.command_starting_idx],
 				argv + env.command_starting_idx);

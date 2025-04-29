@@ -16,8 +16,14 @@ const volatile bool wait_comm_init = 0;
 __u64 target_task_id = 0;
 bool enable_comm_tracing = false;
 
-// TODO: try using a BPF_MAP_TYPE_TASK_STORAGE
 // TODO: allow to configure max_entries from userspace
+
+/*
+ * Keeps track of the tasks to trace and the syscalls they invoke
+ *
+ * NOTE: We cannot use a task storage map because entries would be removed on
+ * task deletion.
+*/
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
 	__type(key, __u64);
