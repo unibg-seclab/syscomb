@@ -5,7 +5,7 @@
 Baselines:
 
 - running `benchmark` without seccomp filters takes ~119ns
-- running `benchmark` without seccomp filters takes ~157ns
+- running `benchmark` with seccomp filters takes ~157ns
 
 ### int3
 
