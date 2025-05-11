@@ -22,17 +22,15 @@ struct {
 	__uint(type, BPF_MAP_TYPE_TASK_STORAGE);
     __uint(map_flags, (BPF_F_NO_PREALLOC));
     __type(key, int);
-    __type(value, __u64);
+    __type(value, u32);
 } tracee_map SEC(".maps");
-
-// TODO: Use array map instead of hash map
 
 /*
  * Bitmap-like array encoding the syscalls profiles
 */
 struct {
-	__uint(type, BPF_MAP_TYPE_HASH);
-	__type(key, __u64);
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__type(key, u32);
 	__type(value, u8[NOF_SYSCALLS]);
 	// TODO: configure max_entries from userspace
 	__uint(max_entries, 1024);
@@ -50,8 +48,8 @@ void BPF_UPROBE(attach_tracer) {
  * Add task to the tracee task set and efficiently initialize the syscall
  * bitmap
 */
-static __always_inline __u64 *add_tracee_task(struct task_struct *task,
-									   		  __u64 *state_id) {
+static __always_inline u32 *add_tracee_task(struct task_struct *task,
+									   		u32 *state_id) {
 	return bpf_task_storage_get(&tracee_map, task, state_id,
 							    BPF_LOCAL_STORAGE_GET_F_CREATE);
 }
@@ -62,11 +60,12 @@ static __always_inline __u64 *add_tracee_task(struct task_struct *task,
 */
 static int do_sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
 	struct task_struct *task;
-	__u64 task_id, root_state_id = 0, *success;
+	u64 task_id;
+	u32 root_state_id = 0, *success;
 	
 	if (wait_comm_init && target_task_id) {
 		task = bpf_get_current_task_btf();
-		task_id = ((__u64)task->tgid << 32) + task->pid;
+		task_id = ((u64)task->tgid << 32) + task->pid;
 		if (target_task_id == task_id && !ctx->ret) {
 			// Mark current task as a tracee
 			success = add_tracee_task(task, &root_state_id);
@@ -100,7 +99,7 @@ int tracepoint__syscalls__sys_exit_execveat(struct trace_event_raw_sys_exit *ctx
 SEC("tp_btf/sched_process_fork")
 int BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
              struct task_struct *child) {
-	__u64 *state_id, *success;
+	u32 *state_id, *success;
 
 	state_id = bpf_task_storage_get(&tracee_map, parent, NULL, 0);
     if (state_id /* is tracee */) {
@@ -125,7 +124,7 @@ static __always_inline bool valid_uid(uid_t uid) {
 	return uid != INVALID_UID;
 }
 
-static bool to_trace(__u64 task_id) {
+static bool to_trace(u64 task_id) {
 	u32 tgid, pid, uid;
 	/* use kernel terminology here for tgid/pid: */
 	tgid = task_id >> 32;
@@ -159,7 +158,8 @@ static bool to_trace(__u64 task_id) {
 SEC("uprobe")
 int trigger_state_transition(struct pt_regs *ctx) {
 	struct task_struct *task = bpf_get_current_task_btf();
-	__u64 *state_id, new_state_id, *success, task_id;
+	u32 *state_id, new_state_id, *success;
+	u64 task_id;
 
 	state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (state_id /* is tracee */) {
@@ -194,8 +194,8 @@ int trigger_state_transition(struct pt_regs *ctx) {
 
 static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
 	struct task_struct *task = bpf_get_current_task_btf();
-	__u64 task_id, root_state_id = 0;
-	__u64 *state_id, *success;
+	u32 *state_id, *success, root_state_id = 0;
+	u64 task_id;
 
 	state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (state_id /* is tracee */) {
@@ -205,7 +205,7 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
 		}
 	}
 
-	task_id = ((__u64)task->tgid << 32) + task->pid;
+	task_id = ((u64)task->tgid << 32) + task->pid;
 	if (to_trace(task_id)) {
 		success = add_tracee_task(task, &root_state_id);
 		*syscalls = bpf_map_lookup_elem(&syscalls_map, &root_state_id);

@@ -269,13 +269,13 @@ int attach_uprobes(struct syscalls_bpf* obj, pid_t pid, char **syms, size_t cnt)
 
 void __attribute__ ((noinline)) attach_tracer() {}
 
-int get_syscalls(struct syscalls_bpf* obj, uint64_t key, uint8_t* syscalls) {
+int get_syscalls(struct syscalls_bpf* obj, uint32_t key, uint8_t* syscalls) {
 	int err;
 
-	err = bpf_map__lookup_elem(obj->maps.syscalls_map, &key, sizeof(uint64_t),
+	err = bpf_map__lookup_elem(obj->maps.syscalls_map, &key, sizeof(uint32_t),
 							   syscalls, NOF_SYSCALLS, 0);
 	if (err) {
-		fprintf(stderr, "failed to lookup element with key = %ld: %s\n",
+		fprintf(stderr, "failed to lookup element with key = %d: %s\n",
 				key, strerror(-err));
 		return -err;
 	}
@@ -296,7 +296,7 @@ int main(int argc, char **argv) {
 	uint8_t *syscalls;
 	time_t time_end;
 	pid_t attach_uprobe_pid;
-	uint64_t state_id;
+	uint32_t state_id;
 
 	err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
 	if (err)
@@ -343,8 +343,8 @@ int main(int argc, char **argv) {
 	// TODO: Look into the possibility to use bpf_map_update_batch
 	for (state_id = 0; state_id < env.num_syms + 1 /* root */; state_id++) {
 		err = bpf_map__update_elem(obj->maps.syscalls_map, &state_id,
-								   sizeof(uint64_t), empty_bitmap, NOF_SYSCALLS,
-								   BPF_NOEXIST);
+								   sizeof(uint32_t), empty_bitmap, NOF_SYSCALLS,
+								   0);
 		if (err) {
 			fprintf(stderr, "failed to initialize syscalls map: %s\n",
 					strerror(-err));
