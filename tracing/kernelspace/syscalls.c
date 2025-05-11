@@ -172,8 +172,16 @@ int attach_uprobes(struct syscalls_bpf* obj, pid_t pid, char **syms, size_t cnt)
 
 	// Split binary paths and symbols
 	for (int i = 0; i < cnt; i++) {
-		// TODO: Resolve realpath (?)
-		paths[i] = strtok(syms[i], ":");
+		// Resolve binary path to an absolute path
+		// NOTE: Not strictly necessary, but avoids inefficiencies when
+		// referencing the same binary with different paths
+		paths[i] = realpath(strtok(syms[i], ":"), NULL);
+		if (!paths[i]) {
+			err = errno;
+			fprintf(stderr, "Cannot resolve path %s: %s\n", syms[i],
+					strerror(err));
+			goto cleanup;
+		}
 		actual_syms[i] = strtok(NULL, "");
 	}
 
@@ -219,6 +227,7 @@ int attach_uprobes(struct syscalls_bpf* obj, pid_t pid, char **syms, size_t cnt)
 			curr_cnt++;
 
 			// Mark current path and symbol pair as to skip
+			free(paths[j]);
 			paths[j] = NULL;
 		}
 
@@ -231,15 +240,17 @@ int attach_uprobes(struct syscalls_bpf* obj, pid_t pid, char **syms, size_t cnt)
 		obj->links.trigger_state_transition = bpf_program__attach_uprobe_multi(
 			obj->progs.trigger_state_transition, pid, paths[i], NULL, &opts
 		);
+
+		// Free dynamic arrays
+		free(curr_syms);
+		free(cookies);
+
 		if (!obj->links.trigger_state_transition) {
 			err = errno;
 			fprintf(stderr, "failed to attach uprobes to %s: %s\n", paths[i],
 					strerror(err));
-			return err;
+			goto cleanup;
 		}
-
-		free(curr_syms);
-		free(cookies);
 
 		// TODO: Fallback to classic uprobe attachment if uprobe multi fails
 		// with invalid argument (requires reverting changes to paths)
@@ -261,6 +272,12 @@ int attach_uprobes(struct syscalls_bpf* obj, pid_t pid, char **syms, size_t cnt)
 		// 			syms[i], strerror(err));
 		// 	return err;
 		// }
+	}
+
+cleanup:
+	// Free memory allocated by realpath
+	for (int i = 0; i < cnt; i++) {
+		free(paths[i]);
 	}
 
 	return err;
@@ -449,9 +466,9 @@ output:
 		printf("\n");
 	}
 	fflush(stdout);
+	free(syscalls);
 
 cleanup:
-	free(syscalls);
 	syscalls_bpf__destroy(obj);
 
 cleanup_syms:
