@@ -1,6 +1,6 @@
 $(call allow-override,CC,$(CROSS_COMPILE)cc)
 
-APPS = loop subprocess
+APPS = loop loop-with-funcs subprocess subprocess-nanosleep-loop
 
 .PHONY: all
 all: $(APPS)
