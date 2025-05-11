@@ -166,9 +166,9 @@ int attach_uprobes(struct syscalls_bpf* obj, pid_t pid, char **syms, size_t cnt)
 	int err = 0;
 	char *paths[cnt];
 	char *actual_syms[cnt];
-	// char **curr_syms;
-	// uint64_t *cookies;
-	// size_t curr_cnt;
+	char **curr_syms;
+	uint64_t *cookies;
+	size_t curr_cnt;
 
 	// Split binary paths and symbols
 	for (int i = 0; i < cnt; i++) {
@@ -178,90 +178,89 @@ int attach_uprobes(struct syscalls_bpf* obj, pid_t pid, char **syms, size_t cnt)
 	}
 
 	for (int i = 0; i < cnt; i++) {
-		// TODO: Try multi uprobe attachment, otherwise fallback to classic
-		// uprobe attachment
-		// TODO: Look into the limitations of classic uprobe attachment
+		// Use uprobe multi
 
-		// if (!paths[i]) {
-		// 	// Skip if path is NULL
-		// 	continue;
-		// }
+		// NOTE: This is attachment mode speeds up loading of the programs and
+		// uses only one file descriptor per binary, but is only available from
+		// Kernel version v6.6
 
-		// // Initialize dynamic arrays
-		// curr_syms = malloc(sizeof(char *));
-		// cookies = malloc(sizeof(uint64_t));
-		// if (!curr_syms || !cookies) {
-		// 	fprintf(stderr, "Out-of-memory error during symbol allocation\n");
-		// 	return ENOMEM;
-		// }
-		// curr_syms[0] = actual_syms[i];
-		// cookies[0] = 0;
-		// curr_cnt = 1;
+		if (!paths[i]) {
+			// Skip if path is NULL
+			continue;
+		}
 
-		// // Retrieve symbols associated with the current binary path
-		// for (int j = i + 1; j < cnt; j++) {
-		// 	if (strcmp(paths[i], paths[j])) {
-		// 		// Skip if paths differ
-		// 		continue;
-		// 	}
+		// Initialize dynamic arrays
+		curr_syms = malloc(sizeof(char *));
+		cookies = malloc(sizeof(uint64_t));
+		if (!curr_syms || !cookies) {
+			fprintf(stderr, "Out-of-memory error during symbol allocation\n");
+			return ENOMEM;
+		}
+		curr_syms[0] = actual_syms[i];
+		cookies[0] = 0;
+		curr_cnt = 1;
 
-		// 	// Extend dynamic arrays
-		// 	curr_syms = realloc(curr_syms, sizeof(char *) * (curr_cnt + 1));
-		// 	cookies = realloc(cookies, sizeof(uint64_t) * (curr_cnt + 1));
-		// 	if (!curr_syms || !cookies) {
-		// 		fprintf(stderr, "Out-of-memory error during symbol allocation\n");
-		// 		return ENOMEM;
-		// 	}
-		// 	curr_syms[curr_cnt] = actual_syms[j];
-		// 	cookies[curr_cnt] = j;			
-		// 	curr_cnt++;
+		// Retrieve symbols associated with the current binary path
+		for (int j = i + 1; j < cnt; j++) {
+			if (strcmp(paths[i], paths[j])) {
+				// Skip if paths differ
+				continue;
+			}
 
-		// 	// Mark current path and symbol pair as to skip
-		// 	paths[j] = NULL;
-		// }
+			// Extend dynamic arrays
+			curr_syms = realloc(curr_syms, sizeof(char *) * (curr_cnt + 1));
+			cookies = realloc(cookies, sizeof(uint64_t) * (curr_cnt + 1));
+			if (!curr_syms || !cookies) {
+				fprintf(stderr, "Out-of-memory error during symbol allocation\n");
+				return ENOMEM;
+			}
+			curr_syms[curr_cnt] = actual_syms[j];
+			cookies[curr_cnt] = j;
+			curr_cnt++;
 
-		// printf("path = %s\n", paths[i]);
-		// for (int i = 0; i < curr_cnt; i++) {
-		// 	printf("sym = %s\n", curr_syms[i]);
-		// 	printf("cookie = %ld\n", cookies[i]);
-		// }
+			// Mark current path and symbol pair as to skip
+			paths[j] = NULL;
+		}
 
-		// LIBBPF_OPTS(bpf_uprobe_multi_opts, opts,
-		// 	.syms = (const char **)curr_syms,
-		// 	.cookies = (const long long unsigned int *)cookies,
-		// 	.cnt = curr_cnt,
-		// );
-
-		// obj->links.trigger_state_transition = bpf_program__attach_uprobe_multi(
-		// 	obj->progs.trigger_state_transition, pid, paths[i], NULL, &opts
-		// );
-		// if (!obj->links.trigger_state_transition) {
-		// 	err = errno;
-		// 	fprintf(stderr, "failed to attach uprobes to %s: %s\n", paths[i],
-		// 			strerror(err));
-		// 	return err;
-		// }
-
-		// free(curr_syms);
-		// free(cookies);
-
-		// Use standard uprobe
-		LIBBPF_OPTS(bpf_uprobe_opts, opts,
-			.func_name = actual_syms[i],
-			.bpf_cookie = i,
-			.retprobe = false,
+		LIBBPF_OPTS(bpf_uprobe_multi_opts, opts,
+			.syms = (const char **)curr_syms,
+			.cookies = (const long long unsigned int *)cookies,
+			.cnt = curr_cnt,
 		);
 
-		obj->links.trigger_state_transition = bpf_program__attach_uprobe_opts(
-			obj->progs.trigger_state_transition, -1, paths[i],
-			0 /* offset for function */, &opts
+		obj->links.trigger_state_transition = bpf_program__attach_uprobe_multi(
+			obj->progs.trigger_state_transition, pid, paths[i], NULL, &opts
 		);
 		if (!obj->links.trigger_state_transition) {
 			err = errno;
-			fprintf(stderr, "failed to attach uprobe %s:%s: %s\n", paths[i],
-					syms[i], strerror(err));
+			fprintf(stderr, "failed to attach uprobes to %s: %s\n", paths[i],
+					strerror(err));
 			return err;
 		}
+
+		free(curr_syms);
+		free(cookies);
+
+		// TODO: Fallback to classic uprobe attachment if uprobe multi fails
+		// with invalid argument (requires reverting changes to paths)
+
+		// // Use standard uprobe
+		// LIBBPF_OPTS(bpf_uprobe_opts, opts,
+		// 	.func_name = actual_syms[i],
+		// 	.bpf_cookie = i,
+		// 	.retprobe = false,
+		// );
+
+		// obj->links.trigger_state_transition = bpf_program__attach_uprobe_opts(
+		// 	obj->progs.trigger_state_transition, -1, paths[i],
+		// 	0 /* offset for function */, &opts
+		// );
+		// if (!obj->links.trigger_state_transition) {
+		// 	err = errno;
+		// 	fprintf(stderr, "failed to attach uprobe %s:%s: %s\n", paths[i],
+		// 			syms[i], strerror(err));
+		// 	return err;
+		// }
 	}
 
 	return err;

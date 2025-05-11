@@ -154,7 +154,8 @@ static bool to_trace(u64 task_id) {
  * NOTE: To preserve the expected behavior of seccomp application state can only
  * move foreward (i.e., higher values of the state identifier)
 */
-SEC("uprobe")
+SEC("uprobe.multi")
+// SEC("uprobe")
 int trigger_state_transition(struct pt_regs *ctx) {
 	struct task_struct *task = bpf_get_current_task_btf();
 	u32 *state_id, new_state_id, *success;
