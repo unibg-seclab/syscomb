@@ -332,6 +332,14 @@ int main(int argc, char **argv) {
 		break;
 	}
 
+	// Initialize length of the array map storing syscalls information
+	err = bpf_map__set_max_entries(obj->maps.syscalls_map,
+					 			   env.num_syms + 1 /* root */);
+	if (err) {
+		fprintf(stderr, "failed to set syscall map size: %s\n", strerror(-err));
+		goto cleanup;
+	}
+
 	err = syscalls_bpf__load(obj);
 	if (err) {
 		fprintf(stderr, "failed to load BPF object: %s\n", strerror(-err));
@@ -340,7 +348,6 @@ int main(int argc, char **argv) {
 
 	// Initialize syscalls map with an empty bitmap for all application states
 	memset(empty_bitmap, 0, NOF_SYSCALLS);
-	// TODO: Look into the possibility to use bpf_map_update_batch
 	for (state_id = 0; state_id < env.num_syms + 1 /* root */; state_id++) {
 		err = bpf_map__update_elem(obj->maps.syscalls_map, &state_id,
 								   sizeof(uint32_t), empty_bitmap, NOF_SYSCALLS,

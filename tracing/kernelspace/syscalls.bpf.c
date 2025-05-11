@@ -32,8 +32,7 @@ struct {
 	__uint(type, BPF_MAP_TYPE_ARRAY);
 	__type(key, u32);
 	__type(value, u8[NOF_SYSCALLS]);
-	// TODO: configure max_entries from userspace
-	__uint(max_entries, 1024);
+	__uint(max_entries, 0 /* placeholder */);
 } syscalls_map SEC(".maps");
 
 /*
