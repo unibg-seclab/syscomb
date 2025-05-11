@@ -14,22 +14,29 @@ const volatile uid_t targ_uid = 0;
 const volatile bool wait_comm_init = 0;
 
 __u64 target_task_id = 0;
-bool enable_comm_tracing = false;
-
-// TODO: allow to configure max_entries from userspace
 
 /*
- * Keeps track of the tasks to trace and the syscalls they invoke
- *
- * NOTE: We cannot use a task storage map because entries would be removed on
- * task deletion.
+ * Keep track of the tasks to trace and references to their syscall profiles
+*/
+struct {
+	__uint(type, BPF_MAP_TYPE_TASK_STORAGE);
+    __uint(map_flags, (BPF_F_NO_PREALLOC));
+    __type(key, int);
+    __type(value, __u64);
+} tracee_map SEC(".maps");
+
+// TODO: Use array map instead of hash map
+
+/*
+ * Bitmap-like array encoding the syscalls profiles
 */
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
 	__type(key, __u64);
 	__type(value, u8[NOF_SYSCALLS]);
+	// TODO: configure max_entries from userspace
 	__uint(max_entries, 1024);
-} tracee_syscalls_map SEC(".maps");
+} syscalls_map SEC(".maps");
 
 /*
  * Get PID of the child process
@@ -43,36 +50,35 @@ void BPF_UPROBE(attach_tracer) {
  * Add task to the tracee task set and efficiently initialize the syscall
  * bitmap
 */
-int add_tracee_task(__u64 id) {
-	__u64 zero = 0;
-	u8 *empty_bitmap;
-
-	empty_bitmap = bpf_map_lookup_elem(&tracee_syscalls_map, &zero);
-	if (!empty_bitmap) {
-		bpf_printk("Error retrieving empty bitmap");
-		return 1;
-	}
-
-	return bpf_map_update_elem(&tracee_syscalls_map, &id, empty_bitmap, BPF_NOEXIST);
+static __always_inline __u64 *add_tracee_task(struct task_struct *task,
+									   		  __u64 *state_id) {
+	return bpf_task_storage_get(&tracee_map, task, state_id,
+							    BPF_LOCAL_STORAGE_GET_F_CREATE);
 }
 
 /*
  * Enable tracing after the execution of execve for the child process finishes
  * successfully
 */
-int do_sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
-	__u64 task_id;
-	long err;
+static int do_sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
+	struct task_struct *task;
+	__u64 task_id, root_state_id = 0, *success;
 	
 	if (wait_comm_init && target_task_id) {
-		task_id = bpf_get_current_pid_tgid();
+		task = bpf_get_current_task_btf();
+		task_id = ((__u64)task->tgid << 32) + task->pid;
 		if (target_task_id == task_id && !ctx->ret) {
-			enable_comm_tracing = true;
 			// Mark current task as a tracee
-			err = add_tracee_task(task_id);
-			if (err) {
+			success = add_tracee_task(task, &root_state_id);
+			if (!success) {
 				bpf_printk("Error adding task to the tracee task set");
+				return 1;
 			}
+
+			// Clean target task to avoid tracing other tasks with the same
+			// task identifier when the tracee exits (very unlikely, but still
+			// possible)
+			target_task_id = 0;
 		}
 	}
 	return 0;
@@ -92,46 +98,43 @@ int tracepoint__syscalls__sys_exit_execveat(struct trace_event_raw_sys_exit *ctx
  * Inherit tracee status from the parent task
 */
 SEC("tp_btf/sched_process_fork")
-void BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
-              struct task_struct *child) {
-	void *is_tracee;
-	__u64 parent_id, child_id;
-	long err;
-	
-	parent_id = ((__u64)parent->tgid << 32) + parent->pid;
-	is_tracee = bpf_map_lookup_elem(&tracee_syscalls_map, &parent_id);
-    if (is_tracee) {
-		child_id = ((__u64)child->tgid << 32) + child->pid;
-		err = add_tracee_task(child_id);
-		if (err) {
+int BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
+             struct task_struct *child) {
+	__u64 *state_id, *success;
+
+	state_id = bpf_task_storage_get(&tracee_map, parent, NULL, 0);
+    if (state_id /* is tracee */) {
+		success = add_tracee_task(child, state_id);
+		if (!success) {
 			bpf_printk("Error adding task to the tracee task set");
+			return 1;
 		}
 	}
+
+	return 0;
 }
 
-// /*
-//  * Disable tracing of the current task. It is used on process exit to free
-//  * any tracing configuration associated with the pid of the process.
-//  */
-// SEC("tp_btf/sched_process_exit")
-// void BPF_PROG(tracepoint__sched__sched_process_exit, struct task_struct *task) {
-// 	__u64 id = ((__u64)task->tgid << 32) + task->pid;
-// 	bpf_map_delete_elem(&tracee_syscalls_map, &id);
-// }
+/*
+ * NOTE: Disabling tracing on task exit is not necessary since when a task is
+ * deleted, the entry for that task is automatically removed.
+ * 
+ * See: https://docs.ebpf.io/linux/map-type/BPF_MAP_TYPE_TASK_STORAGE/
+*/
 
 static __always_inline bool valid_uid(uid_t uid) {
 	return uid != INVALID_UID;
 }
 
-static __always_inline bool to_trace(__u64 task_id) {
+static bool to_trace(__u64 task_id) {
 	u32 tgid, pid, uid;
 	/* use kernel terminology here for tgid/pid: */
 	tgid = task_id >> 32;
 	pid = task_id;
 
 	/* filters */
-	if (wait_comm_init && (!target_task_id || target_task_id != task_id ||
-			!enable_comm_tracing))
+	if (wait_comm_init)
+		// When running the tracee as a child process we activate tracing
+		// after the successful execution of execve
 		return false;
 	if (targ_tgid && targ_tgid != tgid)
 		return false;
@@ -146,20 +149,70 @@ static __always_inline bool to_trace(__u64 task_id) {
 	return true;
 }
 
-static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
-	__u64 task_id = bpf_get_current_pid_tgid();
-	*syscalls = bpf_map_lookup_elem(&tracee_syscalls_map, &task_id);
-	if (*syscalls) {
+/*
+ * Generic trigger representing the application state transition (i.e., the need
+ * to store syscalls in a separate filter)
+ * 
+ * NOTE: To preserve the expected behavior of seccomp application state can only
+ * move foreward (i.e., higher values of the state identifier)
+*/
+SEC("uprobe")
+int trigger_state_transition(struct pt_regs *ctx) {
+	struct task_struct *task = bpf_get_current_task_btf();
+	__u64 *state_id, new_state_id, *success, task_id;
+
+	state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    if (state_id /* is tracee */) {
+		new_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
+
+		if (new_state_id > *state_id) {
+			bpf_printk("Transitioning application state from %d to %d",
+					   *state_id, new_state_id);
+
+			*state_id = new_state_id;
+		}
+
+		return 0;
+	}
+	
+	task_id = bpf_get_current_pid_tgid();
+	if (to_trace(task_id)) {
+		new_state_id = bpf_get_attach_cookie(ctx) + 1;
+		success = add_tracee_task(task, &new_state_id);
+		if (!success) {
+			bpf_printk("Error adding task to the tracee task set");
+			return 1;
+		}
+
+		bpf_printk("Initializing application state to %d", new_state_id);
+
 		return 0;
 	}
 
-	if (to_trace(task_id)) {
-		long err = add_tracee_task(task_id);
-		if (err) {
-			bpf_printk("Error adding task to the tracee task set");
-			return err;
+	return 0;
+}
+
+static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
+	struct task_struct *task = bpf_get_current_task_btf();
+	__u64 task_id, root_state_id = 0;
+	__u64 *state_id, *success;
+
+	state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    if (state_id /* is tracee */) {
+		*syscalls = bpf_map_lookup_elem(&syscalls_map, state_id);
+		if (*syscalls) {
+			return 0;
 		}
-		*syscalls = bpf_map_lookup_elem(&tracee_syscalls_map, &task_id);
+	}
+
+	task_id = ((__u64)task->tgid << 32) + task->pid;
+	if (to_trace(task_id)) {
+		success = add_tracee_task(task, &root_state_id);
+		*syscalls = bpf_map_lookup_elem(&syscalls_map, &root_state_id);
+		if (!success || !(*syscalls)) {
+			bpf_printk("Error adding task to the tracee task set");
+			return 1;
+		}
 		return 0;
 	}
 
@@ -167,12 +220,12 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
 }
 
 SEC("tp_btf/sys_enter")
-void BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
-			  long syscall_id) {
+int BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
+			 long syscall_id) {
 	u8 *syscalls;
 	int err = get_current_syscall_bitmap(&syscalls);
 	if (err) {
-		return;
+		return 1;
 	}
 
 	if (syscalls) {
@@ -180,6 +233,8 @@ void BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
 			syscalls[syscall_id] = true;
 		}
 	}
+
+	return 0;
 }
 
 char LICENSE[] SEC("license") = "GPL";

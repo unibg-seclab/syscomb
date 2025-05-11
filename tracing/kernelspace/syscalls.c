@@ -25,18 +25,20 @@ static const char argp_program_doc[] =
 	"                [COMMAND ...]\n"
 	"\n"
 	"EXAMPLES:\n"
-	"    ./syscalls            # trace all syscalls\n"
-	"    ./syscalls -d 10      # trace for 10 seconds only\n"
-	"    ./syscalls -p 181     # only trace PID 181\n"
-	"    ./syscalls -t 123     # only trace TID 123\n"
-	"    ./syscalls -u 1000    # only trace UID 1000\n"
-	"    ./syscalls -- ls -l   # only trace current command\n"
+	"    ./syscalls                         # trace all syscalls\n"
+	"    ./syscalls -d 10                   # trace for 10 seconds only\n"
+	"    ./syscalls -p 181                  # only trace PID 181\n"
+	"    ./syscalls -s /path/to/bin:func    # generate policy for specific symbols\n"
+	"    ./syscalls -t 123                  # only trace TID 123\n"
+	"    ./syscalls -u 1000                 # only trace UID 1000\n"
+	"    ./syscalls -- ls -l                # only trace current command\n"
 	"";
 
 static const struct argp_option opts[] = {
 	{ "duration", 'd', "DURATION", 0, "Duration to trace"},
 	{ NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
 	{ "pid", 'p', "PID", 0, "Process ID to trace" },
+	{ "sym", 's', "SYM", 0, "Symbol triggering state transition" },
 	{ "tid", 't', "TID", 0, "Thread ID to trace" },
 	{ "uid", 'u', "UID", 0, "User ID to trace" },
 	{ "verbose", 'v', NULL, 0, "Verbose debug output" },
@@ -57,9 +59,11 @@ static struct env {
 	pid_t tid;
 	uid_t uid;
 	long duration;
+	char **syms;
+	size_t num_syms;
 	bool verbose;
 	int command_starting_idx;
-} env = { .uid = INVALID_UID };
+} env = { .uid = INVALID_UID, .num_syms = 0 };
 
 static error_t parse_arg(int key, char *arg, struct argp_state *state) {
 	long pid, uid, duration;
@@ -81,6 +85,7 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
 		env.verbose = true;
 		break;
 	case 'p':
+		// FIX: This is not working anymore
 		errno = 0;
 		pid = strtol(arg, NULL, 10);
 		if (errno || pid <= 0) {
@@ -90,7 +95,30 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
 		env.pid = pid;
 		filtering_criteria = 'p';
 		break;
+	case 's':
+		if (!strstr(arg, ":")) {
+			fprintf(stderr, "Invalid format for symbol %s\n", arg);
+			argp_usage(state);
+		}
+
+		// Support insertion of multiple symbols by implementing a dynamic
+		// array of strings
+		if (!env.num_syms) {
+			env.syms = malloc(sizeof(char *));
+		} else {
+			env.syms = realloc(env.syms, sizeof(char *) * (env.num_syms + 1));
+		}
+
+		if (!env.syms) {
+			fprintf(stderr, "Out-of-memory error during symbol allocation\n");
+			return ENOMEM;
+		}
+
+		env.syms[env.num_syms] = arg;
+		env.num_syms++;
+		break;
 	case 't':
+		// FIX: This must univocally identify a specific task
 		errno = 0;
 		pid = strtol(arg, NULL, 10);
 		if (errno || pid <= 0) {
@@ -134,37 +162,122 @@ static void sig_int(int signo) {
 	exiting = 1;
 }
 
+int attach_uprobes(struct syscalls_bpf* obj, pid_t pid, char **syms, size_t cnt) {
+	int err = 0;
+	char *paths[cnt];
+	char *actual_syms[cnt];
+	// char **curr_syms;
+	// uint64_t *cookies;
+	// size_t curr_cnt;
+
+	// Split binary paths and symbols
+	for (int i = 0; i < cnt; i++) {
+		// TODO: Resolve realpath (?)
+		paths[i] = strtok(syms[i], ":");
+		actual_syms[i] = strtok(NULL, "");
+	}
+
+	for (int i = 0; i < cnt; i++) {
+		// TODO: Try multi uprobe attachment, otherwise fallback to classic
+		// uprobe attachment
+		// TODO: Look into the limitations of classic uprobe attachment
+
+		// if (!paths[i]) {
+		// 	// Skip if path is NULL
+		// 	continue;
+		// }
+
+		// // Initialize dynamic arrays
+		// curr_syms = malloc(sizeof(char *));
+		// cookies = malloc(sizeof(uint64_t));
+		// if (!curr_syms || !cookies) {
+		// 	fprintf(stderr, "Out-of-memory error during symbol allocation\n");
+		// 	return ENOMEM;
+		// }
+		// curr_syms[0] = actual_syms[i];
+		// cookies[0] = 0;
+		// curr_cnt = 1;
+
+		// // Retrieve symbols associated with the current binary path
+		// for (int j = i + 1; j < cnt; j++) {
+		// 	if (strcmp(paths[i], paths[j])) {
+		// 		// Skip if paths differ
+		// 		continue;
+		// 	}
+
+		// 	// Extend dynamic arrays
+		// 	curr_syms = realloc(curr_syms, sizeof(char *) * (curr_cnt + 1));
+		// 	cookies = realloc(cookies, sizeof(uint64_t) * (curr_cnt + 1));
+		// 	if (!curr_syms || !cookies) {
+		// 		fprintf(stderr, "Out-of-memory error during symbol allocation\n");
+		// 		return ENOMEM;
+		// 	}
+		// 	curr_syms[curr_cnt] = actual_syms[j];
+		// 	cookies[curr_cnt] = j;			
+		// 	curr_cnt++;
+
+		// 	// Mark current path and symbol pair as to skip
+		// 	paths[j] = NULL;
+		// }
+
+		// printf("path = %s\n", paths[i]);
+		// for (int i = 0; i < curr_cnt; i++) {
+		// 	printf("sym = %s\n", curr_syms[i]);
+		// 	printf("cookie = %ld\n", cookies[i]);
+		// }
+
+		// LIBBPF_OPTS(bpf_uprobe_multi_opts, opts,
+		// 	.syms = (const char **)curr_syms,
+		// 	.cookies = (const long long unsigned int *)cookies,
+		// 	.cnt = curr_cnt,
+		// );
+
+		// obj->links.trigger_state_transition = bpf_program__attach_uprobe_multi(
+		// 	obj->progs.trigger_state_transition, pid, paths[i], NULL, &opts
+		// );
+		// if (!obj->links.trigger_state_transition) {
+		// 	err = errno;
+		// 	fprintf(stderr, "failed to attach uprobes to %s: %s\n", paths[i],
+		// 			strerror(err));
+		// 	return err;
+		// }
+
+		// free(curr_syms);
+		// free(cookies);
+
+		// Use standard uprobe
+		LIBBPF_OPTS(bpf_uprobe_opts, opts,
+			.func_name = actual_syms[i],
+			.bpf_cookie = i,
+			.retprobe = false,
+		);
+
+		obj->links.trigger_state_transition = bpf_program__attach_uprobe_opts(
+			obj->progs.trigger_state_transition, -1, paths[i],
+			0 /* offset for function */, &opts
+		);
+		if (!obj->links.trigger_state_transition) {
+			err = errno;
+			fprintf(stderr, "failed to attach uprobe %s:%s: %s\n", paths[i],
+					syms[i], strerror(err));
+			return err;
+		}
+	}
+
+	return err;
+}
+
 void __attribute__ ((noinline)) attach_tracer() {}
 
-int get_syscalls(struct syscalls_bpf* obj, uint8_t* syscalls) {
-	uint64_t key;
-	uint64_t *prev_key = NULL;
-	int err, i;
-	char curr_syscalls[NOF_SYSCALLS];
+int get_syscalls(struct syscalls_bpf* obj, uint64_t key, uint8_t* syscalls) {
+	int err;
 
-	syscalls = memset(syscalls, 0, NOF_SYSCALLS);
-	while (true) {
-		err = bpf_map__get_next_key(obj->maps.tracee_syscalls_map, prev_key,
-									&key, sizeof(uint64_t));
-		if (err == -ENOENT) {
-			break;
-		} else if (err) {
-			fprintf(stderr, "failed to read syscalls: %d\n", err);
-		}
-
-		err = bpf_map__lookup_elem(obj->maps.tracee_syscalls_map, &key,
-							       sizeof(uint64_t), &curr_syscalls,
-								   NOF_SYSCALLS, 0);
-		if (err) {
-			fprintf(stderr, "failed to lookup element with key = %ld: %d\n",
-				key, err);
-		}
-		
-		for (i = 0; i < NOF_SYSCALLS; i++) {
-			syscalls[i] |= curr_syscalls[i];
-		}
-
-		prev_key = &key;
+	err = bpf_map__lookup_elem(obj->maps.syscalls_map, &key, sizeof(uint64_t),
+							   syscalls, NOF_SYSCALLS, 0);
+	if (err) {
+		fprintf(stderr, "failed to lookup element with key = %ld: %s\n",
+				key, strerror(-err));
+		return -err;
 	}
 	
 	return 0;
@@ -178,51 +291,71 @@ int main(int argc, char **argv) {
 		.doc = argp_program_doc,
 	};
 	struct syscalls_bpf *obj;
-	int err, zero = 0;
+	int err, i;
 	uint8_t empty_bitmap[NOF_SYSCALLS];
 	uint8_t *syscalls;
 	time_t time_end;
+	pid_t attach_uprobe_pid;
+	uint64_t state_id;
 
 	err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
 	if (err)
-		return err;
+		goto cleanup_syms;
 
 	libbpf_set_print(libbpf_print_fn);
 
 	obj = syscalls_bpf__open_opts(&open_opts);
 	if (!obj) {
 		fprintf(stderr, "failed to open BPF object\n");
-		return 1;
+		err = errno;
+		goto cleanup_syms;
 	}
 
 	/* initialize global data (filtering options) */
 	switch (filtering_criteria) {
 	case 'p':
 		obj->rodata->targ_tgid = env.pid;
+		attach_uprobe_pid = env.pid;
 		break;
 	case 't':
 		obj->rodata->targ_pid = env.tid;
+		attach_uprobe_pid = env.tid;
 		break;
 	case 'u':
 		obj->rodata->targ_uid = env.uid;
+		attach_uprobe_pid = -1 /* all pids */;
 		break;
 	case 'c':
 		obj->rodata->wait_comm_init = env.command_starting_idx != 0;
+		// TODO: This should attach only to the child process
+		attach_uprobe_pid = -1 /* all pids */;
 		break;
 	}
 
 	err = syscalls_bpf__load(obj);
 	if (err) {
-		fprintf(stderr, "failed to load BPF object: %d\n", err);
+		fprintf(stderr, "failed to load BPF object: %s\n", strerror(-err));
 		goto cleanup;
 	}
 
-	// Initialize syscalls map with an empty bitmap for key = 0
+	// Initialize syscalls map with an empty bitmap for all application states
 	memset(empty_bitmap, 0, NOF_SYSCALLS);
-	err = bpf_map__update_elem(obj->maps.tracee_syscalls_map, &zero,
-		sizeof(uint64_t), empty_bitmap, NOF_SYSCALLS, BPF_NOEXIST);
+	// TODO: Look into the possibility to use bpf_map_update_batch
+	for (state_id = 0; state_id < env.num_syms + 1 /* root */; state_id++) {
+		err = bpf_map__update_elem(obj->maps.syscalls_map, &state_id,
+								   sizeof(uint64_t), empty_bitmap, NOF_SYSCALLS,
+								   BPF_NOEXIST);
+		if (err) {
+			fprintf(stderr, "failed to initialize syscalls map: %s\n",
+					strerror(-err));
+			goto cleanup;
+		}
+	}
+
+	// Attach state transition uprobes to the target process
+	err = attach_uprobes(obj, attach_uprobe_pid, env.syms, env.num_syms);
 	if (err) {
-		fprintf(stderr, "failed to initialize syscalls map: %d\n", err);
+		fprintf(stderr, "failed to attach state transition uprobes\n");
 		goto cleanup;
 	}
 
@@ -242,26 +375,43 @@ int main(int argc, char **argv) {
 			goto cleanup;
 		}
 		
-		if (pid == 0) {
-			// Run command in the child process
+		if (pid == 0 /* child process */) {
+			// NOTE: Relying on the default eBPF object lifecycle does not work
+			// here because the file descriptor returned has the close-on-exec
+			// flag automatically enabled. So, the eBPF object will be unloaded
+			// during the execution of the exec syscall
+			//
+			// See:
+			// https://eunomia.dev/en/tutorials/28-detach/
+			// https://docs.kernel.org/userspace-api/ebpf/syscall.html
+
+			// Enable tracing
 			attach_tracer();
+
+			// Run command
 			err = execvp(argv[env.command_starting_idx],
-				argv + env.command_starting_idx);
+						 argv + env.command_starting_idx);
 			if (err) {
+				err = errno;
 				fprintf(stderr, "failed to execute command %s: %s\n",
-					argv[env.command_starting_idx], strerror(errno));
-				return 1;
+						argv[env.command_starting_idx], strerror(errno));
+				return err;
 			}
 		}
 	}
 
 	// Parent process
+
+	// NOTE: Attaching uprobes after spawning the child process may cause state
+	// transitions to be lost, unless the child waits for the parent process to
+	// attach the eBPF programs before the execution of the exec syscall
+
 	if (signal(SIGINT, sig_int) == SIG_ERR || (filtering_criteria == 'c' &&
 			signal(SIGCHLD, sig_int) == SIG_ERR)) {
+		err = errno;
 		fprintf(stderr, "failed to set signal handler: %s\n",
-			strerror(errno));
-		err = 1;
-		goto output;
+				strerror(errno));
+		goto cleanup;
 	}
 
 	if (env.duration) {
@@ -277,23 +427,29 @@ int main(int argc, char **argv) {
 
 output:
 	syscalls = malloc(NOF_SYSCALLS);
-	err = get_syscalls(obj, syscalls);
-	if (err) {
-		goto cleanup;
-	}
-
-	// Print syscall numbers 
-	for (int i = 0; i < NOF_SYSCALLS; i++) {
-		if (syscalls[i]) {
-			printf("%d ", i);
+	for (state_id = 0; state_id < env.num_syms + 1 /* root */; state_id++) {
+		err = get_syscalls(obj, state_id, syscalls);
+		if (err) {
+			goto cleanup;
 		}
+
+		// Print syscall numbers 
+		printf("%d: ", state_id);
+		for (i = 0; i < NOF_SYSCALLS; i++) {
+			if (syscalls[i]) {
+				printf("%d ", i);
+			}
+		}
+		printf("\n");
 	}
-	printf("\n");
 	fflush(stdout);
 
 cleanup:
 	free(syscalls);
 	syscalls_bpf__destroy(obj);
 
-	return err != 0;
+cleanup_syms:
+	free(env.syms);
+
+	return err;
 }
