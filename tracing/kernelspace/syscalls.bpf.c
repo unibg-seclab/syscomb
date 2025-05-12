@@ -19,7 +19,7 @@ __u64 target_task_id = 0;
  * Keep track of the tasks to trace and references to their syscall profiles
 */
 struct {
-	__uint(type, BPF_MAP_TYPE_TASK_STORAGE);
+    __uint(type, BPF_MAP_TYPE_TASK_STORAGE);
     __uint(map_flags, (BPF_F_NO_PREALLOC));
     __type(key, int);
     __type(value, u32);
@@ -29,10 +29,10 @@ struct {
  * Bitmap-like array encoding the syscalls profiles
 */
 struct {
-	__uint(type, BPF_MAP_TYPE_ARRAY);
-	__type(key, u32);
-	__type(value, u8[NOF_SYSCALLS]);
-	__uint(max_entries, 0 /* placeholder */);
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __type(key, u32);
+    __type(value, u8[NOF_SYSCALLS]);
+    __uint(max_entries, 0 /* placeholder */);
 } syscalls_map SEC(".maps");
 
 /*
@@ -40,7 +40,7 @@ struct {
 */
 SEC("uprobe//proc/self/exe:attach_tracer")
 void BPF_UPROBE(attach_tracer) {
-	target_task_id = bpf_get_current_pid_tgid();
+    target_task_id = bpf_get_current_pid_tgid();
 }
 
 /*
@@ -48,9 +48,9 @@ void BPF_UPROBE(attach_tracer) {
  * bitmap
 */
 static __always_inline u32 *add_tracee_task(struct task_struct *task,
-									   		u32 *state_id) {
-	return bpf_task_storage_get(&tracee_map, task, state_id,
-							    BPF_LOCAL_STORAGE_GET_F_CREATE);
+                                            u32 *state_id) {
+    return bpf_task_storage_get(&tracee_map, task, state_id,
+                                BPF_LOCAL_STORAGE_GET_F_CREATE);
 }
 
 /*
@@ -58,38 +58,38 @@ static __always_inline u32 *add_tracee_task(struct task_struct *task,
  * successfully
 */
 static int do_sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
-	struct task_struct *task;
-	u64 task_id;
-	u32 root_state_id = 0, *success;
-	
-	if (wait_comm_init && target_task_id) {
-		task = bpf_get_current_task_btf();
-		task_id = ((u64)task->tgid << 32) + task->pid;
-		if (target_task_id == task_id && !ctx->ret) {
-			// Mark current task as a tracee
-			success = add_tracee_task(task, &root_state_id);
-			if (!success) {
-				bpf_printk("Error adding task to the tracee task set");
-				return 1;
-			}
+    struct task_struct *task;
+    u64 task_id;
+    u32 root_state_id = 0, *success;
+    
+    if (wait_comm_init && target_task_id) {
+        task = bpf_get_current_task_btf();
+        task_id = ((u64)task->tgid << 32) + task->pid;
+        if (target_task_id == task_id && !ctx->ret) {
+            // Mark current task as a tracee
+            success = add_tracee_task(task, &root_state_id);
+            if (!success) {
+                bpf_printk("Error adding task to the tracee task set");
+                return 1;
+            }
 
-			// Clean target task to avoid tracing other tasks with the same
-			// task identifier when the tracee exits (very unlikely, but still
-			// possible)
-			target_task_id = 0;
-		}
-	}
-	return 0;
+            // Clean target task to avoid tracing other tasks with the same
+            // task identifier when the tracee exits (very unlikely, but still
+            // possible)
+            target_task_id = 0;
+        }
+    }
+    return 0;
 }
 
 SEC("tracepoint/syscalls/sys_exit_execve")
 int tracepoint__syscalls__sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
-	return do_sys_exit_execve(ctx);
+    return do_sys_exit_execve(ctx);
 }
 
 SEC("tracepoint/syscalls/sys_exit_execveat")
 int tracepoint__syscalls__sys_exit_execveat(struct trace_event_raw_sys_exit *ctx) {
-	return do_sys_exit_execve(ctx);
+    return do_sys_exit_execve(ctx);
 }
 
 /*
@@ -98,18 +98,18 @@ int tracepoint__syscalls__sys_exit_execveat(struct trace_event_raw_sys_exit *ctx
 SEC("tp_btf/sched_process_fork")
 int BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
              struct task_struct *child) {
-	u32 *state_id, *success;
+    u32 *state_id, *success;
 
-	state_id = bpf_task_storage_get(&tracee_map, parent, NULL, 0);
+    state_id = bpf_task_storage_get(&tracee_map, parent, NULL, 0);
     if (state_id /* is tracee */) {
-		success = add_tracee_task(child, state_id);
-		if (!success) {
-			bpf_printk("Error adding task to the tracee task set");
-			return 1;
-		}
-	}
+        success = add_tracee_task(child, state_id);
+        if (!success) {
+            bpf_printk("Error adding task to the tracee task set");
+            return 1;
+        }
+    }
 
-	return 0;
+    return 0;
 }
 
 /*
@@ -120,28 +120,28 @@ int BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
 */
 
 static __always_inline bool valid_uid(uid_t uid) {
-	return uid != INVALID_UID;
+    return uid != INVALID_UID;
 }
 
 static bool to_trace(pid_t pid, pid_t tgid) {
-	uid_t uid;
+    uid_t uid;
 
-	/* filters */
-	if (wait_comm_init)
-		// When running the tracee as a child process we activate tracing
-		// after the successful execution of execve
-		return false;
-	if (targ_tgid && targ_tgid != tgid)
-		return false;
-	if (targ_pid && targ_pid != pid)
-		return false;
-	if (valid_uid(targ_uid)) {
-		uid = (uid_t)bpf_get_current_uid_gid();
-		if (targ_uid != uid) {
-			return false;
-		}
-	}
-	return true;
+    /* filters */
+    if (wait_comm_init)
+        // When running the tracee as a child process we activate tracing
+        // after the successful execution of execve
+        return false;
+    if (targ_tgid && targ_tgid != tgid)
+        return false;
+    if (targ_pid && targ_pid != pid)
+        return false;
+    if (valid_uid(targ_uid)) {
+        uid = (uid_t)bpf_get_current_uid_gid();
+        if (targ_uid != uid) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /*
@@ -154,81 +154,81 @@ static bool to_trace(pid_t pid, pid_t tgid) {
 SEC("uprobe.multi")
 // SEC("uprobe")
 int trigger_state_transition(struct pt_regs *ctx) {
-	struct task_struct *task = bpf_get_current_task_btf();
-	u32 *state_id, new_state_id, *success;
+    struct task_struct *task = bpf_get_current_task_btf();
+    u32 *state_id, new_state_id, *success;
 
-	state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (state_id /* is tracee */) {
-		new_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
+        new_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
 
-		if (new_state_id > *state_id) {
-			bpf_printk("Transitioning application state from %d to %d",
-					   *state_id, new_state_id);
+        if (new_state_id > *state_id) {
+            bpf_printk("Transitioning application state from %d to %d",
+                       *state_id, new_state_id);
 
-			*state_id = new_state_id;
-		}
+            *state_id = new_state_id;
+        }
 
-		return 0;
-	}
-	
-	if (to_trace(task->pid, task->tgid)) {
-		new_state_id = bpf_get_attach_cookie(ctx) + 1;
-		success = add_tracee_task(task, &new_state_id);
-		if (!success) {
-			bpf_printk("Error adding task to the tracee task set");
-			return 1;
-		}
+        return 0;
+    }
+    
+    if (to_trace(task->pid, task->tgid)) {
+        new_state_id = bpf_get_attach_cookie(ctx) + 1;
+        success = add_tracee_task(task, &new_state_id);
+        if (!success) {
+            bpf_printk("Error adding task to the tracee task set");
+            return 1;
+        }
 
-		bpf_printk("Initializing application state to %d", new_state_id);
+        bpf_printk("Initializing application state to %d", new_state_id);
 
-		return 0;
-	}
+        return 0;
+    }
 
-	return 0;
+    return 0;
 }
 
 static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
-	struct task_struct *task = bpf_get_current_task_btf();
-	u32 *state_id, *success, root_state_id = 0;
-	u64 task_id;
+    struct task_struct *task = bpf_get_current_task_btf();
+    u32 *state_id, *success, root_state_id = 0;
+    u64 task_id;
 
-	state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (state_id /* is tracee */) {
-		*syscalls = bpf_map_lookup_elem(&syscalls_map, state_id);
-		if (*syscalls) {
-			return 0;
-		}
-	}
+        *syscalls = bpf_map_lookup_elem(&syscalls_map, state_id);
+        if (*syscalls) {
+            return 0;
+        }
+    }
 
-	if (to_trace(task->pid, task->tgid)) {
-		success = add_tracee_task(task, &root_state_id);
-		*syscalls = bpf_map_lookup_elem(&syscalls_map, &root_state_id);
-		if (!success || !(*syscalls)) {
-			bpf_printk("Error adding task to the tracee task set");
-			return 1;
-		}
-		return 0;
-	}
+    if (to_trace(task->pid, task->tgid)) {
+        success = add_tracee_task(task, &root_state_id);
+        *syscalls = bpf_map_lookup_elem(&syscalls_map, &root_state_id);
+        if (!success || !(*syscalls)) {
+            bpf_printk("Error adding task to the tracee task set");
+            return 1;
+        }
+        return 0;
+    }
 
-	return 0;
+    return 0;
 }
 
 SEC("tp_btf/sys_enter")
 int BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
-			 long syscall_id) {
-	u8 *syscalls;
-	int err = get_current_syscall_bitmap(&syscalls);
-	if (err) {
-		return 1;
-	}
+             long syscall_id) {
+    u8 *syscalls;
+    int err = get_current_syscall_bitmap(&syscalls);
+    if (err) {
+        return 1;
+    }
 
-	if (syscalls) {
-		if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS) {
-			syscalls[syscall_id] = true;
-		}
-	}
+    if (syscalls) {
+        if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS) {
+            syscalls[syscall_id] = true;
+        }
+    }
 
-	return 0;
+    return 0;
 }
 
 char LICENSE[] SEC("license") = "GPL";
