@@ -52,7 +52,7 @@ static const struct timespec sleep_duration = {
     .tv_nsec = 100 * 1000000
 };
 
-static char filtering_criteria = 0;    // no filtering
+static char filtering_criteria = 0; // no filtering
 static bool first_argument = false;
 static volatile sig_atomic_t exiting = 0;
 
@@ -285,6 +285,26 @@ cleanup:
 
 void __attribute__ ((noinline)) attach_tracer() {}
 
+int init_syscalls(struct syscalls_bpf* skel) {
+    uint8_t empty_bitmap[NOF_SYSCALLS];
+    uint32_t state_id;
+    int err;
+
+    memset(empty_bitmap, 0, NOF_SYSCALLS);
+    for (state_id = 0; state_id < env.num_syms + 1 /* root */; state_id++) {
+        err = bpf_map__update_elem(skel->maps.syscalls_map, &state_id,
+                                   sizeof(uint32_t), empty_bitmap, NOF_SYSCALLS,
+                                   0);
+        if (err) {
+            fprintf(stderr, "failed to initialize syscalls map: %s\n",
+                    strerror(-err));
+            return err;
+        }
+    }
+
+    return 0;
+}
+
 int get_syscalls(struct syscalls_bpf* skel, uint32_t key, uint8_t* syscalls) {
     int err;
 
@@ -355,7 +375,7 @@ int main(int argc, char **argv) {
 
     // Initialize length of the array map storing syscalls information
     err = bpf_map__set_max_entries(skel->maps.syscalls_map,
-                                    env.num_syms + 1 /* root */);
+                                   env.num_syms + 1 /* root */);
     if (err) {
         fprintf(stderr, "failed to set syscall map size: %s\n", strerror(-err));
         goto cleanup;
@@ -367,17 +387,11 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    // Initialize syscalls map with an empty bitmap for all application states
-    memset(empty_bitmap, 0, NOF_SYSCALLS);
-    for (state_id = 0; state_id < env.num_syms + 1 /* root */; state_id++) {
-        err = bpf_map__update_elem(skel->maps.syscalls_map, &state_id,
-                                   sizeof(uint32_t), empty_bitmap, NOF_SYSCALLS,
-                                   0);
-        if (err) {
-            fprintf(stderr, "failed to initialize syscalls map: %s\n",
-                    strerror(-err));
-            goto cleanup;
-        }
+    // Initialize bitmap-like arrays encoding syscalls for all application
+    // states
+    err = init_syscalls(skel);
+    if (err) {
+        goto cleanup;
     }
 
     if (filtering_criteria != 'c') {
