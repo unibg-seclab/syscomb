@@ -29,11 +29,11 @@ static const char argp_program_doc[] =
 	"EXAMPLES:\n"
 	"    ./syscalls                         # trace all syscalls\n"
 	"    ./syscalls -d 10                   # trace for 10 seconds only\n"
-	"    ./syscalls -p 181                  # only trace PID 181\n"
+	"    ./syscalls -p 181                  # trace process 181\n"
 	"    ./syscalls -s /path/to/bin:func    # generate policy for specific symbols\n"
-	"    ./syscalls -t 123                  # only trace TID 123\n"
-	"    ./syscalls -u 1000                 # only trace UID 1000\n"
-	"    ./syscalls -- ls -l                # only trace current command\n"
+	"    ./syscalls -t 123                  # trace thread 123\n"
+	"    ./syscalls -u 1000                 # trace user 1000\n"
+	"    ./syscalls -- ls -l                # trace current command\n"
 	"";
 
 static const struct argp_option opts[] = {
@@ -87,11 +87,10 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
 		env.verbose = true;
 		break;
 	case 'p':
-		// FIX: This is not working anymore
 		errno = 0;
 		pid = strtol(arg, NULL, 10);
 		if (errno || pid <= 0) {
-			fprintf(stderr, "Invalid PID: %s\n", arg);
+			fprintf(stderr, "Invalid process ID: %s\n", arg);
 			argp_usage(state);
 		}
 		env.pid = pid;
@@ -120,11 +119,10 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
 		env.num_syms++;
 		break;
 	case 't':
-		// FIX: This must univocally identify a specific task
 		errno = 0;
 		pid = strtol(arg, NULL, 10);
 		if (errno || pid <= 0) {
-			fprintf(stderr, "Invalid TID: %s\n", arg);
+			fprintf(stderr, "Invalid thread ID: %s\n", arg);
 			argp_usage(state);
 		}
 		env.tid = pid;
@@ -330,7 +328,8 @@ int main(int argc, char **argv) {
 		goto cleanup_syms;
 	}
 
-	/* initialize global data (filtering options) */
+	// Initialize filtering options
+	// NOTE: Here, we convert user space terminology to kernel space terminology
 	switch (filtering_criteria) {
 	case 'p':
 		obj->rodata->targ_tgid = env.pid;
@@ -348,6 +347,9 @@ int main(int argc, char **argv) {
 		obj->rodata->wait_comm_init = env.command_starting_idx != 0;
 		// Here we do not know the pid of the child process, so we postpone the
 		// identification of the pid after the fork
+		break;
+	default:
+		attach_uprobe_pid = -1 /* all pids */;
 		break;
 	}
 

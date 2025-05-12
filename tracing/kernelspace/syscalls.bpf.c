@@ -10,7 +10,7 @@
 
 const volatile pid_t targ_pid = 0;
 const volatile pid_t targ_tgid = 0;
-const volatile uid_t targ_uid = 0;
+const volatile uid_t targ_uid = INVALID_UID;
 const volatile bool wait_comm_init = 0;
 
 __u64 target_task_id = 0;
@@ -123,11 +123,8 @@ static __always_inline bool valid_uid(uid_t uid) {
 	return uid != INVALID_UID;
 }
 
-static bool to_trace(u64 task_id) {
-	u32 tgid, pid, uid;
-	/* use kernel terminology here for tgid/pid: */
-	tgid = task_id >> 32;
-	pid = task_id;
+static bool to_trace(pid_t pid, pid_t tgid) {
+	uid_t uid;
 
 	/* filters */
 	if (wait_comm_init)
@@ -139,7 +136,7 @@ static bool to_trace(u64 task_id) {
 	if (targ_pid && targ_pid != pid)
 		return false;
 	if (valid_uid(targ_uid)) {
-		uid = (u32)bpf_get_current_uid_gid();
+		uid = (uid_t)bpf_get_current_uid_gid();
 		if (targ_uid != uid) {
 			return false;
 		}
@@ -159,7 +156,6 @@ SEC("uprobe.multi")
 int trigger_state_transition(struct pt_regs *ctx) {
 	struct task_struct *task = bpf_get_current_task_btf();
 	u32 *state_id, new_state_id, *success;
-	u64 task_id;
 
 	state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (state_id /* is tracee */) {
@@ -175,8 +171,7 @@ int trigger_state_transition(struct pt_regs *ctx) {
 		return 0;
 	}
 	
-	task_id = bpf_get_current_pid_tgid();
-	if (to_trace(task_id)) {
+	if (to_trace(task->pid, task->tgid)) {
 		new_state_id = bpf_get_attach_cookie(ctx) + 1;
 		success = add_tracee_task(task, &new_state_id);
 		if (!success) {
@@ -205,8 +200,7 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
 		}
 	}
 
-	task_id = ((u64)task->tgid << 32) + task->pid;
-	if (to_trace(task_id)) {
+	if (to_trace(task->pid, task->tgid)) {
 		success = add_tracee_task(task, &root_state_id);
 		*syscalls = bpf_map_lookup_elem(&syscalls_map, &root_state_id);
 		if (!success || !(*syscalls)) {
