@@ -7,9 +7,9 @@
 #define __UPROBES_H
 
 /*
- * Attach uprobe implementing non-reversable state transition of the application
+ * Attach uprobe implementing state transition of the application
 */
 int attach_uprobes(struct syscalls_bpf* skel, pid_t pid, char **syms,
-                   size_t cnt);
+                   size_t cnt, bool is_stacking);
 
 #endif /* __UPROBES_H */

@@ -24,14 +24,15 @@ const char *argp_program_version = "syscalls 0.1";
 static const char argp_program_doc[] =
     "Trace open family syscalls\n"
     "\n"
-    "USAGE: syscalls [-h] [-v] [-d DURATION] [-p PID] [-t TID] [-u UID]\n"
-    "                [COMMAND ...]\n"
+    "USAGE: syscalls [-h] [-v] [-m MODE] [-s SYM] [-d DURATION]\n"
+    "                [-p PID] [-t TID] [-u UID] -- [COMMAND ...]\n"
     "\n"
     "EXAMPLES:\n"
     "    ./syscalls                         # trace all syscalls\n"
+    "    ./syscalls -s /path/to/bin:func    # trace all syscalls and generate\n"
+    "                                       # policy for symbols\n"
     "    ./syscalls -d 10                   # trace for 10 seconds only\n"
     "    ./syscalls -p 181                  # trace process 181\n"
-    "    ./syscalls -s /path/to/bin:func    # generate policy for specific symbols\n"
     "    ./syscalls -t 123                  # trace thread 123\n"
     "    ./syscalls -u 1000                 # trace user 1000\n"
     "    ./syscalls -- ls -l                # trace current command\n"
@@ -40,6 +41,7 @@ static const char argp_program_doc[] =
 static const struct argp_option opts[] = {
     { "duration", 'd', "DURATION", 0, "Duration to trace"},
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
+    { "mode", 'm', "MODE", 0, "Mode: seccomp (default), stacking" },
     { "pid", 'p', "PID", 0, "Process ID to trace" },
     { "sym", 's', "SYM", 0, "Symbol triggering state transition" },
     { "tid", 't', "TID", 0, "Thread ID to trace" },
@@ -64,6 +66,7 @@ static struct env {
     long duration;
     char **syms;
     size_t num_syms;
+    bool is_stacking;
     bool verbose;
     int command_starting_idx;
 } env = { .uid = INVALID_UID, .num_syms = 0 };
@@ -97,6 +100,26 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
         env.pid = pid;
         filtering_criteria = 'p';
         break;
+    case 't':
+        errno = 0;
+        pid = strtol(arg, NULL, 10);
+        if (errno || pid <= 0) {
+            fprintf(stderr, "Invalid thread ID: %s\n", arg);
+            argp_usage(state);
+        }
+        env.tid = pid;
+        filtering_criteria = 't';
+        break;
+    case 'u':
+        errno = 0;
+        uid = strtol(arg, NULL, 10);
+        if (errno || uid < 0 || uid >= INVALID_UID) {
+            fprintf(stderr, "Invalid UID %s\n", arg);
+            argp_usage(state);
+        }
+        env.uid = uid;
+        filtering_criteria = 'u';
+        break;
     case 's':
         if (!strstr(arg, ":")) {
             fprintf(stderr, "Invalid format for symbol %s\n", arg);
@@ -119,25 +142,15 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
         env.syms[env.num_syms] = arg;
         env.num_syms++;
         break;
-    case 't':
-        errno = 0;
-        pid = strtol(arg, NULL, 10);
-        if (errno || pid <= 0) {
-            fprintf(stderr, "Invalid thread ID: %s\n", arg);
+    case 'm':
+        if (!strncmp(arg, "seccomp", sizeof("seccomp"))) {
+            env.is_stacking = false;
+        } else if (!strncmp(arg, "stacking", sizeof("stacking"))) {
+            env.is_stacking = true;
+        } else {
+            fprintf(stderr, "Invalid mode %s\n", arg);
             argp_usage(state);
         }
-        env.tid = pid;
-        filtering_criteria = 't';
-        break;
-    case 'u':
-        errno = 0;
-        uid = strtol(arg, NULL, 10);
-        if (errno || uid < 0 || uid >= INVALID_UID) {
-            fprintf(stderr, "Invalid UID %s\n", arg);
-            argp_usage(state);
-        }
-        env.uid = uid;
-        filtering_criteria = 'u';
         break;
     case ARGP_KEY_ARG:
         if (!first_argument) {
@@ -252,6 +265,9 @@ int main(int argc, char **argv) {
         break;
     }
 
+    // Initialize mode of operation
+    skel->rodata->is_stacking = env.is_stacking;
+
     // Initialize length of the array map storing syscalls information
     err = bpf_map__set_max_entries(skel->maps.syscalls_map,
                                    env.num_syms + 1 /* root */);
@@ -275,7 +291,8 @@ int main(int argc, char **argv) {
 
     if (filtering_criteria != 'c') {
         // Attach state transition uprobes to the target process
-        err = attach_uprobes(skel, attach_uprobe_pid, env.syms, env.num_syms);
+        err = attach_uprobes(skel, attach_uprobe_pid, env.syms, env.num_syms,
+                             env.is_stacking);
         if (err) {
             fprintf(stderr, "failed to attach state transition uprobes\n");
             goto cleanup;
@@ -318,12 +335,14 @@ int main(int argc, char **argv) {
         if (pid != 0) {
             // Parent process
 
-            // NOTE: Attaching uprobes after spawning the child process may cause state
-            // transitions to be lost, unless the child waits for the parent process to
-            // attach the eBPF programs before the execution of the exec syscall
+            // NOTE: Attaching uprobes after spawning the child process may
+            // cause state transitions to be lost, unless the child waits for
+            // the parent process to attach the eBPF programs before the
+            // execution of the exec syscall
 
             // Attach state transition uprobes to the child process
-            err = attach_uprobes(skel, pid, env.syms, env.num_syms);
+            err = attach_uprobes(skel, pid, env.syms, env.num_syms,
+                                 env.is_stacking);
             if (err) {
                 fprintf(stderr, "failed to attach state transition uprobes\n");
                 goto cleanup;
@@ -414,6 +433,7 @@ int main(int argc, char **argv) {
     }
 
 output:
+    // TODO: Update syscall filter generation accoding to the tracing mode
     syscalls = malloc(NOF_SYSCALLS);
     for (state_id = 0; state_id < env.num_syms + 1 /* root */; state_id++) {
         err = get_syscalls(skel, state_id, syscalls);

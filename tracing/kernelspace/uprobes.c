@@ -10,32 +10,43 @@
 #include "uprobes.h"
 
 /*
- * Attach generic uprobe/uretprobe program to multiple symbols
+ * Get binary paths and symbols from the attachment points
 */
-int attach_generic_uprobes(struct bpf_program *prog, pid_t pid, char **syms,
-                           size_t cnt, bool is_retprobe,
-                           struct bpf_link **link) {
-    int err = 0;
-    char *paths[cnt];
-    char *actual_syms[cnt];
-    char **curr_syms;
-    uint64_t *cookies;
-    size_t curr_cnt;
+int get_paths_and_syms(char **attachment_points, size_t cnt, char **paths,
+                       char **syms) {
+    int err;
 
     // Split binary paths and symbols
     for (int i = 0; i < cnt; i++) {
         // Resolve binary path to an absolute path
         // NOTE: Not strictly necessary, but avoids inefficiencies when
         // referencing the same binary with different paths
-        paths[i] = realpath(strtok(syms[i], ":"), NULL);
+        paths[i] = realpath(strtok(attachment_points[i], ":"), NULL);
         if (!paths[i]) {
             err = errno;
-            fprintf(stderr, "Cannot resolve path %s: %s\n", syms[i],
-                    strerror(err));
-            goto cleanup;
+            fprintf(stderr, "Cannot resolve path %s: %s\n",
+                    attachment_points[i], strerror(err));
+            return err;
         }
-        actual_syms[i] = strtok(NULL, "");
+        syms[i] = strtok(NULL, "");
     }
+
+    return 0;
+}
+
+/*
+ * Attach generic uprobe/uretprobe program to multiple symbols
+*/
+int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
+                           char **paths, char **syms, size_t cnt,
+                           bool is_retprobe, struct bpf_link **link) {
+    int err = 0;
+    bool done[cnt];
+    char **curr_syms;
+    uint64_t *cookies;
+    size_t curr_cnt;
+
+    memset(done, false, cnt);
 
     for (int i = 0; i < cnt; i++) {
         // Use uprobe multi
@@ -44,8 +55,8 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid, char **syms,
         // uses only one file descriptor per binary, but is only available from
         // Kernel version v6.6
 
-        if (!paths[i]) {
-            // Skip if path is NULL
+        if (done[i]) {
+            // Skip if path and symbol pair is marked as already done
             continue;
         }
 
@@ -56,7 +67,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid, char **syms,
             fprintf(stderr, "Out-of-memory error during symbol allocation\n");
             return ENOMEM;
         }
-        curr_syms[0] = actual_syms[i];
+        curr_syms[0] = syms[i];
         cookies[0] = 0;
         curr_cnt = 1;
 
@@ -74,13 +85,12 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid, char **syms,
                 fprintf(stderr, "Out-of-memory error during symbol allocation\n");
                 return ENOMEM;
             }
-            curr_syms[curr_cnt] = actual_syms[j];
+            curr_syms[curr_cnt] = syms[j];
             cookies[curr_cnt] = j;
             curr_cnt++;
 
             // Mark current path and symbol pair as to skip
-            free(paths[j]);
-            paths[j] = NULL;
+            done[j] = true;
         }
 
         LIBBPF_OPTS(bpf_uprobe_multi_opts, opts,
@@ -99,9 +109,10 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid, char **syms,
 
         if (!(*link)) {
             err = errno;
-            fprintf(stderr, "failed to attach uprobes to %s: %s\n", paths[i],
+            fprintf(stderr, "failed to attach %s to %s: %s\n",
+                    (is_retprobe ? "uretprobes": "uprobes"), paths[i],
                     strerror(err));
-            goto cleanup;
+            return err;
         }
 
         // TODO: Fallback to classic uprobe attachment if uprobe multi fails
@@ -109,7 +120,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid, char **syms,
 
         // // Use standard uprobe
         // LIBBPF_OPTS(bpf_uprobe_opts, opts,
-        //     .func_name = actual_syms[i],
+        //     .func_name = syms[i],
         //     .bpf_cookie = i,
         //     .retprobe = is_retprobe,
         // );
@@ -125,6 +136,63 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid, char **syms,
         // }
     }
 
+    return err;
+}
+
+/*
+ * Attach uprobe implementing seccomp-like state transition of the application
+*/
+int attach_seccomp_uprobes(struct syscalls_bpf* skel, pid_t pid,
+                           char **attachment_points, size_t cnt) {
+    char *paths[cnt];
+    char *syms[cnt];
+    int err = 0;
+
+    // Split binary paths and symbols
+    err = get_paths_and_syms(attachment_points, cnt, paths, syms);
+    if (err) {
+        goto cleanup;
+    }
+
+    err = attach_generic_uprobes(skel->progs.trigger_state_transition, pid,
+                                 paths, syms, cnt, false,
+                                 &skel->links.trigger_state_transition);
+
+cleanup:
+    // Free memory allocated by realpath
+    for (int i = 0; i < cnt; i++) {
+        free(paths[i]);
+    }
+
+    return err;
+}
+
+/*
+ * Attach uprobe implementing stacking state transition of the application
+*/
+int attach_stacking_uprobes(struct syscalls_bpf* skel, pid_t pid,
+                            char **attachment_points, size_t cnt) {
+    char *paths[cnt];
+    char *syms[cnt];
+    int err = 0;
+
+    // Split binary paths and symbols
+    err = get_paths_and_syms(attachment_points, cnt, paths, syms);
+    if (err) {
+        goto cleanup;
+    }
+
+    err = attach_generic_uprobes(skel->progs.trigger_enter_state_transition,
+                                 pid, paths, syms, cnt, false,
+                                 &skel->links.trigger_enter_state_transition);
+    if (err) {
+        goto cleanup;
+    }
+
+    err = attach_generic_uprobes(skel->progs.trigger_exit_state_transition,
+                                 pid, paths, syms, cnt, true,
+                                 &skel->links.trigger_exit_state_transition);
+
 cleanup:
     // Free memory allocated by realpath
     for (int i = 0; i < cnt; i++) {
@@ -135,8 +203,10 @@ cleanup:
 }
 
 int attach_uprobes(struct syscalls_bpf* skel, pid_t pid, char **syms,
-                   size_t cnt) {
-    return attach_generic_uprobes(skel->progs.trigger_state_transition, pid,
-                                  syms, cnt, false,
-                                  &skel->links.trigger_state_transition);
+                   size_t cnt, bool is_stacking) {
+    if (is_stacking) {
+        return attach_stacking_uprobes(skel, pid, syms, cnt);
+    }
+
+    return attach_seccomp_uprobes(skel, pid, syms, cnt);
 }

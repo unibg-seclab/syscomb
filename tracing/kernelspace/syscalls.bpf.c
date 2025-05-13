@@ -13,6 +13,8 @@ const volatile pid_t targ_tgid = 0;
 const volatile uid_t targ_uid = INVALID_UID;
 const volatile bool wait_comm_init = 0;
 
+const volatile bool is_stacking = false;
+
 __u64 target_task_id = 0;
 
 /*
@@ -24,6 +26,20 @@ struct {
     __type(key, int);
     __type(value, u32);
 } tracee_map SEC(".maps");
+
+// TODO: Upgrade stack map to a map of maps in order to support
+// tracing of multiple tasks
+
+/*
+ * Stack holding the syscall profile identifiers
+*/
+struct {
+    __uint(type, BPF_MAP_TYPE_STACK);
+    __uint(key_size, 0);
+    __type(value, u32);
+    // TODO: Let userspace configure the max depth of the stack
+    __uint(max_entries, 1024 /* max depth */);
+} stack_map SEC(".maps");
 
 /*
  * Bitmap-like array encoding the syscalls profiles
@@ -49,6 +65,17 @@ void BPF_UPROBE(attach_tracer) {
 */
 static __always_inline u32 *add_tracee_task(struct task_struct *task,
                                             u32 *state_id) {
+    u32 root_state_id = 0;
+    long err;
+
+    if (is_stacking) {
+        err = bpf_map_push_elem(&stack_map, &root_state_id, 0);
+        if (err) {
+            bpf_printk("Error pushing root state onto the stack");
+            return NULL;
+        }
+    }
+
     return bpf_task_storage_get(&tracee_map, task, state_id,
                                 BPF_LOCAL_STORAGE_GET_F_CREATE);
 }
@@ -102,6 +129,7 @@ int BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
 
     state_id = bpf_task_storage_get(&tracee_map, parent, NULL, 0);
     if (state_id /* is tracee */) {
+        // TODO: In stacking mode we should inherit the parent process stack
         success = add_tracee_task(child, state_id);
         if (!success) {
             bpf_printk("Error adding task to the tracee task set");
@@ -145,11 +173,13 @@ static bool to_trace(pid_t pid, pid_t tgid) {
 }
 
 /*
- * Generic trigger representing the application state transition (i.e., the need
- * to store syscalls in a separate filter)
- * 
- * NOTE: To preserve the expected behavior of seccomp application state can only
- * move foreward (i.e., higher values of the state identifier)
+ * Generic trigger representing a one-way application state transition (i.e.,
+ * the need to store syscalls in a separate filter).
+ *
+ * By allowing the application state to only move foreward (i.e., from lower
+ * to higher state identifiers) we can then replicate the expected behavior of
+ * seccomp. Specifically, we can generate syscall filters that go from broader
+ * to stricter never allowing to acquire privileges by moving to the next filter
 */
 SEC("uprobe.multi")
 // SEC("uprobe")
@@ -180,6 +210,142 @@ int trigger_state_transition(struct pt_regs *ctx) {
         }
 
         bpf_printk("Initializing application state to %d", new_state_id);
+
+        return 0;
+    }
+
+    return 0;
+}
+
+/*
+ * Generic trigger activating a new application state associated with the
+ * scope of the function.
+ *
+ * This allows us to generate tighter syscalls filters bound to specific
+ * functions, but does not replicate the expected behavior of seccomp. Indeed,
+ * on function exit, we go back to the previous broader filter
+*/
+SEC("uprobe.multi")
+// SEC("uprobe")
+int trigger_enter_state_transition(struct pt_regs *ctx) {
+    struct task_struct *task = bpf_get_current_task_btf();
+    u32 *state_id, zero = 0, new_state_id, *success;
+    long err;
+
+    state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    if (state_id /* is tracee */) {
+        new_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
+
+        err = bpf_map_push_elem(&stack_map, &new_state_id, 0);
+        if (err) {
+            bpf_printk("Error pushing state %d onto the stack", new_state_id);
+            return 1;
+        }
+
+        // Update application state if and only if the push operation is
+        // successful
+        *state_id = new_state_id;
+
+        bpf_printk("Entering %d", new_state_id);
+
+        return 0;
+    }
+
+    if (to_trace(task->pid, task->tgid)) {
+        new_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
+
+        // Init application state to the root state
+        state_id = add_tracee_task(task, &zero);
+        if (!state_id) {
+            bpf_printk("Error adding task to the tracee task set");
+            return 1;
+        }
+
+        err = bpf_map_push_elem(&stack_map, &new_state_id, 0);
+        if (err) {
+            bpf_printk("Error pushing state %d onto the stack", new_state_id);
+            return 1;
+        }
+
+        // Update application state if and only if the push operation is
+        // successful
+        *state_id = new_state_id;
+
+        bpf_printk("Entering %d", new_state_id);
+
+        return 0;
+    }
+
+    return 0;
+}
+
+/*
+ * Generic trigger exiting the application state associated with the scope of
+ * the function.
+ *
+ * This allows us to generate tighter syscalls filters bound to specific
+ * functions, but does not replicate the expected behavior of seccomp. Indeed,
+ * on function exit, we go back to the previous broader filter
+*/
+SEC("uretprobe.multi")
+// SEC("uretprobe")
+int trigger_exit_state_transition(struct pt_regs *ctx) {
+    struct task_struct *task = bpf_get_current_task_btf();
+    u32 *state_id, zero = 0, curr_state_id, old_state_id, *success;
+    long err;
+
+    state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    if (state_id /* is tracee */) {
+        if (*state_id == 0)  {
+            bpf_printk("Flow integrity error: popping root state");
+            return 1;
+        }
+
+        err = bpf_map_peek_elem(&stack_map, &curr_state_id);
+        if (err) {
+            bpf_printk("Error peeking state from the stack");
+            return 1;
+        }
+
+        if (*state_id != curr_state_id ||
+                *state_id != bpf_get_attach_cookie(ctx) + 1) {
+            bpf_printk("Flow integrity error: application state mismatch");
+            return 1;
+        }
+
+        // Pop state from the stack if and only if flow integrity check are
+        // passed
+        err = bpf_map_pop_elem(&stack_map, &curr_state_id);
+        if (err) {
+            bpf_printk("Error popping state from the stack");
+            return 1;
+        }
+
+        err = bpf_map_peek_elem(&stack_map, &old_state_id);
+        if (err) {
+            bpf_printk("Error peeking state from the stack");
+            return 1;
+        }
+
+        *state_id = old_state_id;
+
+        bpf_printk("Exiting %d (going back to %d)", curr_state_id,
+                   old_state_id);
+
+        return 0;
+    }
+
+    if (to_trace(task->pid, task->tgid)) {
+        // We can only assume the previous state was the root state
+
+        success = add_tracee_task(task, &zero);
+        if (!success) {
+            bpf_printk("Error adding task to the tracee task set");
+            return 1;
+        }
+
+        bpf_printk("Exiting %d (assume going back to %d)",
+                   bpf_get_attach_cookie(ctx) + 1, zero);
 
         return 0;
     }
