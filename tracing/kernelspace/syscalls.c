@@ -220,11 +220,11 @@ int main(int argc, char **argv) {
         .doc = argp_program_doc,
     };
     struct syscalls_bpf *skel;
-    int err, i;
+    int err, fd_inner;
     uint8_t *syscalls;
     time_t time_end;
     pid_t attach_uprobe_pid;
-    uint32_t state_id;
+    uint32_t i, state_id;
     sem_t *sem;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
@@ -268,7 +268,17 @@ int main(int argc, char **argv) {
     // Initialize mode of operation
     skel->rodata->is_stacking = env.is_stacking;
 
-    // Initialize length of the array map storing syscalls information
+    if (env.is_stacking) {
+        // Set stacks map size equal to the maximum number of threads
+        err = bpf_map__set_max_entries(skel->maps.stacks_map, MAX_NOF_THREADS);
+        if (err) {
+            fprintf(stderr, "failed to set stacks map size: %s\n",
+                    strerror(-err));
+            goto cleanup;
+        }
+    }
+
+    // Set syscall map size equal to the number of application states
     err = bpf_map__set_max_entries(skel->maps.syscalls_map,
                                    env.num_syms + 1 /* root */);
     if (err) {
@@ -280,6 +290,28 @@ int main(int argc, char **argv) {
     if (err) {
         fprintf(stderr, "failed to load BPF object: %s\n", strerror(-err));
         goto cleanup;
+    }
+
+    if (env.is_stacking) {
+        // Initialize map keeping the application state stacks
+        for (i = 0; i < MAX_NOF_THREADS; i++) {
+            fd_inner = bpf_map_create(BPF_MAP_TYPE_STACK, NULL, 0,
+                                      sizeof(uint32_t), MAX_STACK_DEPTH, NULL);
+            if (fd_inner < 0) {
+                fprintf(stderr, "failed to create inner stack map: %s\n",
+                        strerror(-err));
+                goto cleanup;
+            }
+
+            err = bpf_map__update_elem(skel->maps.stacks_map, &i,
+                                       sizeof(uint32_t), &fd_inner,
+                                       sizeof(uint32_t), 0);
+            if (err) {
+                fprintf(stderr, "failed to insert inner stack map: %s\n",
+                        strerror(-err));
+                goto cleanup;
+            }
+        }
     }
 
     // Initialize bitmap-like arrays encoding syscalls for all application
