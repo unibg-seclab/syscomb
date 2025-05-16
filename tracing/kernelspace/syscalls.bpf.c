@@ -343,7 +343,7 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
 
         new_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
 
-        if (*head >= MAX_STACK_DEPTH + 1) {
+        if (*head >= MAX_STACK_DEPTH - 1) {
             bpf_printk("Error inserting application state into full stack");
             return 1;
         }
