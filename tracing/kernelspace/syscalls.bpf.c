@@ -24,7 +24,7 @@ __u64 target_task_id = 0;
  * Depending on the mode of operation, the value corresponds to:
  * - a reference to the syscall profile (i.e., an identifier of the current
  *   application state) for seccomp mode
- * - the depth of the syscall profile stack for stacking mode
+ * - the head of the syscall profile stack for stacking mode
 */
 struct {
     __uint(type, BPF_MAP_TYPE_TASK_STORAGE);
@@ -91,23 +91,23 @@ static __always_inline u32 *add_seccomp_tracee(struct task_struct *task,
 */
 static __always_inline u32 *add_stacking_tracee(struct task_struct *task,
                                                 struct task_struct *parent) {
-    u32 root_state_id = 0, one = 1;
-    u32 *stack_depth, *parent_stack_depth;
+    u32 zero = 0;
+    u32 *stack_head, *parent_stack_head;
     struct stack *stack, *parent_stack, tmp;
 
     if (!parent) {
         // New tracee
         // Init stack with root state
-        stack_depth = bpf_task_storage_get(&tracee_map, task, &one,
-                                           BPF_LOCAL_STORAGE_GET_F_CREATE);
+        stack_head = bpf_task_storage_get(&tracee_map, task, &zero,
+                                          BPF_LOCAL_STORAGE_GET_F_CREATE);
         tmp.states[0] = 0;
         stack = bpf_task_storage_get(&stack_map, task, &tmp,
                                      BPF_LOCAL_STORAGE_GET_F_CREATE);
-        if (!stack_depth || !stack) {
+        if (!stack_head || !stack) {
             return NULL;
         }
 
-        return stack_depth;
+        return stack_head;
     }
 
     // Inherit stack from the parent
@@ -117,23 +117,23 @@ static __always_inline u32 *add_stacking_tracee(struct task_struct *task,
     // concurrency issues
 
     // Get parent stack
-    parent_stack_depth = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    parent_stack_head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     parent_stack = bpf_task_storage_get(&stack_map, parent, NULL, 0);
-    if (!parent_stack || parent_stack_depth) {
+    if (!parent_stack || parent_stack_head) {
         return NULL;
     }
 
     // Copy parent stack
-    stack_depth = bpf_task_storage_get(&tracee_map, task,
-                                       parent_stack_depth,
-                                       BPF_LOCAL_STORAGE_GET_F_CREATE);
+    stack_head = bpf_task_storage_get(&tracee_map, task,
+                                      parent_stack_head,
+                                      BPF_LOCAL_STORAGE_GET_F_CREATE);
     stack = bpf_task_storage_get(&stack_map, task, parent_stack,
                                  BPF_LOCAL_STORAGE_GET_F_CREATE);
-    if (!stack_depth || !stack) {
+    if (!stack_head || !stack) {
         return NULL;
     }
 
-    return stack_depth;
+    return stack_head;
 }
 
 /*
@@ -195,7 +195,7 @@ int tracepoint__syscalls__sys_exit_execveat(struct trace_event_raw_sys_exit *ctx
 SEC("tp_btf/sched_process_fork")
 int BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
              struct task_struct *child) {
-    u32 *num /* state id / stack depth */, *success;
+    u32 *num /* state id / stack head */, *success;
 
     num = bpf_task_storage_get(&tracee_map, parent, NULL, 0);
     if (num /* is tracee */) {
@@ -300,11 +300,11 @@ SEC("uprobe.multi")
 // SEC("uprobe")
 int trigger_enter_state_transition(struct pt_regs *ctx) {
     struct task_struct *task = bpf_get_current_task_btf();
-    u32 *depth, new_state_id;
+    u32 *head, new_state_id;
     struct stack *stack;
 
-    depth = bpf_task_storage_get(&tracee_map, task, NULL, 0);
-    if (depth /* is tracee */) {
+    head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    if (head /* is tracee */) {
         stack = bpf_task_storage_get(&stack_map, task, NULL, 0);
         if (!stack) {
             bpf_printk("Error retrieving stack");
@@ -313,14 +313,14 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
 
         new_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
 
-        if (*depth >= MAX_STACK_DEPTH) {
+        if (*head >= MAX_STACK_DEPTH - 1) {
             bpf_printk("Error inserting application state into full stack");
             return 1;
         }
 
         // Push new state on top of the stack
-        stack->states[*depth] = new_state_id;
-        (*depth)++;
+        stack->states[*head + 1] = new_state_id;
+        (*head)++;
 
         bpf_printk("Entering %d", new_state_id);
 
@@ -329,8 +329,8 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
 
     if (to_trace(task->pid, task->tgid)) {
         // Init application state to the root state
-        depth = add_stacking_tracee(task, NULL);
-        if (!depth) {
+        head = add_stacking_tracee(task, NULL);
+        if (!head) {
             bpf_printk("Error adding task to the tracee task set");
             return 1;
         }
@@ -343,14 +343,14 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
 
         new_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
 
-        if (*depth >= MAX_STACK_DEPTH) {
+        if (*head >= MAX_STACK_DEPTH + 1) {
             bpf_printk("Error inserting application state into full stack");
             return 1;
         }
 
         // Push new state on top of the stack
-        stack->states[*depth] = new_state_id;
-        (*depth)++;
+        stack->states[*head + 1] = new_state_id;
+        (*head)++;
 
         bpf_printk("Entering %d", new_state_id);
 
@@ -372,53 +372,56 @@ SEC("uretprobe.multi")
 // SEC("uretprobe")
 int trigger_exit_state_transition(struct pt_regs *ctx) {
     struct task_struct *task = bpf_get_current_task_btf();
-    u32 *depth, state_id, old_state_id, *success;
+    u32 *head, state_id, old_state_id, *success;
     struct stack *stack;
 
-    depth = bpf_task_storage_get(&tracee_map, task, NULL, 0);
-    if (depth /* is tracee */) {
+    head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    if (head /* is tracee */) {
         stack = bpf_task_storage_get(&stack_map, task, NULL, 0);
         if (!stack) {
             bpf_printk("Error retrieving stack");
             return 1;
         }
 
-        if (*depth > 0 && *depth <= MAX_STACK_DEPTH) {
-            // Peek current state on the stack
-            state_id = stack->states[*depth - 1];
-
-            // NOTE: The following flow integrity checks can be failed when
-            // tracing existing processes
-            // TODO: Handle these specific cases by logging the issue but
-            // without the early return
-
-            if (state_id == 0 /* root state */) {
-                bpf_printk("Flow integrity error: popping root state");
-                return 1;
-            }
-
-            if (state_id != bpf_get_attach_cookie(ctx) + 1) {
-                bpf_printk("Flow integrity error: application state mismatch");
-                return 1;
-            }
-
-            // Pop state from the stack if and only if flow integrity check are
-            // passed
-            (*depth)--;
-
-            if (*depth > 0 && *depth <= MAX_STACK_DEPTH) {
-                // Peek restored state
-                old_state_id = stack->states[*depth - 1];
-
-                bpf_printk("Exiting %d (going back to %d)", state_id,
-                           old_state_id);
-
-                return 0;
-            }
+        if (*head >= MAX_STACK_DEPTH) {
+            bpf_printk("Error reading application state from overfull stack");
+            return 1;
         }
 
-        bpf_printk("Error reading application state from empty stack");
-        return 1;
+        // Peek current state on the stack
+        state_id = stack->states[*head];
+
+        // NOTE: The following flow integrity checks can be failed when
+        // tracing existing processes
+        // TODO: Handle these specific cases by logging the issue but
+        // without the early return
+
+        if (state_id == 0 /* root state */) {
+            bpf_printk("Flow integrity error: popping root state");
+            return 1;
+        }
+
+        if (state_id != bpf_get_attach_cookie(ctx) + 1) {
+            bpf_printk("Flow integrity error: application state mismatch");
+            return 1;
+        }
+
+        // Pop state from the stack if and only if flow integrity check are
+        // passed
+        (*head)--;
+
+        if (*head >= MAX_STACK_DEPTH) {
+            bpf_printk("Error reading application state from overfull stack");
+            return 1;
+        }
+
+        // Peek restored state
+        old_state_id = stack->states[*head];
+
+        bpf_printk("Exiting %d (going back to %d)", state_id,
+                    old_state_id);
+
+        return 0;
     }
 
     if (to_trace(task->pid, task->tgid)) {
@@ -441,15 +444,15 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
 
 static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
     struct task_struct *task = bpf_get_current_task_btf();
-    u32 *depth, *state_id = NULL, *success, root_state_id = 0;
+    u32 *state_id = NULL, *head, *success, root_state_id = 0;
     struct stack *stack;
 
     if (!is_stacking) {
         // Get application state from the tracee map
         state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     } else {
-        depth = bpf_task_storage_get(&tracee_map, task, NULL, 0);
-        if (depth) {
+        head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+        if (head) {
             // Retrieve stack of the current task
             stack = bpf_task_storage_get(&stack_map, task, NULL, 0);
             if (!stack) {
@@ -457,13 +460,13 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
                 return 1;
             }
 
-            if (*depth > 0 && *depth <= MAX_STACK_DEPTH) {
-                // Get application state from the top of the stack
-                state_id = &stack->states[*depth - 1];
-            } else {
-                bpf_printk("Error reading application state from empty stack");
+            if (*head >= MAX_STACK_DEPTH) {
+                bpf_printk("Error reading application state from overfull stack");
                 return 1;
             }
+
+            // Get application state from the top of the stack
+            state_id = &stack->states[*head];
         }
     }
 
