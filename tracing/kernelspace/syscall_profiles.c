@@ -3,8 +3,11 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <bpf/bpf.h>
+#include <bpf/libbpf.h>
 #include "syscalls.h"
 
 int init_syscall_profiles(struct bpf_map *syscalls_map, uint32_t nof_profiles) {
@@ -26,10 +29,10 @@ int init_syscall_profiles(struct bpf_map *syscalls_map, uint32_t nof_profiles) {
     return 0;
 }
 
-// TODO: Update syscall filter generation accoding to the tracing mode
 int get_syscall_profiles(struct bpf_map *syscalls_map,
-                         uint8_t** syscall_profiles, uint32_t num) {
-    uint32_t state_id;
+                         uint8_t** syscall_profiles, uint32_t num,
+                         bool is_stacking) {
+    uint32_t state_id, i;
     int err;
 
     for (state_id = 0; state_id < num; state_id++) {
@@ -39,6 +42,18 @@ int get_syscall_profiles(struct bpf_map *syscalls_map,
             fprintf(stderr, "failed to lookup element with key = %d: %s\n",
                     state_id, strerror(-err));
             return -err;
+        }
+    }
+
+    if (!is_stacking) {
+        // TODO: Implement backpropagation of syscall profiles based on the
+        // actual transitions between states
+
+        // Naive backpropagation of syscall profiles
+        for (state_id = num - 1; state_id > 0; state_id--) {
+            for (i = 0; i < NOF_SYSCALLS; i++) {
+                syscall_profiles[state_id - 1][i] |= syscall_profiles[state_id][i];
+            }
         }
     }
     

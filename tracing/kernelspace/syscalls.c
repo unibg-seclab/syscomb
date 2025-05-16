@@ -407,7 +407,7 @@ output:
     }
 
     err = get_syscall_profiles(skel->maps.syscalls_map, syscall_profiles,
-                               nof_profiles);
+                               nof_profiles, env.is_stacking);
     if (err) {
         goto cleanup;
     }
