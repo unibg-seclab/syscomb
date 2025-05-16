@@ -263,8 +263,10 @@ int trigger_state_transition(struct pt_regs *ctx) {
         new_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
 
         if (new_state_id > *state_id) {
+#ifdef DEBUG
             bpf_printk("Transitioning application state from %d to %d",
                        *state_id, new_state_id);
+#endif /* DEBUG */
 
             *state_id = new_state_id;
         }
@@ -280,7 +282,9 @@ int trigger_state_transition(struct pt_regs *ctx) {
             return 1;
         }
 
+#ifdef DEBUG
         bpf_printk("Initializing application state to %d", new_state_id);
+#endif /* DEBUG */
 
         return 0;
     }
@@ -322,7 +326,9 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
         stack->states[*head + 1] = new_state_id;
         (*head)++;
 
+#ifdef DEBUG
         bpf_printk("Entering %d", new_state_id);
+#endif /* DEBUG */
 
         return 0;
     }
@@ -352,7 +358,9 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
         stack->states[*head + 1] = new_state_id;
         (*head)++;
 
+#ifdef DEBUG
         bpf_printk("Entering %d", new_state_id);
+#endif /* DEBUG */
 
         return 0;
     }
@@ -426,7 +434,9 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
         // Peek restored state
         old_state_id = stack->states[*head];
 
+#ifdef DEBUG
         bpf_printk("Exiting %d (going back to %d)", state_id, old_state_id);
+#endif /* DEBUG */
 
         return 0;
     }
