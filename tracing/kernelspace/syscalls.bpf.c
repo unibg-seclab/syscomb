@@ -391,23 +391,31 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
         // Peek current state on the stack
         state_id = stack->states[*head];
 
-        // NOTE: The following flow integrity checks can be failed when
-        // tracing existing processes
-        // TODO: Handle these specific cases by logging the issue but
-        // without the early return
-
         if (state_id == 0 /* root state */) {
-            bpf_printk("Flow integrity error: popping root state");
-            return 1;
+            if (wait_comm_init) {
+                // When tracing a child process the application state stack is
+                // complete. So, popping the root state is a critical error
+                bpf_printk("Flow integrity error: exiting root state");
+                // TODO: Kill process (?)
+                return 1;
+            } else {
+                // When tracing an existing process, we cannot make assumptions
+                // on the correctness of our application state stack. So, we
+                // only warn the user
+                bpf_printk("Flow integrity warning: exiting unexpected "
+                           "application state %d (assume going back to 0)",
+                           bpf_get_attach_cookie(ctx) + 1);
+                return 0;
+            }
         }
 
-        if (state_id != bpf_get_attach_cookie(ctx) + 1) {
+        if (state_id && state_id != bpf_get_attach_cookie(ctx) + 1) {
             bpf_printk("Flow integrity error: application state mismatch");
             return 1;
         }
 
-        // Pop state from the stack if and only if flow integrity check are
-        // passed
+        // Pop state from the stack if and only if flow integrity check
+        // are passed
         (*head)--;
 
         if (*head >= MAX_STACK_DEPTH) {
@@ -418,22 +426,20 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
         // Peek restored state
         old_state_id = stack->states[*head];
 
-        bpf_printk("Exiting %d (going back to %d)", state_id,
-                    old_state_id);
+        bpf_printk("Exiting %d (going back to %d)", state_id, old_state_id);
 
         return 0;
     }
 
     if (to_trace(task->pid, task->tgid)) {
-        // We can only assume the previous state was the root state
-
         success = add_stacking_tracee(task, NULL);
         if (!success) {
             bpf_printk("Error adding task to the tracee task set");
             return 1;
         }
 
-        bpf_printk("Exiting %d (assume going back to 0)",
+        bpf_printk("Flow integrity warning: exiting unexpected application "
+                   "state %d (assume going back to 0)",
                    bpf_get_attach_cookie(ctx) + 1);
 
         return 0;
