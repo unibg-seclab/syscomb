@@ -15,6 +15,7 @@
 #include <unistd.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
+#include "syscall_profiles.h"
 #include "syscalls.h"
 #include "syscalls.skel.h"
 #include "uprobes.h"
@@ -178,40 +179,6 @@ static void sig_int(int signo) {
 
 void __attribute__ ((noinline)) attach_tracer() {}
 
-int init_syscalls(struct syscalls_bpf* skel) {
-    uint8_t empty_bitmap[NOF_SYSCALLS];
-    uint32_t state_id;
-    int err;
-
-    memset(empty_bitmap, 0, NOF_SYSCALLS);
-    for (state_id = 0; state_id < env.num_syms + 1 /* root */; state_id++) {
-        err = bpf_map__update_elem(skel->maps.syscalls_map, &state_id,
-                                   sizeof(uint32_t), empty_bitmap, NOF_SYSCALLS,
-                                   0);
-        if (err) {
-            fprintf(stderr, "failed to initialize syscalls map: %s\n",
-                    strerror(-err));
-            return err;
-        }
-    }
-
-    return 0;
-}
-
-int get_syscalls(struct syscalls_bpf* skel, uint32_t key, uint8_t* syscalls) {
-    int err;
-
-    err = bpf_map__lookup_elem(skel->maps.syscalls_map, &key, sizeof(uint32_t),
-                               syscalls, NOF_SYSCALLS, 0);
-    if (err) {
-        fprintf(stderr, "failed to lookup element with key = %d: %s\n", key,
-                strerror(-err));
-        return -err;
-    }
-    
-    return 0;
-}
-
 int main(int argc, char **argv) {
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     static const struct argp argp = {
@@ -221,11 +188,11 @@ int main(int argc, char **argv) {
     };
     struct syscalls_bpf *skel;
     int err;
-    uint8_t *syscalls;
     time_t time_end;
     pid_t attach_uprobe_pid;
-    uint32_t i, state_id;
     sem_t *sem;
+    uint8_t **syscall_profiles;
+    uint32_t nof_profiles, state_id;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
@@ -269,8 +236,8 @@ int main(int argc, char **argv) {
     skel->rodata->is_stacking = env.is_stacking;
 
     // Set syscall map size equal to the number of application states
-    err = bpf_map__set_max_entries(skel->maps.syscalls_map,
-                                   env.num_syms + 1 /* root */);
+    nof_profiles = env.num_syms + 1 /* root */;
+    err = bpf_map__set_max_entries(skel->maps.syscalls_map, nof_profiles);
     if (err) {
         fprintf(stderr, "failed to set syscall map size: %s\n", strerror(-err));
         goto cleanup;
@@ -284,7 +251,7 @@ int main(int argc, char **argv) {
 
     // Initialize bitmap-like arrays encoding syscalls for all application
     // states
-    err = init_syscalls(skel);
+    err = init_syscall_profiles(skel->maps.syscalls_map, nof_profiles);
     if (err) {
         goto cleanup;
     }
@@ -309,7 +276,7 @@ int main(int argc, char **argv) {
 
     pid_t pid;
     if (filtering_criteria == 'c') {
-        sem = mmap(NULL, sizeof(sem_t), PROT_READ | PROT_WRITE,
+        sem = mmap(NULL, sizeof(*sem), PROT_READ | PROT_WRITE,
                    MAP_ANONYMOUS | MAP_SHARED, -1, 0);
         if (sem == MAP_FAILED) {
             err = errno;
@@ -388,7 +355,7 @@ int main(int argc, char **argv) {
                 goto cleanup;
             }
 
-            err = munmap(sem, sizeof(sem_t));
+            err = munmap(sem, sizeof(*sem));
             if (err) {
                 err = errno;
                 fprintf(stderr, "failed to delete shared memory: %s\n",
@@ -433,25 +400,24 @@ int main(int argc, char **argv) {
     }
 
 output:
-    // TODO: Update syscall filter generation accoding to the tracing mode
-    syscalls = malloc(NOF_SYSCALLS);
-    for (state_id = 0; state_id < env.num_syms + 1 /* root */; state_id++) {
-        err = get_syscalls(skel, state_id, syscalls);
-        if (err) {
-            goto cleanup;
-        }
-
-        // Print syscall numbers 
-        printf("%d: ", state_id);
-        for (i = 0; i < NOF_SYSCALLS; i++) {
-            if (syscalls[i]) {
-                printf("%d ", i);
-            }
-        }
-        printf("\n");
+    // Allocate syscall profiles
+    syscall_profiles = malloc(sizeof(*syscall_profiles) * nof_profiles);
+    for (state_id = 0; state_id < nof_profiles; state_id ++) {
+        syscall_profiles[state_id] = malloc(NOF_SYSCALLS);
     }
-    fflush(stdout);
-    free(syscalls);
+
+    err = get_syscall_profiles(skel->maps.syscalls_map, syscall_profiles,
+                               nof_profiles);
+    if (err) {
+        goto cleanup;
+    }
+    print_syscall_profiles(syscall_profiles, nof_profiles);
+
+    // Free syscall profiles
+    for (state_id = 0; state_id < nof_profiles; state_id ++) {
+        free(syscall_profiles[state_id]);
+    }
+    free(syscall_profiles);
 
 cleanup:
     syscalls_bpf__destroy(skel);
