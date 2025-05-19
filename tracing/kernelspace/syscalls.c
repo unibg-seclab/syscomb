@@ -23,9 +23,9 @@
 const char *argp_program_version = "syscalls 0.1";
 
 static const char argp_program_doc[] =
-    "Trace open family syscalls\n"
+    "Trace syscalls\n"
     "\n"
-    "USAGE: syscalls [-h] [-v] [-m MODE] [-s SYM] [-d DURATION]\n"
+    "USAGE: syscalls [-h] [-v] [-f] [-m MODE] [-s SYM] [-d DURATION]\n"
     "                [-p PID] [-t TID] [-u UID] -- [COMMAND ...]\n"
     "\n"
     "EXAMPLES:\n"
@@ -41,6 +41,7 @@ static const char argp_program_doc[] =
 
 static const struct argp_option opts[] = {
     { "duration", 'd', "DURATION", 0, "Duration to trace"},
+    { "flow-based", 'f', NULL, 0, "Use flow-based syscall backpropagation" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
     { "mode", 'm', "MODE", 0, "Mode: seccomp (default), stacking" },
     { "pid", 'p', "PID", 0, "Process ID to trace" },
@@ -67,6 +68,7 @@ static struct env {
     long duration;
     char **syms;
     size_t num_syms;
+    bool is_flow_based;
     bool is_stacking;
     bool verbose;
     int command_starting_idx;
@@ -84,6 +86,9 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         env.duration = duration;
+        break;
+    case 'f':
+        env.is_flow_based = true;
         break;
     case 'h':
         argp_usage(state);
@@ -142,6 +147,13 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
 
         env.syms[env.num_syms] = arg;
         env.num_syms++;
+
+        if (env.num_syms > MAX_STATES - 1 /* root */) {
+            fprintf(stderr, "Too many symbols (max %d symbols)\n",
+                    MAX_STATES - 1);
+            return E2BIG;
+        }
+
         break;
     case 'm':
         if (!strncmp(arg, "seccomp", sizeof("seccomp"))) {
@@ -233,11 +245,12 @@ int main(int argc, char **argv) {
     }
 
     // Initialize mode of operation
+    skel->rodata->is_flow_based = env.is_flow_based;
     skel->rodata->is_stacking = env.is_stacking;
 
     // Set syscall map size equal to the number of application states
     nof_profiles = env.num_syms + 1 /* root */;
-    err = bpf_map__set_max_entries(skel->maps.syscalls_map, nof_profiles);
+    err = bpf_map__set_max_entries(skel->maps.state_map, nof_profiles);
     if (err) {
         fprintf(stderr, "failed to set syscall map size: %s\n", strerror(-err));
         goto cleanup;
@@ -251,7 +264,7 @@ int main(int argc, char **argv) {
 
     // Initialize bitmap-like arrays encoding syscalls for all application
     // states
-    err = init_syscall_profiles(skel->maps.syscalls_map, nof_profiles);
+    err = init_syscall_profiles(skel->maps.state_map, nof_profiles);
     if (err) {
         goto cleanup;
     }
@@ -406,12 +419,14 @@ output:
         syscall_profiles[state_id] = malloc(NOF_SYSCALLS);
     }
 
-    err = get_syscall_profiles(skel->maps.syscalls_map, syscall_profiles,
-                               nof_profiles, env.is_stacking);
+    err = get_syscall_profiles(skel->maps.state_map, syscall_profiles,
+                               nof_profiles, env.is_stacking,
+                               env.is_flow_based);
     if (err) {
         goto cleanup;
     }
     print_syscall_profiles(syscall_profiles, nof_profiles);
+    // TODO: Export control-flow information for integrity check when enforcing
 
     // Free syscall profiles
     for (state_id = 0; state_id < nof_profiles; state_id ++) {
