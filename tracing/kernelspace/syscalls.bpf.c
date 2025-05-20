@@ -246,6 +246,29 @@ static bool to_trace(pid_t pid, pid_t tgid) {
 }
 
 /*
+ * Keep track of the transition between application states
+*/
+static int register_transition(u32 from, u32 to) {
+    struct app_state *state;
+
+    state = bpf_map_lookup_elem(&state_map, &from);
+    if (!state) {
+        bpf_printk("Error retrieving application state");
+        return 1;
+    }
+
+    if (to >= MAX_STATES) {
+        bpf_printk("Error state identifier exceeds the maximum number of "
+                   "states");
+        return 1;
+    }
+
+    state->next[to] = true;
+
+    return 0;
+}
+
+/*
  * Generic trigger representing a one-way application state transition (i.e.,
  * the need to store syscalls in a separate filter).
  *
@@ -258,52 +281,40 @@ SEC("uprobe.multi")
 // SEC("uprobe")
 int trigger_state_transition(struct pt_regs *ctx) {
     struct task_struct *task = bpf_get_current_task_btf();
-    u32 *state_id, new_state_id, *success;
-    struct app_state *new_state;
+    u32 *state_id, next_state_id, *success;
 
     state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (state_id /* is tracee */) {
-        new_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
+        next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
 
-        if (new_state_id > *state_id) {
+        if (next_state_id > *state_id) {
 #ifdef DEBUG
             bpf_printk("Transitioning application state from %d to %d",
-                       *state_id, new_state_id);
+                       *state_id, next_state_id);
 #endif /* DEBUG */
 
-            if (is_flow_based) {
-                // Keep track of the transition origin
-                new_state = bpf_map_lookup_elem(&state_map, &new_state_id);
-                if (!new_state) {
-                    bpf_printk("Error retrieving application state");
-                    return 1;
-                }
-
-                if (*state_id >= MAX_STATES) {
-                    bpf_printk("Error state identifier exceeds the maximum "
-                               "number of states");
-                    return 1;
-                }
-
-                new_state->prev[*state_id] = true;
+            if (is_flow_based &&
+                    register_transition(*state_id, next_state_id)) {
+                bpf_printk("Error registering application state transition");
+                return 1;
             }
 
-            *state_id = new_state_id;
+            *state_id = next_state_id;
         }
 
         return 0;
     }
     
     if (to_trace(task->pid, task->tgid)) {
-        new_state_id = bpf_get_attach_cookie(ctx) + 1;
-        success = add_seccomp_tracee(task, &new_state_id);
+        next_state_id = bpf_get_attach_cookie(ctx) + 1;
+        success = add_seccomp_tracee(task, &next_state_id);
         if (!success) {
             bpf_printk("Error adding task to the tracee task set");
             return 1;
         }
 
 #ifdef DEBUG
-        bpf_printk("Initializing application state to %d", new_state_id);
+        bpf_printk("Initializing application state to %d", next_state_id);
 #endif /* DEBUG */
 
         return 0;
@@ -367,12 +378,25 @@ SEC("uprobe.multi")
 // SEC("uprobe")
 int trigger_enter_state_transition(struct pt_regs *ctx) {
     struct task_struct *task = bpf_get_current_task_btf();
-    u32 *head, next_state_id;
+    u32 *head, *state_id, next_state_id;
     int err;
 
     head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (head /* is tracee */) {
-        next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
+        state_id = peek(task, *head);
+        if (!state_id) {
+            bpf_printk("Error peeking state on top of the stack");
+            return 1;
+        }
+
+        next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
+
+        err = register_transition(*state_id, next_state_id);
+        if (err) {
+            bpf_printk("Error registering application state transition");
+            return 1;
+        }
+
         err = push(task, head, next_state_id);
         if (err) {
             bpf_printk("Error pushing state on top of the stack");
@@ -394,7 +418,14 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
             return 1;
         }
 
-        next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root filter */;
+        next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
+
+        err = register_transition(0 /* root state */, next_state_id);
+        if (err) {
+            bpf_printk("Error registering application state transition");
+            return 1;
+        }
+
         err = push(task, head, next_state_id);
         if (err) {
             bpf_printk("Error pushing state on top of the stack");
@@ -423,7 +454,8 @@ SEC("uretprobe.multi")
 // SEC("uretprobe")
 int trigger_exit_state_transition(struct pt_regs *ctx) {
     struct task_struct *task = bpf_get_current_task_btf();
-    u32 *head, *state_id, *success;
+    u32 *head, *state_id, *next_state_id, *success;
+    int err;
 
     head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (head /* is tracee */) {
@@ -460,13 +492,19 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
         // are passed
         (*head)--;
 
-#ifdef DEBUG
-        u32 *next_state_id = peek(task, *head);
+        next_state_id = peek(task, *head);
         if (!next_state_id) {
             bpf_printk("Error peeking state on top of the stack");
             return 1;
         }
 
+        err = register_transition(*state_id, *next_state_id);
+        if (err) {
+            bpf_printk("Error registering application state transition");
+            return 1;
+        }
+
+#ifdef DEBUG
         bpf_printk("Exiting %d (going back to %d)", *state_id, *next_state_id);
 #endif /* DEBUG */
 
@@ -483,6 +521,12 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
         bpf_printk("Flow integrity warning: exiting unexpected application "
                    "state %d (assume going back to 0)",
                    bpf_get_attach_cookie(ctx) + 1);
+
+        err = register_transition(bpf_get_attach_cookie(ctx) + 1, 0);
+        if (err) {
+            bpf_printk("Error registering application state transition");
+            return 1;
+        }
 
         return 0;
     }

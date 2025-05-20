@@ -203,7 +203,7 @@ int main(int argc, char **argv) {
     time_t time_end;
     pid_t attach_uprobe_pid;
     sem_t *sem;
-    uint8_t **syscall_profiles;
+    uint8_t **syscall_profiles, **flows;
     uint32_t nof_profiles, state_id;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
@@ -264,7 +264,7 @@ int main(int argc, char **argv) {
 
     // Initialize bitmap-like arrays encoding syscalls for all application
     // states
-    err = init_syscall_profiles(skel->maps.state_map, nof_profiles);
+    err = init_app_states(skel->maps.state_map, nof_profiles);
     if (err) {
         goto cleanup;
     }
@@ -285,7 +285,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    printf("%s\n", "Tracing...");
+    printf("Tracing...\n");
 
     pid_t pid;
     if (filtering_criteria == 'c') {
@@ -413,12 +413,8 @@ int main(int argc, char **argv) {
     }
 
 output:
-    // Allocate syscall profiles
-    syscall_profiles = malloc(sizeof(*syscall_profiles) * nof_profiles);
-    for (state_id = 0; state_id < nof_profiles; state_id ++) {
-        syscall_profiles[state_id] = malloc(NOF_SYSCALLS);
-    }
-
+    // Export syscall profiles
+    syscall_profiles = allocate_syscall_profiles(nof_profiles);
     err = get_syscall_profiles(skel->maps.state_map, syscall_profiles,
                                nof_profiles, env.is_stacking,
                                env.is_flow_based);
@@ -426,13 +422,19 @@ output:
         goto cleanup;
     }
     print_syscall_profiles(syscall_profiles, nof_profiles);
-    // TODO: Export control-flow information for integrity check when enforcing
+    free_syscall_profiles(syscall_profiles, nof_profiles);
 
-    // Free syscall profiles
-    for (state_id = 0; state_id < nof_profiles; state_id ++) {
-        free(syscall_profiles[state_id]);
+    if ((!env.is_stacking && env.is_flow_based) || env.is_stacking) {
+        // Export control-flow information necessary for integrity check during
+        // enforcement
+        flows = allocate_flows(nof_profiles);
+        err = get_flows(skel->maps.state_map, flows, nof_profiles);
+        if (err) {
+            goto cleanup;
+        }
+        print_flows(flows, nof_profiles);
+        free_flows(flows, nof_profiles);
     }
-    free(syscall_profiles);
 
 cleanup:
     syscalls_bpf__destroy(skel);

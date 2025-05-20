@@ -17,7 +17,7 @@
 */
 struct app_state {
     uint8_t syscalls[NOF_SYSCALLS];
-    uint8_t prev[MAX_STATES];
+    uint8_t next[MAX_STATES];
 };
 
 #endif /* __SYSCALLS_H */
