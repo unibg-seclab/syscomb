@@ -1,6 +1,9 @@
 [submodule "third_party/bpftool"]
 	path = third_party/bpftool
 	url = https://github.com/libbpf/bpftool
+[submodule "third_party/cJSON"]
+	path = third_party/cJSON
+	url = https://github.com/DaveGamble/cJSON.git
 [submodule "third_party/zpoline"]
 	path = third_party/zpoline
 	url = git@github.com:unibg-seclab/zpoline.git

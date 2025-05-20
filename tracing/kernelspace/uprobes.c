@@ -6,33 +6,8 @@
 #include <unistd.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
-#include "syscalls.skel.h"
+#include "utils.h"
 #include "uprobes.h"
-
-/*
- * Get binary paths and symbols from the attachment points
-*/
-int get_paths_and_syms(char **attachment_points, size_t cnt, char **paths,
-                       char **syms) {
-    int err;
-
-    // Split binary paths and symbols
-    for (int i = 0; i < cnt; i++) {
-        // Resolve binary path to an absolute path
-        // NOTE: Not strictly necessary, but avoids inefficiencies when
-        // referencing the same binary with different paths
-        paths[i] = realpath(strtok(attachment_points[i], ":"), NULL);
-        if (!paths[i]) {
-            err = errno;
-            fprintf(stderr, "Cannot resolve path %s: %s\n",
-                    attachment_points[i], strerror(err));
-            return err;
-        }
-        syms[i] = strtok(NULL, "");
-    }
-
-    return 0;
-}
 
 /*
  * Attach generic uprobe/uretprobe program to multiple symbols
@@ -148,6 +123,10 @@ int attach_seccomp_uprobes(struct syscalls_bpf* skel, pid_t pid,
     char *syms[cnt];
     int err = 0;
 
+    for (int i = 0; i < cnt; i++) {
+        paths[i] = NULL;
+    }
+
     // Split binary paths and symbols
     err = get_paths_and_syms(attachment_points, cnt, paths, syms);
     if (err) {
@@ -175,6 +154,10 @@ int attach_stacking_uprobes(struct syscalls_bpf* skel, pid_t pid,
     char *paths[cnt];
     char *syms[cnt];
     int err = 0;
+
+    for (int i = 0; i < cnt; i++) {
+        paths[i] = NULL;
+    }
 
     // Split binary paths and symbols
     err = get_paths_and_syms(attachment_points, cnt, paths, syms);

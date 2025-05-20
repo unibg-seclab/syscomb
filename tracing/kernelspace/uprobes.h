@@ -6,6 +6,8 @@
 #ifndef __UPROBES_H
 #define __UPROBES_H
 
+#include "syscalls.skel.h"
+
 /*
  * Attach uprobe implementing state transition of the application
 */

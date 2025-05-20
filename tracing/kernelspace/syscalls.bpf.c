@@ -55,7 +55,7 @@ struct {
 } stack_map SEC(".maps");
 
 /*
- * Keep information about the application states (i.e., syscalls and previous
+ * Keep information about the application states (i.e., syscalls and next
  * possible states)
 */
 struct {
@@ -372,7 +372,7 @@ static u32 *peek(struct task_struct *task, u32 head) {
  *
  * This allows us to generate tighter syscalls filters bound to specific
  * functions, but does not replicate the expected behavior of seccomp. Indeed,
- * on function exit, we go back to the previous broader filter
+ * on function exit, we go back to the previous filter
 */
 SEC("uprobe.multi")
 // SEC("uprobe")
@@ -448,7 +448,7 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
  *
  * This allows us to generate tighter syscalls filters bound to specific
  * functions, but does not replicate the expected behavior of seccomp. Indeed,
- * on function exit, we go back to the previous broader filter
+ * on function exit, we go back to the previous filter
 */
 SEC("uretprobe.multi")
 // SEC("uretprobe")

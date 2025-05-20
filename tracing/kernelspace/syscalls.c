@@ -15,7 +15,7 @@
 #include <unistd.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
-#include "syscall_profiles.h"
+#include "states.h"
 #include "syscalls.h"
 #include "syscalls.skel.h"
 #include "uprobes.h"
@@ -33,6 +33,7 @@ static const char argp_program_doc[] =
     "    ./syscalls -s /path/to/bin:func    # trace all syscalls and generate\n"
     "                                       # policy for symbols\n"
     "    ./syscalls -d 10                   # trace for 10 seconds only\n"
+    "    ./syscalls -o /path/to/output      # write syscall filters to file\n"
     "    ./syscalls -p 181                  # trace process 181\n"
     "    ./syscalls -t 123                  # trace thread 123\n"
     "    ./syscalls -u 1000                 # trace user 1000\n"
@@ -44,6 +45,7 @@ static const struct argp_option opts[] = {
     { "flow-based", 'f', NULL, 0, "Use flow-based syscall backpropagation" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
     { "mode", 'm', "MODE", 0, "Mode: seccomp (default), stacking" },
+    { "output", 'o', "FILE", 0, "Write syscall filters and flows to file" },
     { "pid", 'p', "PID", 0, "Process ID to trace" },
     { "sym", 's', "SYM", 0, "Symbol triggering state transition" },
     { "tid", 't', "TID", 0, "Thread ID to trace" },
@@ -68,6 +70,7 @@ static struct env {
     long duration;
     char **syms;
     size_t num_syms;
+    char *output;
     bool is_flow_based;
     bool is_stacking;
     bool verbose;
@@ -165,6 +168,9 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         break;
+    case 'o':
+        env.output = arg;
+        break;
     case ARGP_KEY_ARG:
         if (!first_argument) {
             first_argument = true;
@@ -203,8 +209,8 @@ int main(int argc, char **argv) {
     time_t time_end;
     pid_t attach_uprobe_pid;
     sem_t *sem;
-    uint8_t **syscall_profiles, **flows;
-    uint32_t nof_profiles;
+    uint32_t nof_states;
+    struct app_state *states;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
@@ -249,8 +255,8 @@ int main(int argc, char **argv) {
     skel->rodata->is_stacking = env.is_stacking;
 
     // Set syscall map size equal to the number of application states
-    nof_profiles = env.num_syms + 1 /* root */;
-    err = bpf_map__set_max_entries(skel->maps.state_map, nof_profiles);
+    nof_states = env.num_syms + 1 /* root */;
+    err = bpf_map__set_max_entries(skel->maps.state_map, nof_states);
     if (err) {
         fprintf(stderr, "failed to set syscall map size: %s\n", strerror(-err));
         goto cleanup;
@@ -264,7 +270,7 @@ int main(int argc, char **argv) {
 
     // Initialize bitmap-like arrays encoding syscalls for all application
     // states
-    err = init_app_states(skel->maps.state_map, nof_profiles);
+    err = init_states(skel->maps.state_map, nof_states);
     if (err) {
         goto cleanup;
     }
@@ -413,27 +419,24 @@ int main(int argc, char **argv) {
     }
 
 output:
-    // Export syscall profiles
-    syscall_profiles = allocate_syscall_profiles(nof_profiles);
-    err = get_syscall_profiles(skel->maps.state_map, syscall_profiles,
-                               nof_profiles, env.is_stacking,
-                               env.is_flow_based);
-    if (err) {
+    states = malloc(sizeof(*states) * nof_states);
+    if (!states) {
+        fprintf(stderr, "Out-of-memory error during states allocation\n");
+        err = ENOMEM;
         goto cleanup;
     }
-    print_syscall_profiles(syscall_profiles, nof_profiles);
-    free_syscall_profiles(syscall_profiles, nof_profiles);
 
-    if ((!env.is_stacking && env.is_flow_based) || env.is_stacking) {
-        // Export control-flow information necessary for integrity check during
-        // enforcement
-        flows = allocate_flows(nof_profiles);
-        err = get_flows(skel->maps.state_map, flows, nof_profiles);
-        if (err) {
-            goto cleanup;
-        }
-        print_flows(flows, nof_profiles);
-        free_flows(flows, nof_profiles);
+    err = get_states(skel->maps.state_map, states, nof_states,
+                     env.is_stacking, env.is_flow_based);
+    if (err) {
+        free(states);
+        goto cleanup;
+    }
+
+    print_states(states, nof_states, env.is_stacking, env.is_flow_based);
+
+    if (env.output) {
+        export_states(states, env.syms, nof_states, env.output);
     }
 
 cleanup:
