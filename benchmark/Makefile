@@ -23,3 +23,8 @@ benchmark-loop: benchmark-loop.c Dockerfile.loop
 	@echo "\n[*] Build container image"
 	docker build -f Dockerfile.loop -t $@:0.1.0 .
 
+.PHONY: benchmark-uprobe
+benchmark-uprobe: benchmark-uprobe.c
+	@echo "[*] Build binary"
+	$(CC) $< -Wall -g -o $@
+

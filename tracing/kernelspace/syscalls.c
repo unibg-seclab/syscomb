@@ -204,7 +204,7 @@ int main(int argc, char **argv) {
     pid_t attach_uprobe_pid;
     sem_t *sem;
     uint8_t **syscall_profiles, **flows;
-    uint32_t nof_profiles, state_id;
+    uint32_t nof_profiles;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
