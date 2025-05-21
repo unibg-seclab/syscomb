@@ -94,7 +94,8 @@ void export_states(struct app_state *app_states, char **attachment_points,
     char *paths[nof_states - 1];
     char *syms[nof_states - 1];
     char *json = NULL;
-    cJSON *states = NULL, *state, *probe, *syscalls, *syscall;
+    cJSON *states = NULL, *state, *probe, *syscalls, *syscall, *next;
+    cJSON *next_state_id;
     uint32_t state_id, i;
     int err;
 
@@ -153,6 +154,22 @@ void export_states(struct app_state *app_states, char **attachment_points,
                 }
 
                 cJSON_AddItemToArray(syscalls, syscall);
+            }
+        }
+
+        next = cJSON_AddArrayToObject(state, "next");
+        if (!next) {
+            goto cleanup;
+        }
+
+        for (i = 0; i < MAX_STATES; i++) {
+            if (app_states[state_id].next[i]) {
+                next_state_id = cJSON_CreateNumber(i);
+                if (!next_state_id) {
+                    goto cleanup;
+                }
+
+                cJSON_AddItemToArray(next, next_state_id);
             }
         }
     }
