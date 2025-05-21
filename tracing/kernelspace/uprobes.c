@@ -118,42 +118,38 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
  * Attach uprobe implementing seccomp-like state transition of the application
 */
 int attach_seccomp_uprobes(struct syscalls_bpf* skel, pid_t pid,
-                           char **attachment_points, size_t cnt) {
-    char *paths[cnt];
-    char *syms[cnt];
-    int err = 0;
-
-    for (int i = 0; i < cnt; i++) {
-        paths[i] = NULL;
-    }
-
-    // Split binary paths and symbols
-    err = get_paths_and_syms(attachment_points, cnt, paths, syms);
-    if (err) {
-        goto cleanup;
-    }
-
-    err = attach_generic_uprobes(skel->progs.trigger_state_transition, pid,
-                                 paths, syms, cnt, false,
-                                 &skel->links.trigger_state_transition);
-
-cleanup:
-    // Free memory allocated by realpath
-    for (int i = 0; i < cnt; i++) {
-        free(paths[i]);
-    }
-
-    return err;
+                           char **paths, char **syms, size_t cnt) {
+    return attach_generic_uprobes(skel->progs.trigger_state_transition, pid,
+                                  paths, syms, cnt, false,
+                                  &skel->links.trigger_state_transition);
 }
 
 /*
  * Attach uprobe implementing stacking state transition of the application
 */
 int attach_stacking_uprobes(struct syscalls_bpf* skel, pid_t pid,
-                            char **attachment_points, size_t cnt) {
+                            char **paths, char **syms, size_t cnt) {
+    int err = 0;
+
+    err = attach_generic_uprobes(skel->progs.trigger_enter_state_transition,
+                                 pid, paths, syms, cnt, false,
+                                 &skel->links.trigger_enter_state_transition);
+    if (err) {
+        return err;
+    }
+
+    err = attach_generic_uprobes(skel->progs.trigger_exit_state_transition,
+                                 pid, paths, syms, cnt, true,
+                                 &skel->links.trigger_exit_state_transition);
+
+    return err;
+}
+
+int attach_uprobes(struct syscalls_bpf* skel, pid_t pid,
+                   char **attachment_points, size_t cnt, bool is_stacking) {
+    int err = 0;
     char *paths[cnt];
     char *syms[cnt];
-    int err = 0;
 
     for (int i = 0; i < cnt; i++) {
         paths[i] = NULL;
@@ -165,16 +161,12 @@ int attach_stacking_uprobes(struct syscalls_bpf* skel, pid_t pid,
         goto cleanup;
     }
 
-    err = attach_generic_uprobes(skel->progs.trigger_enter_state_transition,
-                                 pid, paths, syms, cnt, false,
-                                 &skel->links.trigger_enter_state_transition);
-    if (err) {
+    if (is_stacking) {
+        err = attach_stacking_uprobes(skel, pid, paths, syms, cnt);
         goto cleanup;
     }
 
-    err = attach_generic_uprobes(skel->progs.trigger_exit_state_transition,
-                                 pid, paths, syms, cnt, true,
-                                 &skel->links.trigger_exit_state_transition);
+    err = attach_seccomp_uprobes(skel, pid, paths, syms, cnt);
 
 cleanup:
     // Free memory allocated by realpath
@@ -183,13 +175,4 @@ cleanup:
     }
 
     return err;
-}
-
-int attach_uprobes(struct syscalls_bpf* skel, pid_t pid, char **syms,
-                   size_t cnt, bool is_stacking) {
-    if (is_stacking) {
-        return attach_stacking_uprobes(skel, pid, syms, cnt);
-    }
-
-    return attach_seccomp_uprobes(skel, pid, syms, cnt);
 }

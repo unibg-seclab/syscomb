@@ -33,7 +33,7 @@ static const char argp_program_doc[] =
     "    ./syscalls -s /path/to/bin:func    # trace all syscalls and generate\n"
     "                                       # policy for symbols\n"
     "    ./syscalls -d 10                   # trace for 10 seconds only\n"
-    "    ./syscalls -o /path/to/output      # write syscall filters to file\n"
+    "    ./syscalls -o /path/to/output.json # write syscall filters to file\n"
     "    ./syscalls -p 181                  # trace process 181\n"
     "    ./syscalls -t 123                  # trace thread 123\n"
     "    ./syscalls -u 1000                 # trace user 1000\n"
