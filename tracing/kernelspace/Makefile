@@ -5,6 +5,9 @@ BPFTOOL_SRC := $(abspath ../../third_party/bpftool/src)
 LIBBPF_OBJ := $(abspath $(OUTPUT)/libbpf.a)
 BPFTOOL_OUTPUT ?= $(abspath $(OUTPUT)/bpftool)
 BPFTOOL ?= $(BPFTOOL_OUTPUT)/bootstrap/bpftool
+LIBBLAZESYM_SRC := $(abspath ../../third_party/blazesym)
+LIBBLAZESYM_INC := $(abspath $(LIBBLAZESYM_SRC)/capi/include)
+LIBBLAZESYM_OBJ := $(abspath $(OUTPUT)/libblazesym_c.a)
 LIBCJSON_SRC := $(abspath ../../third_party/cJSON)
 LIBCJSON_OBJ := $(abspath $(OUTPUT)/libcjson.a)
 ARCH ?= $(shell uname -m | sed 's/x86_64/x86/' \
@@ -18,11 +21,21 @@ VMLINUX := ../../third_party/vmlinux/$(ARCH)/vmlinux.h
 # Use our own libbpf API headers and Linux UAPI headers distributed with
 # libbpf to avoid dependency on system-wide headers, which could be missing or
 # outdated
-INCLUDES := -I$(OUTPUT) -I../../third_party/libbpf/include/uapi -I$(dir $(VMLINUX))
+INCLUDES := -I$(OUTPUT) -I../../third_party/libbpf/include/uapi -I$(dir $(VMLINUX)) -I$(LIBBLAZESYM_INC)
 CFLAGS := -g -Wall
 ALL_LDFLAGS := $(LDFLAGS) $(EXTRA_LDFLAGS)
 
-APPS = syscalls # minimal minimal_legacy uprobe kprobe fentry usdt sockfilter tc ksyscall
+# APPS = syscalls # minimal minimal_legacy uprobe kprobe fentry usdt sockfilter tc ksyscall
+
+CARGO ?= $(shell which cargo)
+ifeq ($(strip $(CARGO)),)
+BZS_APPS :=
+else
+BZS_APPS := syscalls # profile
+APPS += $(BZS_APPS)
+# Required by libblazesym
+ALL_LDFLAGS += -lrt -ldl -lpthread -lm
+endif
 
 # Get Clang's default includes on this system. We'll explicitly add these dirs
 # to the includes list when compiling with `-target bpf` because otherwise some
@@ -81,12 +94,20 @@ $(BPFTOOL): | $(BPFTOOL_OUTPUT)
 	$(call msg,BPFTOOL,$@)
 	$(Q)$(MAKE) ARCH= CROSS_COMPILE= OUTPUT=$(BPFTOOL_OUTPUT)/ -C $(BPFTOOL_SRC) bootstrap
 
+# Build blazesym
+$(LIBBLAZESYM_SRC)/target/release/libblazesym_c.a:
+	$(Q)cd $(LIBBLAZESYM_SRC) && $(CARGO) build --package=blazesym-c --release
+
+$(LIBBLAZESYM_OBJ): $(LIBBLAZESYM_SRC)/target/release/libblazesym_c.a | $(OUTPUT)
+	$(call msg,LIB, $@)
+	$(Q)cp $(LIBBLAZESYM_SRC)/target/release/libblazesym_c.a $@
+
 # Build cJSON
 $(LIBCJSON_OBJ): | $(OUTPUT)/cJSON
 	$(call msg,LIB,$@)
 	$(Q)$(MAKE) -C $(LIBCJSON_SRC) static
-	$ cp -a $(LIBCJSON_SRC)/cJSON.h $(OUTPUT)/cJSON
-	$ cp -a $(LIBCJSON_SRC)/libcjson.a $(LIBCJSON_OBJ)
+	$(Q)cp -a $(LIBCJSON_SRC)/cJSON.h $(OUTPUT)/cJSON
+	$(Q)cp -a $(LIBCJSON_SRC)/libcjson.a $(LIBCJSON_OBJ)
 
 # Build BPF code
 $(OUTPUT)/%.bpf.o: %.bpf.c $(LIBBPF_OBJ) $(wildcard %.h) $(VMLINUX) | $(OUTPUT) $(BPFTOOL)
@@ -107,6 +128,8 @@ $(patsubst %,$(OUTPUT)/%.o,$(APPS)): %.o: %.skel.h
 $(OUTPUT)/%.o: %.c $(wildcard %.h) | $(OUTPUT) $(LIBCJSON_OBJ)
 	$(call msg,CC,$@)
 	$(Q)$(CC) $(CFLAGS) $(INCLUDES) -c $(filter %.c,$^) -o $@
+
+$(BZS_APPS): $(LIBBLAZESYM_OBJ)
 
 # Build application binary
 $(APPS): %: $(OUTPUT)/%.o $(OUTPUT)/states.o $(OUTPUT)/uprobes.o $(OUTPUT)/utils.o $(LIBCJSON_OBJ) $(LIBBPF_OBJ) | $(OUTPUT)

@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
+#include "blazesym.h"
 #include "utils.h"
 #include "uprobes.h"
 
@@ -17,11 +18,21 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
                            bool is_retprobe, struct bpf_link **link) {
     int err = 0;
     bool done[cnt];
-    char **curr_syms;
-    uint64_t *cookies;
+    struct blaze_inspector *inspector = NULL;
+    char **curr_syms = NULL;
+    uint64_t *cookies = NULL, *curr_offsets = NULL;
     size_t curr_cnt;
+    struct blaze_inspect_elf_src src;
+    const struct blaze_sym_info *const *syms_info = NULL;
 
-    memset(done, false, cnt);
+    memset(done, false, cnt * sizeof(bool));
+
+    inspector = blaze_inspector_new();
+    if (!inspector) {
+        err = blaze_err_last();
+        fprintf(stderr, "failed to create inspector: %s\n", blaze_err_str(err));
+        goto cleanup;
+    }
 
     for (int i = 0; i < cnt; i++) {
         // Use uprobe multi
@@ -40,11 +51,15 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         cookies = malloc(sizeof(uint64_t));
         if (!curr_syms || !cookies) {
             fprintf(stderr, "Out-of-memory error during symbol allocation\n");
-            return ENOMEM;
+            err = ENOMEM;
+            goto cleanup;
         }
         curr_syms[0] = syms[i];
-        cookies[0] = 0;
+        cookies[0] = i;
         curr_cnt = 1;
+
+        // Mark current path and symbol pair as to skip
+        done[i] = true;
 
         // Retrieve symbols associated with the current binary path
         for (int j = i + 1; j < cnt; j++) {
@@ -58,7 +73,8 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             cookies = realloc(cookies, sizeof(uint64_t) * (curr_cnt + 1));
             if (!curr_syms || !cookies) {
                 fprintf(stderr, "Out-of-memory error during symbol allocation\n");
-                return ENOMEM;
+                err = ENOMEM;
+                goto cleanup;
             }
             curr_syms[curr_cnt] = syms[j];
             cookies[curr_cnt] = j;
@@ -68,8 +84,39 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             done[j] = true;
         }
 
+        // Initialize ELF source
+        src = (struct blaze_inspect_elf_src){
+            .type_size = sizeof(src),
+            .path = paths[i],
+            .debug_syms = true
+        };
+
+        // Retrieve symbols with blazesym
+        // Blazesym considers both .symtab and .dynsym sections
+        // Moreover with debug_syms set it falls back to debug information
+        // installed in the /usr/lib/debug and /lib/debug directories
+        syms_info = blaze_inspect_syms_elf(inspector, &src,
+                                           (const char *const *)curr_syms,
+                                           curr_cnt);
+        if (!syms_info) {
+            err = blaze_err_last();
+            fprintf(stderr, "failed inspect symbols: %s\n", blaze_err_str(err));
+            goto cleanup;
+        }
+
+        curr_offsets = malloc(curr_cnt * sizeof(uint64_t));
+        if (!curr_offsets) {
+            fprintf(stderr, "Out-of-memory error during symbol allocation\n");
+            err = ENOMEM;
+            goto cleanup;
+        }
+
+        for (int j = 0; j < curr_cnt; j++) {
+            curr_offsets[j] = syms_info[j]->file_offset;
+        }
+
         LIBBPF_OPTS(bpf_uprobe_multi_opts, opts,
-            .syms = (const char **)curr_syms,
+            .offsets = (const uint64_t*)curr_offsets,
             .cookies = (const long long unsigned int *)cookies,
             .cnt = curr_cnt,
             .retprobe = is_retprobe,
@@ -77,17 +124,12 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
 
         *link = bpf_program__attach_uprobe_multi(prog, pid, paths[i], NULL,
                                                  &opts);
-
-        // Free dynamic arrays
-        free(curr_syms);
-        free(cookies);
-
         if (!(*link)) {
             err = errno;
             fprintf(stderr, "failed to attach %s to %s: %s\n",
                     (is_retprobe ? "uretprobes": "uprobes"), paths[i],
                     strerror(err));
-            return err;
+            goto cleanup;
         }
 
         // TODO: Fallback to classic uprobe attachment if uprobe multi fails
@@ -107,9 +149,27 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         //     err = errno;
         //     fprintf(stderr, "failed to attach uprobe %s:%s: %s\n", paths[i],
         //             syms[i], strerror(err));
-        //     return err;
+        //     goto cleanup;
         // }
+
+        // Free symbols information
+        free(curr_syms);
+        free(curr_offsets);
+        free(cookies);
+        blaze_inspect_syms_free(syms_info);
+
+        // Avoid double free issues
+        curr_syms = NULL;
+        curr_offsets = cookies = NULL;
+        syms_info = NULL;
     }
+
+cleanup:
+    free(curr_syms);
+    free(curr_offsets);
+    free(cookies);
+    blaze_inspect_syms_free(syms_info);
+    blaze_inspector_free(inspector);
 
     return err;
 }
