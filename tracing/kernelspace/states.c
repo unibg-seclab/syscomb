@@ -11,8 +11,11 @@
 #include <bpf/libbpf.h>
 #include <cJSON/cJSON.h>
 #include <seccomp.h>
+#include "syscalls.h"
 #include "utils.h"
 #include "states.h"
+
+const char *MODE_NAMES[] = { "seccomp", "seccomp-with-flow", "stacking"};
 
 int init_states(struct bpf_map *state_map, uint32_t num) {
     struct app_state empty_state;
@@ -46,7 +49,7 @@ void backpropagation(uint8_t *prev, uint8_t *curr) {
 }
 
 int get_states(struct bpf_map *state_map, struct app_state *states,
-               uint32_t num, bool is_stacking, bool is_flow_based) {
+               uint32_t num, int mode) {
     uint32_t state_id, prev_state_id;
     int err;
 
@@ -60,8 +63,8 @@ int get_states(struct bpf_map *state_map, struct app_state *states,
         }
     }
 
-    if (!is_stacking) {
-        if (!is_flow_based) {
+    if (mode == SECCOMP || mode == SECCOMP_WITH_FLOW) {
+        if (mode == SECCOMP) {
             // Naive backpropagation of syscall profiles
             for (state_id = num - 1; state_id > 0; state_id--) {
                 backpropagation(states[state_id - 1].syscalls,
@@ -90,13 +93,13 @@ int get_states(struct bpf_map *state_map, struct app_state *states,
     return 0;
 }
 
-void export_states(struct app_state *app_states, char **attachment_points,
-                   uint32_t nof_states, char *filepath) {
+void export_states(struct app_state *app_states, uint32_t nof_states,
+                   char **attachment_points, int mode, char *filepath) {
     char *paths[nof_states - 1];
     char *syms[nof_states - 1];
     char *syscall_name, *json = NULL;
-    cJSON *states = NULL, *state, *probe, *syscalls, *syscall, *next;
-    cJSON *next_state_id;
+    cJSON *policy = NULL, *states, *state, *probe, *syscalls, *syscall;
+    cJSON *next, *next_state_id;
     uint32_t arch, state_id, i;
     int err;
 
@@ -113,7 +116,18 @@ void export_states(struct app_state *app_states, char **attachment_points,
     // Retrieve current architecture token
     arch = seccomp_arch_native();
 
-    states = cJSON_CreateArray();
+    policy = cJSON_CreateObject();
+    if (!policy) {
+        goto cleanup;
+    }
+
+    // TODO: Add command information when available
+
+    if (!cJSON_AddStringToObject(policy, "mode", MODE_NAMES[mode])) {
+        goto cleanup;
+    }
+
+    states = cJSON_AddArrayToObject(policy, "states");
     if (!states) {
         goto cleanup;
     }
@@ -145,6 +159,7 @@ void export_states(struct app_state *app_states, char **attachment_points,
             }
         }
 
+        // Export syscall profiles
         syscalls = cJSON_AddArrayToObject(state, "syscalls");
         if (!syscalls) {
             goto cleanup;
@@ -169,24 +184,28 @@ void export_states(struct app_state *app_states, char **attachment_points,
             }
         }
 
-        next = cJSON_AddArrayToObject(state, "next");
-        if (!next) {
-            goto cleanup;
-        }
+        if (mode == SECCOMP_WITH_FLOW || mode == STACKING) {
+            // Export control-flow integrity information when necessary for
+            // integrity check during enforcement
+            next = cJSON_AddArrayToObject(state, "next");
+            if (!next) {
+                goto cleanup;
+            }
 
-        for (i = 0; i < MAX_STATES; i++) {
-            if (app_states[state_id].next[i]) {
-                next_state_id = cJSON_CreateNumber(i);
-                if (!next_state_id) {
-                    goto cleanup;
+            for (i = 0; i < MAX_STATES; i++) {
+                if (app_states[state_id].next[i]) {
+                    next_state_id = cJSON_CreateNumber(i);
+                    if (!next_state_id) {
+                        goto cleanup;
+                    }
+
+                    cJSON_AddItemToArray(next, next_state_id);
                 }
-
-                cJSON_AddItemToArray(next, next_state_id);
             }
         }
     }
 
-    json = cJSON_PrintUnformatted(states);
+    json = cJSON_PrintUnformatted(policy);
     if (!json) {
         fprintf(stderr, "Failed to export syscall filters and flows.\n");
         goto cleanup;
@@ -203,12 +222,11 @@ cleanup:
     for (int i = 0; i < nof_states - 1; i++) {
         free(paths[i]); // memory allocated by realpath
     }
-    cJSON_Delete(states);
+    cJSON_Delete(policy);
     free(json);
 }
 
-void print_states(struct app_state *states, uint32_t num, bool is_stacking,
-                  bool is_flow_based) {
+void print_states(struct app_state *states, uint32_t num, int mode) {
     uint32_t arch, state_id, next_state_id, i;
     char *syscall_name;
 
@@ -234,10 +252,9 @@ void print_states(struct app_state *states, uint32_t num, bool is_stacking,
         printf("\n");
     }
 
-    if ((!is_stacking && is_flow_based) || is_stacking) {
+    if (mode == SECCOMP_WITH_FLOW || mode == STACKING) {
         // Print control-flow integrity information when necessary for integrity
         // check during enforcement
-
         printf("Flows:\n");
         for (state_id = 0; state_id < num; state_id++) {
             printf("%d: ", state_id);

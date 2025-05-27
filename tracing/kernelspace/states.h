@@ -15,19 +15,18 @@ int init_states(struct bpf_map *state_map, uint32_t num);
  * information necessary for integrity check during enforcement
 */
 int get_states(struct bpf_map *state_map, struct app_state *states,
-               uint32_t num, bool is_stacking, bool is_flow_based);
+               uint32_t num, int mode);
 
 /*
  * Export syscall profiles and control-flow information to JSON file
 */
-void export_states(struct app_state *states, char **syms, uint32_t nof_states,
-                   char *filepath);
+void export_states(struct app_state *states, uint32_t num,
+                   char **attachment_points, int mode, char *filepath);
 
 /*
  * Print syscall profiles and control-flow information
 */
-void print_states(struct app_state *states, uint32_t num, bool is_stacking,
-                  bool is_flow_based);
+void print_states(struct app_state *states, uint32_t num, int mode);
 
 #endif /* __SYSCALL_PROFILES_H */
  

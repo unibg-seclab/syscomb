@@ -16,16 +16,16 @@
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
 #include "states.h"
-#include "syscalls.h"
 #include "syscalls.skel.h"
 #include "uprobes.h"
+#include "syscalls.h"
 
 const char *argp_program_version = "syscalls 0.1";
 
 static const char argp_program_doc[] =
     "Trace syscalls\n"
     "\n"
-    "USAGE: syscalls [-h] [-v] [-f] [-m MODE] [-s SYM] [-d DURATION]\n"
+    "USAGE: syscalls [-h] [-v] [-m MODE] [-s SYM] [-d DURATION]\n"
     "                [-p PID] [-t TID] [-u UID] -- [COMMAND ...]\n"
     "\n"
     "EXAMPLES:\n"
@@ -42,9 +42,8 @@ static const char argp_program_doc[] =
 
 static const struct argp_option opts[] = {
     { "duration", 'd', "DURATION", 0, "Duration to trace"},
-    { "flow-based", 'f', NULL, 0, "Use flow-based syscall backpropagation" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
-    { "mode", 'm', "MODE", 0, "Mode: seccomp (default), stacking" },
+    { "mode", 'm', "MODE", 0, "Mode: seccomp (default), seccomp-with-flow, stacking" },
     { "output", 'o', "FILE", 0, "Write syscall filters and flows to file" },
     { "pid", 'p', "PID", 0, "Process ID to trace" },
     { "sym", 's', "SYM", 0, "Symbol triggering state transition" },
@@ -71,8 +70,7 @@ static struct env {
     char **syms;
     size_t num_syms;
     char *output;
-    bool is_flow_based;
-    bool is_stacking;
+    int mode;
     bool verbose;
     int command_starting_idx;
 } env = { .uid = INVALID_UID, .num_syms = 0 };
@@ -89,9 +87,6 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         env.duration = duration;
-        break;
-    case 'f':
-        env.is_flow_based = true;
         break;
     case 'h':
         argp_usage(state);
@@ -160,9 +155,12 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
         break;
     case 'm':
         if (!strncmp(arg, "seccomp", sizeof("seccomp"))) {
-            env.is_stacking = false;
+            env.mode = SECCOMP;
+        } else if (!strncmp(arg, "seccomp-with-flow",
+                            sizeof("seccomp-with-flow"))) {
+            env.mode = SECCOMP_WITH_FLOW;
         } else if (!strncmp(arg, "stacking", sizeof("stacking"))) {
-            env.is_stacking = true;
+            env.mode = STACKING;
         } else {
             fprintf(stderr, "Invalid mode %s\n", arg);
             argp_usage(state);
@@ -251,8 +249,8 @@ int main(int argc, char **argv) {
     }
 
     // Initialize mode of operation
-    skel->rodata->is_flow_based = env.is_flow_based;
-    skel->rodata->is_stacking = env.is_stacking;
+    skel->rodata->is_flow_based = (env.mode == SECCOMP_WITH_FLOW);
+    skel->rodata->is_stacking = (env.mode == STACKING);
 
     // Set syscall map size equal to the number of application states
     nof_states = env.num_syms + 1 /* root */;
@@ -278,7 +276,7 @@ int main(int argc, char **argv) {
     if (filtering_criteria != 'c') {
         // Attach state transition uprobes to the target process
         err = attach_uprobes(skel, attach_uprobe_pid, env.syms, env.num_syms,
-                             env.is_stacking);
+                             (env.mode == STACKING));
         if (err) {
             fprintf(stderr, "failed to attach state transition uprobes\n");
             goto cleanup;
@@ -328,7 +326,7 @@ int main(int argc, char **argv) {
 
             // Attach state transition uprobes to the child process
             err = attach_uprobes(skel, pid, env.syms, env.num_syms,
-                                 env.is_stacking);
+                                 (env.mode == STACKING));
             if (err) {
                 fprintf(stderr, "failed to attach state transition uprobes\n");
                 goto cleanup;
@@ -426,17 +424,16 @@ output:
         goto cleanup;
     }
 
-    err = get_states(skel->maps.state_map, states, nof_states,
-                     env.is_stacking, env.is_flow_based);
+    err = get_states(skel->maps.state_map, states, nof_states, env.mode);
     if (err) {
         free(states);
         goto cleanup;
     }
 
-    print_states(states, nof_states, env.is_stacking, env.is_flow_based);
+    print_states(states, nof_states, env.mode);
 
     if (env.output) {
-        export_states(states, env.syms, nof_states, env.output);
+        export_states(states, nof_states, env.syms, env.mode, env.output);
     }
 
 cleanup:
