@@ -93,8 +93,8 @@ int get_states(struct bpf_map *state_map, struct app_state *states,
     return 0;
 }
 
-void export_states(struct app_state *app_states, uint32_t nof_states,
-                   char **attachment_points, int mode, char *filepath) {
+void export_states(struct app_state *app_states, uint32_t nof_states, char *bin,
+                   int mode, char **attachment_points, char *filepath) {
     char *paths[nof_states - 1];
     char *syms[nof_states - 1];
     char *syscall_name, *json = NULL;
@@ -121,7 +121,9 @@ void export_states(struct app_state *app_states, uint32_t nof_states,
         goto cleanup;
     }
 
-    // TODO: Add command information when available
+    if (bin && !cJSON_AddStringToObject(policy, "binary", bin)) {
+        goto cleanup;
+    }
 
     if (!cJSON_AddStringToObject(policy, "mode", MODE_NAMES[mode])) {
         goto cleanup;

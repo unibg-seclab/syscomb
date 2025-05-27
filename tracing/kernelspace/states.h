@@ -20,8 +20,8 @@ int get_states(struct bpf_map *state_map, struct app_state *states,
 /*
  * Export syscall profiles and control-flow information to JSON file
 */
-void export_states(struct app_state *states, uint32_t num,
-                   char **attachment_points, int mode, char *filepath);
+void export_states(struct app_state *states, uint32_t num, char *bin, int mode,
+                   char **attachment_points, char *filepath);
 
 /*
  * Print syscall profiles and control-flow information

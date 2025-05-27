@@ -209,6 +209,7 @@ int main(int argc, char **argv) {
     sem_t *sem;
     uint32_t nof_states;
     struct app_state *states;
+    char *bin = NULL;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
@@ -433,7 +434,18 @@ output:
     print_states(states, nof_states, env.mode);
 
     if (env.output) {
-        export_states(states, nof_states, env.syms, env.mode, env.output);
+        if (env.command_starting_idx) {
+            bin = realpath(argv[env.command_starting_idx], NULL);
+            if (!bin) {
+                err = errno;
+                fprintf(stderr, "Cannot resolve path %s: %s\n",
+                        argv[env.command_starting_idx], strerror(err));
+                goto cleanup;
+            }
+        }
+
+        export_states(states, nof_states, bin, env.mode, env.syms, env.output);
+        free(bin);
     }
 
 cleanup:
