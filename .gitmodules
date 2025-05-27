@@ -10,3 +10,6 @@
 [submodule "third_party/zpoline"]
 	path = third_party/zpoline
 	url = git@github.com:unibg-seclab/zpoline.git
+[submodule "third_party/libseccomp"]
+	path = third_party/libseccomp
+	url = https://github.com/seccomp/libseccomp.git

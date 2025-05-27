@@ -1,1 +1,0 @@
-[{"id":0,"syscalls":[0,1,3,9,10,11,12,17,21,158,218,230,231,257,262,273,302,318,334]},{"id":1,"probe":{"path":"/home/matt/tracing/syscalls/example/loop-with-funcs","symbol":"main"},"syscalls":[1,3,12,230,231,257,262,318]}]

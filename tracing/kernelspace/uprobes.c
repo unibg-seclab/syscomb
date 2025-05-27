@@ -6,7 +6,7 @@
 #include <unistd.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
-#include "blazesym.h"
+#include <blazesym.h>
 #include "utils.h"
 #include "uprobes.h"
 

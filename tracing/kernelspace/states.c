@@ -10,6 +10,7 @@
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include <cJSON/cJSON.h>
+#include <seccomp.h>
 #include "utils.h"
 #include "states.h"
 
@@ -93,10 +94,10 @@ void export_states(struct app_state *app_states, char **attachment_points,
                    uint32_t nof_states, char *filepath) {
     char *paths[nof_states - 1];
     char *syms[nof_states - 1];
-    char *json = NULL;
+    char *syscall_name, *json = NULL;
     cJSON *states = NULL, *state, *probe, *syscalls, *syscall, *next;
     cJSON *next_state_id;
-    uint32_t state_id, i;
+    uint32_t arch, state_id, i;
     int err;
 
     for (int i = 0; i < nof_states - 1; i++) {
@@ -108,6 +109,9 @@ void export_states(struct app_state *app_states, char **attachment_points,
     if (err) {
         goto cleanup;
     }
+
+    // Retrieve current architecture token
+    arch = seccomp_arch_native();
 
     states = cJSON_CreateArray();
     if (!states) {
@@ -148,7 +152,15 @@ void export_states(struct app_state *app_states, char **attachment_points,
 
         for (i = 0; i < NOF_SYSCALLS; i++) {
             if (app_states[state_id].syscalls[i]) {
-                syscall = cJSON_CreateNumber(i);
+                syscall_name = seccomp_syscall_resolve_num_arch(arch, i);
+                if (!syscall_name) {
+                    // Fallback to the use of the syscall number
+                    syscall = cJSON_CreateNumber(i);
+                } else {
+                    syscall = cJSON_CreateString(syscall_name);
+                }
+                free(syscall_name);
+
                 if (!syscall) {
                     goto cleanup;
                 }
@@ -197,7 +209,11 @@ cleanup:
 
 void print_states(struct app_state *states, uint32_t num, bool is_stacking,
                   bool is_flow_based) {
-    uint32_t state_id, next_state_id, i;
+    uint32_t arch, state_id, next_state_id, i;
+    char *syscall_name;
+
+    // Retrieve current architecture token
+    arch = seccomp_arch_native();
 
     // Print syscall profiles
     printf("Syscall profiles:\n");
@@ -205,7 +221,14 @@ void print_states(struct app_state *states, uint32_t num, bool is_stacking,
         printf("%d: ", state_id);
         for (i = 0; i < NOF_SYSCALLS; i++) {
             if (states[state_id].syscalls[i]) {
-                printf("%d ", i);
+                syscall_name = seccomp_syscall_resolve_num_arch(arch, i);
+                if (!syscall_name) {
+                    // Fallback to the use of the syscall number
+                    printf("%d ", i);
+                } else {
+                    printf("%s ", syscall_name);
+                }
+                free(syscall_name);
             }
         }
         printf("\n");

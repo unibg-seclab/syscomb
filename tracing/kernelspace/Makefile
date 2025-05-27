@@ -10,6 +10,10 @@ LIBBLAZESYM_INC := $(abspath $(LIBBLAZESYM_SRC)/capi/include)
 LIBBLAZESYM_OBJ := $(abspath $(OUTPUT)/libblazesym_c.a)
 LIBCJSON_SRC := $(abspath ../../third_party/cJSON)
 LIBCJSON_OBJ := $(abspath $(OUTPUT)/libcjson.a)
+LIBSECCOMP_SRC := $(abspath ../../third_party/libseccomp)
+LIBSECCOMP_OUT := $(abspath $(OUTPUT)/seccomp)
+LIBSECCOMP_INC := $(LIBSECCOMP_OUT)/include
+LIBSECCOMP_OBJ := $(LIBSECCOMP_OUT)/lib/libseccomp.a
 ARCH ?= $(shell uname -m | sed 's/x86_64/x86/' \
 			 | sed 's/arm.*/arm/' \
 			 | sed 's/aarch64/arm64/' \
@@ -21,7 +25,7 @@ VMLINUX := ../../third_party/vmlinux/$(ARCH)/vmlinux.h
 # Use our own libbpf API headers and Linux UAPI headers distributed with
 # libbpf to avoid dependency on system-wide headers, which could be missing or
 # outdated
-INCLUDES := -I$(OUTPUT) -I../../third_party/libbpf/include/uapi -I$(dir $(VMLINUX)) -I$(LIBBLAZESYM_INC)
+INCLUDES := -I$(OUTPUT) -I$(LIBBLAZESYM_INC) -I$(LIBSECCOMP_INC) -I../../third_party/libbpf/include/uapi -I$(dir $(VMLINUX))
 CFLAGS := -g -Wall
 ALL_LDFLAGS := $(LDFLAGS) $(EXTRA_LDFLAGS)
 
@@ -77,7 +81,7 @@ clean:
 	$(call msg,CLEAN)
 	$(Q)rm -rf $(OUTPUT) $(APPS)
 
-$(OUTPUT) $(OUTPUT)/cJSON $(OUTPUT)/libbpf $(BPFTOOL_OUTPUT):
+$(OUTPUT) $(OUTPUT)/cJSON $(LIBSECCOMP_OUT) $(OUTPUT)/libbpf $(BPFTOOL_OUTPUT):
 	$(call msg,MKDIR,$@)
 	$(Q)mkdir -p $@
 
@@ -109,6 +113,12 @@ $(LIBCJSON_OBJ): | $(OUTPUT)/cJSON
 	$(Q)cp -a $(LIBCJSON_SRC)/cJSON.h $(OUTPUT)/cJSON
 	$(Q)cp -a $(LIBCJSON_SRC)/libcjson.a $(LIBCJSON_OBJ)
 
+# Build libseccomp
+$(LIBSECCOMP_OBJ): | $(LIBSECCOMP_OUT)
+	$(call msg,LIB,$@)
+	$(Q)cd $(LIBSECCOMP_SRC); ./autogen.sh; ./configure --prefix=$(LIBSECCOMP_OUT) --bindir=/bin --docdir=/doc --libdir=/lib --includedir=/include --mandir=/man
+	$(Q)$(MAKE) -C $(LIBSECCOMP_SRC) DESTDIR=$(LIBSECCOMP_OUT) install
+
 # Build BPF code
 $(OUTPUT)/%.bpf.o: %.bpf.c $(LIBBPF_OBJ) $(wildcard %.h) $(VMLINUX) | $(OUTPUT) $(BPFTOOL)
 	$(call msg,BPF,$@)
@@ -125,14 +135,12 @@ $(OUTPUT)/%.skel.h: $(OUTPUT)/%.bpf.o | $(OUTPUT) $(BPFTOOL)
 # Build user-space code
 $(patsubst %,$(OUTPUT)/%.o,$(APPS)): %.o: %.skel.h
 
-$(OUTPUT)/%.o: %.c $(wildcard %.h) | $(OUTPUT) $(LIBCJSON_OBJ)
+$(OUTPUT)/%.o: %.c $(wildcard %.h) | $(OUTPUT) $(LIBBLAZESYM_OBJ) $(LIBCJSON_OBJ) $(LIBSECCOMP_OBJ)
 	$(call msg,CC,$@)
 	$(Q)$(CC) $(CFLAGS) $(INCLUDES) -c $(filter %.c,$^) -o $@
 
-$(BZS_APPS): $(LIBBLAZESYM_OBJ)
-
 # Build application binary
-$(APPS): %: $(OUTPUT)/%.o $(OUTPUT)/states.o $(OUTPUT)/uprobes.o $(OUTPUT)/utils.o $(LIBCJSON_OBJ) $(LIBBPF_OBJ) | $(OUTPUT)
+$(APPS): %: $(OUTPUT)/%.o $(OUTPUT)/states.o $(OUTPUT)/uprobes.o $(OUTPUT)/utils.o $(LIBBLAZESYM_OBJ) $(LIBBPF_OBJ) $(LIBCJSON_OBJ) $(LIBSECCOMP_OBJ) | $(OUTPUT)
 	$(call msg,BINARY,$@)
 	$(Q)$(CC) $(CFLAGS) $^ $(ALL_LDFLAGS) -lelf -lz -o $@
 
