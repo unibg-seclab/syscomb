@@ -4,13 +4,9 @@
  */
 
 #include <argp.h>
-#include <semaphore.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <sys/mman.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <bpf/libbpf.h>
@@ -224,9 +220,8 @@ int main(int argc, char **argv) {
     struct syscalls_bpf *skel = NULL;
     int err;
     time_t time_end;
-    pid_t attach_uprobe_pid;
-    sem_t *sem;
     uint32_t nof_states;
+    pid_t pid;
     char *bin = NULL;
     struct app_policy *policy = NULL;
 
@@ -253,23 +248,15 @@ int main(int argc, char **argv) {
     switch (filtering_criteria) {
     case 'p':
         skel->rodata->targ_tgid = env.pid;
-        attach_uprobe_pid = env.pid;
         break;
     case 't':
         skel->rodata->targ_pid = env.tid;
-        attach_uprobe_pid = env.tid;
         break;
     case 'u':
         skel->rodata->targ_uid = env.uid;
-        attach_uprobe_pid = -1 /* all pids */;
         break;
     case 'c':
         skel->rodata->wait_comm_init = env.command_starting_idx != 0;
-        // Here we do not know the pid of the child process, so we postpone the
-        // identification of the pid after the fork
-        break;
-    default:
-        attach_uprobe_pid = -1 /* all pids */;
         break;
     }
 
@@ -297,14 +284,14 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    if (filtering_criteria != 'c') {
-        // Attach state transition uprobes to the target process
-        err = attach_uprobes(skel, attach_uprobe_pid, env.syms, env.num_syms,
-                             (env.mode == STACKING));
-        if (err) {
-            fprintf(stderr, "failed to attach state transition uprobes\n");
-            goto cleanup;
-        }
+    // Attach state transition uprobes to all processes
+    // Unfortunately this is necessary if we want to support state transitions
+    // also on child processes of the inital tracee
+    err = attach_uprobes(skel, -1 /* all pids */, env.syms, env.num_syms,
+                         (env.mode == STACKING));
+    if (err) {
+        fprintf(stderr, "failed to attach state transition uprobes\n");
+        goto cleanup;
     }
 
     err = syscalls_bpf__attach(skel);
@@ -315,95 +302,14 @@ int main(int argc, char **argv) {
 
     printf("Tracing...\n");
 
-    pid_t pid;
     if (filtering_criteria == 'c') {
-        sem = mmap(NULL, sizeof(*sem), PROT_READ | PROT_WRITE,
-                   MAP_ANONYMOUS | MAP_SHARED, -1, 0);
-        if (sem == MAP_FAILED) {
-            err = errno;
-            fprintf(stderr, "failed to allocate shared memory: %s\n",
-                    strerror(errno));
-            goto cleanup;
-        }
-
-        err = sem_init(sem, true, 0);
-        if (err) {
-            err = errno;
-            fprintf(stderr, "failed to create semaphore: %s\n",
-                    strerror(errno));
-            goto cleanup;
-        }
-
         pid = fork();
         if (pid == -1) {
             fprintf(stderr, "failed to fork current process\n");
             goto cleanup;
         }
         
-        if (pid != 0) {
-            // Parent process
-
-            // NOTE: Attaching uprobes after spawning the child process may
-            // cause state transitions to be lost, unless the child waits for
-            // the parent process to attach the eBPF programs before the
-            // execution of the exec syscall
-
-            // Attach state transition uprobes to the child process
-            err = attach_uprobes(skel, pid, env.syms, env.num_syms,
-                                 (env.mode == STACKING));
-            if (err) {
-                fprintf(stderr, "failed to attach state transition uprobes\n");
-                goto cleanup;
-            }
-
-            // Signal child process to continue its execution
-            err = sem_post(sem);
-            if (err) {
-                err = errno;
-                fprintf(stderr, "failed to notify child process: %s\n",
-                        strerror(errno));
-                goto cleanup;
-            }
-
-        } else {
-            // Child process
-
-            // NOTE: Relying on the default eBPF object lifecycle does not work
-            // here because the file descriptor returned has the close-on-exec
-            // flag automatically enabled. So, the eBPF object will be unloaded
-            // during the execution of the exec syscall
-            //
-            // See:
-            // https://eunomia.dev/en/tutorials/28-detach/
-            // https://docs.kernel.org/userspace-api/ebpf/syscall.html
-
-            // Wait for the uprobe attachement
-            do {
-                err = sem_wait(sem);
-                if (err) { // && errno != EINTR) {
-                    err = errno;
-                    fprintf(stderr, "failed to wait for parent notification: %s\n",
-                            strerror(errno));
-                    goto cleanup;
-                }
-            } while (errno == EINTR);
-
-            err = sem_destroy(sem);
-            if (err) {
-                err = errno;
-                fprintf(stderr, "failed to destroy semaphore: %s\n",
-                        strerror(errno));
-                goto cleanup;
-            }
-
-            err = munmap(sem, sizeof(*sem));
-            if (err) {
-                err = errno;
-                fprintf(stderr, "failed to delete shared memory: %s\n",
-                        strerror(errno));
-                goto cleanup;
-            }
-
+        if (pid == 0 /* child process */) {
             // Enable tracing
             attach_tracer();
 
