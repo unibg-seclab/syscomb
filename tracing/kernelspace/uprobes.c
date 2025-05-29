@@ -140,15 +140,34 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         // with invalid argument (requires reverting changes to paths)
 
         // // Use standard uprobe
+
+        // // Initialize ELF source
+        // src = (struct blaze_inspect_elf_src){
+        //     .type_size = sizeof(src),
+        //     .path = paths[i],
+        //     .debug_syms = true
+        // };
+
+        // // Retrieve symbols with blazesym
+        // // Blazesym considers both .symtab and .dynsym sections
+        // // Moreover with debug_syms set it falls back to debug information
+        // // installed in the /usr/lib/debug and /lib/debug directories
+        // syms_info = blaze_inspect_syms_elf(inspector, &src,
+        //                                    (const char *const *)&syms[i], 1);
+        // if (!syms_info) {
+        //     err = blaze_err_last();
+        //     fprintf(stderr, "failed inspect symbols: %s\n", blaze_err_str(err));
+        //     goto cleanup;
+        // }
+
         // LIBBPF_OPTS(bpf_uprobe_opts, opts,
-        //     .func_name = syms[i],
         //     .bpf_cookie = i,
         //     .retprobe = is_retprobe,
         // );
 
-        // *link = bpf_program__attach_uprobe_opts(prog, -1, paths[i],
-        //                                         0 /* offset for function */,
-        //                                         &opts);
+        // *link = bpf_program__attach_uprobe_opts(
+        //     prog, pid, paths[i], syms_info[i]->file_offset + offsets[i], &opts
+        // );
         // if (!(*link)) {
         //     err = errno;
         //     fprintf(stderr, "failed to attach uprobe %s:%s: %s\n", paths[i],
