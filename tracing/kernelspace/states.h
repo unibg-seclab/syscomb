@@ -8,25 +8,37 @@
 
 #include "syscalls.h"
 
+struct app_policy {
+    char *bin;
+    enum mode mode;
+    uint32_t *ids;
+    char **paths;
+    char **syms;
+    struct app_state *states;
+    uint32_t nof_states;
+};
+
 int init_states(struct bpf_map *state_map, uint32_t num);
 
 /*
  * Read eBPF map to construct the syscall profiles and recover the control-flow
  * information necessary for integrity check during enforcement
 */
-int get_states(struct bpf_map *state_map, struct app_state *states,
-               uint32_t num, int mode);
+struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_points,
+                              struct bpf_map *state_map, uint32_t nof_states,
+                              bool to_reduce);
 
 /*
  * Export syscall profiles and control-flow information to JSON file
 */
-void export_states(struct app_state *states, uint32_t num, char *bin, int mode,
-                   char **attachment_points, char *filepath);
+void export_policy(struct app_policy *policy, char *filepath);
 
 /*
  * Print syscall profiles and control-flow information
 */
-void print_states(struct app_state *states, uint32_t num, int mode);
+void print_policy(struct app_policy *policy);
+
+void free_policy(struct app_policy *policy);
 
 #endif /* __SYSCALL_PROFILES_H */
  

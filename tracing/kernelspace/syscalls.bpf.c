@@ -15,7 +15,6 @@ const volatile pid_t targ_tgid = 0;
 const volatile uid_t targ_uid = INVALID_UID;
 const volatile bool wait_comm_init = 0;
 
-const volatile bool is_flow_based = false;
 const volatile bool is_stacking = false;
 
 __u64 target_task_id = 0;
@@ -282,6 +281,7 @@ SEC("uprobe.multi")
 int trigger_state_transition(struct pt_regs *ctx) {
     struct task_struct *task = bpf_get_current_task_btf();
     u32 *state_id, next_state_id, *success;
+    int err;
 
     state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (state_id /* is tracee */) {
@@ -293,8 +293,8 @@ int trigger_state_transition(struct pt_regs *ctx) {
                        *state_id, next_state_id);
 #endif /* DEBUG */
 
-            if (is_flow_based &&
-                    register_transition(*state_id, next_state_id)) {
+            err = register_transition(*state_id, next_state_id);
+            if (err) {
                 bpf_printk("Error registering application state transition");
                 return 1;
             }

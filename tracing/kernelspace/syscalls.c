@@ -25,7 +25,7 @@ const char *argp_program_version = "syscalls 0.1";
 static const char argp_program_doc[] =
     "Trace syscalls\n"
     "\n"
-    "USAGE: syscalls [-h] [-v] [-m MODE] [-s SYM] [-d DURATION]\n"
+    "USAGE: syscalls [-h] [-v] [-r] [-m MODE] [-s SYM] [-d DURATION]\n"
     "                [-p PID] [-t TID] [-u UID] -- [COMMAND ...]\n"
     "\n"
     "EXAMPLES:\n"
@@ -46,6 +46,7 @@ static const struct argp_option opts[] = {
     { "mode", 'm', "MODE", 0, "Mode: seccomp (default), seccomp-with-flow, stacking" },
     { "output", 'o', "FILE", 0, "Write syscall filters and flows to file" },
     { "pid", 'p', "PID", 0, "Process ID to trace" },
+    { "reduce", 'r', NULL, 0, "Minimize the number of states" },
     { "sym", 's', "SYM", 0, "Symbol triggering state transition" },
     { "tid", 't', "TID", 0, "Thread ID to trace" },
     { "uid", 'u', "UID", 0, "User ID to trace" },
@@ -70,10 +71,11 @@ static struct env {
     char **syms;
     size_t num_syms;
     char *output;
-    int mode;
+    enum mode mode;
+    bool to_reduce;
     bool verbose;
     int command_starting_idx;
-} env = { .uid = INVALID_UID, .num_syms = 0 };
+} env = { .uid = INVALID_UID };
 
 static error_t parse_arg(int key, char *arg, struct argp_state *state) {
     long pid, uid, duration;
@@ -169,6 +171,9 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
     case 'o':
         env.output = arg;
         break;
+    case 'r':
+        env.to_reduce = true;
+        break;
     case ARGP_KEY_ARG:
         if (!first_argument) {
             first_argument = true;
@@ -202,18 +207,18 @@ int main(int argc, char **argv) {
         .parser = parse_arg,
         .doc = argp_program_doc,
     };
-    struct syscalls_bpf *skel;
+    struct syscalls_bpf *skel = NULL;
     int err;
     time_t time_end;
     pid_t attach_uprobe_pid;
     sem_t *sem;
     uint32_t nof_states;
-    struct app_state *states;
     char *bin = NULL;
+    struct app_policy *policy = NULL;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
-        goto cleanup_syms;
+        goto cleanup;
 
     libbpf_set_print(libbpf_print_fn);
 
@@ -221,7 +226,7 @@ int main(int argc, char **argv) {
     if (!skel) {
         fprintf(stderr, "failed to open BPF object\n");
         err = errno;
-        goto cleanup_syms;
+        goto cleanup;
     }
 
     // Initialize filtering options
@@ -250,7 +255,6 @@ int main(int argc, char **argv) {
     }
 
     // Initialize mode of operation
-    skel->rodata->is_flow_based = (env.mode == SECCOMP_WITH_FLOW);
     skel->rodata->is_stacking = (env.mode == STACKING);
 
     // Set syscall map size equal to the number of application states
@@ -418,41 +422,22 @@ int main(int argc, char **argv) {
     }
 
 output:
-    states = malloc(sizeof(*states) * nof_states);
-    if (!states) {
-        fprintf(stderr, "Out-of-memory error during states allocation\n");
-        err = ENOMEM;
+    bin = (env.command_starting_idx ? argv[env.command_starting_idx] : NULL);
+    policy = get_policy(bin, env.mode, env.syms, skel->maps.state_map,
+                        nof_states, env.to_reduce);
+    if (!policy) {
         goto cleanup;
     }
 
-    err = get_states(skel->maps.state_map, states, nof_states, env.mode);
-    if (err) {
-        free(states);
-        goto cleanup;
-    }
-
-    print_states(states, nof_states, env.mode);
-
+    print_policy(policy);
     if (env.output) {
-        if (env.command_starting_idx) {
-            bin = realpath(argv[env.command_starting_idx], NULL);
-            if (!bin) {
-                err = errno;
-                fprintf(stderr, "Cannot resolve path %s: %s\n",
-                        argv[env.command_starting_idx], strerror(err));
-                goto cleanup;
-            }
-        }
-
-        export_states(states, nof_states, bin, env.mode, env.syms, env.output);
-        free(bin);
+        export_policy(policy, env.output);
     }
 
 cleanup:
-    syscalls_bpf__destroy(skel);
-
-cleanup_syms:
     free(env.syms);
+    free_policy(policy);
+    syscalls_bpf__destroy(skel);
 
     return err;
 }
