@@ -16,7 +16,7 @@
 #include "utils.h"
 #include "states.h"
 
-const char *MODE_NAMES[] = { "seccomp", "seccomp-with-flow", "stacking"};
+const char *MODE_NAMES[] = { "seccomp", "seccomp-with-flow", "stacking" };
 
 int init_states(struct bpf_map *state_map, uint32_t num) {
     struct app_state empty_state;
