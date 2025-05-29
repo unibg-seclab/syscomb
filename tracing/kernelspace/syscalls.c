@@ -29,15 +29,15 @@ static const char argp_program_doc[] =
     "                [-p PID] [-t TID] [-u UID] -- [COMMAND ...]\n"
     "\n"
     "EXAMPLES:\n"
-    "    ./syscalls                         # trace all syscalls\n"
-    "    ./syscalls -s /path/to/bin:func    # trace all syscalls and generate\n"
-    "                                       # policy for symbols\n"
-    "    ./syscalls -d 10                   # trace for 10 seconds only\n"
-    "    ./syscalls -o /path/to/output.json # write syscall filters to file\n"
-    "    ./syscalls -p 181                  # trace process 181\n"
-    "    ./syscalls -t 123                  # trace thread 123\n"
-    "    ./syscalls -u 1000                 # trace user 1000\n"
-    "    ./syscalls -- ls -l                # trace current command\n"
+    "    ./syscalls                                 # trace all syscalls\n"
+    "    ./syscalls -s /path/to/bin:func[+offset]   # trace all syscalls and generate\n"
+    "                                               # policy for symbols\n"
+    "    ./syscalls -d 10                           # trace for 10 seconds only\n"
+    "    ./syscalls -o /path/to/output.json         # write syscall filters to file\n"
+    "    ./syscalls -p 181                          # trace process 181\n"
+    "    ./syscalls -t 123                          # trace thread 123\n"
+    "    ./syscalls -u 1000                         # trace user 1000\n"
+    "    ./syscalls -- ls -l                        # trace current command\n"
     "";
 
 static const struct argp_option opts[] = {
@@ -187,6 +187,20 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
     return 0;
 }
 
+bool exists_offset(char **attachment_points, size_t cnt) {
+    char *sym, *offset;
+
+    for (int i = 0; i < cnt; i++) {
+        sym = strchr(attachment_points[i], ':') + 1;
+        offset = strchr(sym, '+');
+        if (offset) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
                            va_list args) {
     if (level == LIBBPF_DEBUG && !env.verbose)
@@ -219,6 +233,11 @@ int main(int argc, char **argv) {
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
         goto cleanup;
+
+    if (env.mode == STACKING && exists_offset(env.syms, env.num_syms)) {
+        fprintf(stderr, "The use of offset in stacking mode is unsupported\n");
+        goto cleanup;
+    }
 
     libbpf_set_print(libbpf_print_fn);
 

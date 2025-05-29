@@ -113,7 +113,8 @@ struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_point
     policy->nof_states = nof_states;
     policy->ids = malloc(sizeof(*policy->ids) * nof_states);
     policy->paths = malloc(sizeof(*policy->paths) * nof_syms);
-    policy->syms = malloc(sizeof(*policy->paths) * nof_syms);
+    policy->syms = malloc(sizeof(*policy->syms) * nof_syms);
+    policy->offsets = malloc(sizeof(*policy->offsets) * nof_syms);
     policy->states = malloc(sizeof(*policy->states) * nof_states);
 
     if (policy->paths) {
@@ -122,8 +123,14 @@ struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_point
         }
     }
 
+    if (policy->syms) {
+        for (i = 0; i < nof_syms; i++) {
+            policy->syms[i] = NULL;
+        }
+    }
+
     if (!policy || !policy->ids || !policy->paths || !policy->syms ||
-            !policy->states) {
+            !policy->offsets || !policy->states) {
         fprintf(stderr, "Out-of-memory error during policy allocation\n");
         free_policy(policy);
         return NULL;
@@ -143,8 +150,8 @@ struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_point
         policy->ids[i] = i;
     }
 
-    err = get_paths_and_syms(attachment_points, nof_syms, policy->paths,
-                             policy->syms);
+    err = get_paths_syms_and_offsets(attachment_points, nof_syms, policy->paths,
+                                     policy->syms, policy->offsets);
     if (err) {
         free_policy(policy);
         return NULL;
@@ -223,6 +230,7 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
     enum mode mode = app_policy->mode;
     char **paths = app_policy->paths;
     char **syms = app_policy->syms;
+    size_t *offsets = app_policy->offsets;
     struct app_state *app_states = app_policy->states;
     uint32_t nof_states = app_policy->nof_states;
     char *syscall_name, *json = NULL;
@@ -275,6 +283,11 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
             }
 
             if (!cJSON_AddStringToObject(probe, "symbol", syms[state_id - 1])) {
+                goto cleanup;
+            }
+
+            if (!cJSON_AddNumberToObject(probe, "offset",
+                                         offsets[state_id - 1])) {
                 goto cleanup;
             }
         }
@@ -344,18 +357,28 @@ cleanup:
 }
 
 void free_policy(struct app_policy *policy) {
+    uint32_t nof_syms;
+
     if (policy) {
+        nof_syms = policy->nof_states - 1 /* root */;
+
         if (policy->paths) {
-            for (int i = 0; i < policy->nof_states - 1 /* root */; i++) {
+            for (int i = 0; i < nof_syms; i++) {
                 free(policy->paths[i]); // memory allocated by realpath
             }
         }
 
-        free(policy->bin); // memory allocated by realpath
+        if (policy->syms) {
+            for (int i = 0; i < nof_syms; i++) {
+                free(policy->syms[i]);
+            }
+        }
 
+        free(policy->bin);
         free(policy->ids);
         free(policy->paths);
         free(policy->syms);
+        free(policy->offsets);
         free(policy->states);
     }
 

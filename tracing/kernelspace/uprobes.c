@@ -14,13 +14,14 @@
  * Attach generic uprobe/uretprobe program to multiple symbols
 */
 int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
-                           char **paths, char **syms, size_t cnt,
-                           bool is_retprobe, struct bpf_link **link) {
+                           char **paths, char **syms, size_t *offsets,
+                           size_t cnt, bool is_retprobe,
+                           struct bpf_link **link) {
     int err = 0;
     bool done[cnt];
     struct blaze_inspector *inspector = NULL;
     char **curr_syms = NULL;
-    uint64_t *cookies = NULL, *curr_offsets = NULL;
+    uint64_t *cookies = NULL, *curr_offsets = NULL, idx;
     size_t curr_cnt;
     struct blaze_inspect_elf_src src;
     const struct blaze_sym_info *const *syms_info = NULL;
@@ -46,15 +47,13 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             continue;
         }
 
-        // Initialize dynamic arrays
-        curr_syms = malloc(sizeof(char *));
+        // Initialize dynamic array
         cookies = malloc(sizeof(uint64_t));
-        if (!curr_syms || !cookies) {
+        if (!cookies) {
             fprintf(stderr, "Out-of-memory error during symbol allocation\n");
             err = ENOMEM;
             goto cleanup;
         }
-        curr_syms[0] = syms[i];
         cookies[0] = i;
         curr_cnt = 1;
 
@@ -69,19 +68,25 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             }
 
             // Extend dynamic arrays
-            curr_syms = realloc(curr_syms, sizeof(char *) * (curr_cnt + 1));
             cookies = realloc(cookies, sizeof(uint64_t) * (curr_cnt + 1));
-            if (!curr_syms || !cookies) {
+            if (!cookies) {
                 fprintf(stderr, "Out-of-memory error during symbol allocation\n");
                 err = ENOMEM;
                 goto cleanup;
             }
-            curr_syms[curr_cnt] = syms[j];
             cookies[curr_cnt] = j;
             curr_cnt++;
 
             // Mark current path and symbol pair as to skip
             done[j] = true;
+        }
+
+        curr_syms = malloc(curr_cnt * sizeof(char *));
+        curr_offsets = malloc(curr_cnt * sizeof(uint64_t));
+        if (!curr_syms || !curr_offsets) {
+            fprintf(stderr, "Out-of-memory error during symbol allocation\n");
+            err = ENOMEM;
+            goto cleanup;
         }
 
         // Initialize ELF source
@@ -90,6 +95,11 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             .path = paths[i],
             .debug_syms = true
         };
+
+        for (int j = 0; j < curr_cnt; j++) {
+            idx = cookies[j];
+            curr_syms[j] = syms[idx];
+        }
 
         // Retrieve symbols with blazesym
         // Blazesym considers both .symtab and .dynsym sections
@@ -104,15 +114,9 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             goto cleanup;
         }
 
-        curr_offsets = malloc(curr_cnt * sizeof(uint64_t));
-        if (!curr_offsets) {
-            fprintf(stderr, "Out-of-memory error during symbol allocation\n");
-            err = ENOMEM;
-            goto cleanup;
-        }
-
         for (int j = 0; j < curr_cnt; j++) {
-            curr_offsets[j] = syms_info[j]->file_offset;
+            idx = cookies[j];
+            curr_offsets[j] = syms_info[j]->file_offset + offsets[idx];
         }
 
         LIBBPF_OPTS(bpf_uprobe_multi_opts, opts,
@@ -178,9 +182,10 @@ cleanup:
  * Attach uprobe implementing seccomp-like state transition of the application
 */
 int attach_seccomp_uprobes(struct syscalls_bpf* skel, pid_t pid,
-                           char **paths, char **syms, size_t cnt) {
+                           char **paths, char **syms, size_t *offsets,
+                           size_t cnt) {
     return attach_generic_uprobes(skel->progs.trigger_state_transition, pid,
-                                  paths, syms, cnt, false,
+                                  paths, syms, offsets, cnt, false,
                                   &skel->links.trigger_state_transition);
 }
 
@@ -188,18 +193,19 @@ int attach_seccomp_uprobes(struct syscalls_bpf* skel, pid_t pid,
  * Attach uprobe implementing stacking state transition of the application
 */
 int attach_stacking_uprobes(struct syscalls_bpf* skel, pid_t pid,
-                            char **paths, char **syms, size_t cnt) {
+                            char **paths, char **syms, size_t *offsets,
+                            size_t cnt) {
     int err = 0;
 
     err = attach_generic_uprobes(skel->progs.trigger_enter_state_transition,
-                                 pid, paths, syms, cnt, false,
+                                 pid, paths, syms, offsets, cnt, false,
                                  &skel->links.trigger_enter_state_transition);
     if (err) {
         return err;
     }
 
     err = attach_generic_uprobes(skel->progs.trigger_exit_state_transition,
-                                 pid, paths, syms, cnt, true,
+                                 pid, paths, syms, offsets, cnt, true,
                                  &skel->links.trigger_exit_state_transition);
 
     return err;
@@ -210,28 +216,30 @@ int attach_uprobes(struct syscalls_bpf* skel, pid_t pid,
     int err = 0;
     char *paths[cnt];
     char *syms[cnt];
+    size_t offsets[cnt];
 
     for (int i = 0; i < cnt; i++) {
         paths[i] = NULL;
     }
 
-    // Split binary paths and symbols
-    err = get_paths_and_syms(attachment_points, cnt, paths, syms);
+    // Split binary paths, symbols, and offsets
+    err = get_paths_syms_and_offsets(attachment_points, cnt, paths, syms,
+                                     offsets);
     if (err) {
         goto cleanup;
     }
 
     if (is_stacking) {
-        err = attach_stacking_uprobes(skel, pid, paths, syms, cnt);
+        err = attach_stacking_uprobes(skel, pid, paths, syms, offsets, cnt);
         goto cleanup;
     }
 
-    err = attach_seccomp_uprobes(skel, pid, paths, syms, cnt);
+    err = attach_seccomp_uprobes(skel, pid, paths, syms, offsets, cnt);
 
 cleanup:
-    // Free memory allocated by realpath
     for (int i = 0; i < cnt; i++) {
-        free(paths[i]);
+        free(paths[i]); // memory allocated by realpath
+        free(syms[i]);
     }
 
     return err;

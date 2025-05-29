@@ -14,6 +14,7 @@ struct app_policy {
     uint32_t *ids;
     char **paths;
     char **syms;
+    size_t *offsets;
     struct app_state *states;
     uint32_t nof_states;
 };

@@ -15,9 +15,9 @@
 char *get_absolute_binary_path(char *path);
 
 /*
- * Get binary paths and symbols from the attachment points
+ * Get binary paths, symbols, and offsets from the attachment points
 */
-int get_paths_and_syms(char **attachment_points, size_t cnt, char **paths,
-                       char **syms);
+int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
+                               char **paths, char **syms, size_t *offsets);
 
 #endif /* __UTILS_H */
