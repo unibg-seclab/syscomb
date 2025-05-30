@@ -58,6 +58,30 @@ int get_states(struct bpf_map *state_map, struct app_state *states,
 }
 
 /*
+ * Retrieve reachable states within the state graph
+*/
+void get_reachable_states(struct app_state *states, uint32_t nof_states,
+                          bool *reachable_states) {
+    uint32_t queue[nof_states], n;
+    uint32_t curr_state, next_state;
+
+    memset(reachable_states, false, nof_states * sizeof(*reachable_states));
+    queue[0] = 0;
+    n = 1;
+
+    while (n) {
+        curr_state = queue[--n];
+        reachable_states[curr_state] = true;
+        for (next_state = 0; next_state < nof_states; next_state++) {
+            if (states[curr_state].next[next_state] &&
+                    !reachable_states[next_state]) {
+                queue[n++] = next_state;
+            }
+        }
+    }
+}
+
+/*
  * Step propagating the set of necessary syscall from the current syscall
  * profile to the previous one
 */
@@ -105,8 +129,9 @@ struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_point
                               struct bpf_map *state_map, uint32_t nof_states,
                               bool to_reduce) {
     struct app_policy *policy = malloc(sizeof(*policy));
-    uint32_t nof_syms = nof_states - 1 /* root */;
-    int err, i;
+    uint32_t nof_syms = nof_states - 1 /* root */, i, skip;
+    int err;
+    bool reachable_states[nof_states];
 
     policy->bin = bin;
     policy->mode = mode;
@@ -163,6 +188,36 @@ struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_point
         return NULL;
     }
 
+    get_reachable_states(policy->states, policy->nof_states, reachable_states);
+
+    // Warning and pruning of unreachable states
+    skip = 0;
+    for (i = 1 /* skip root state */; i < nof_states; i++) {
+        if (!reachable_states[i]) {
+            fprintf(stderr, "WARNING: %s:%s+0x%lx has never been reached\n",
+                    policy->paths[i - 1], policy->syms[i - 1], policy->offsets[i - 1]);
+
+            if (to_reduce) {
+                free(policy->paths[i - 1]);
+                free(policy->syms[i - 1]);
+            }
+
+            skip++;
+        } else if (to_reduce && skip) {
+            policy->ids[i - skip] = policy->ids[i];
+            policy->paths[i - skip - 1] = policy->paths[i - 1];
+            policy->syms[i - skip - 1] = policy->syms[i - 1];
+            policy->offsets[i - skip - 1] = policy->offsets[i - 1];
+            policy->states[i - skip] = policy->states[i];
+        }
+    }
+
+    if (to_reduce && skip) {
+        policy->nof_states-=skip;
+        nof_states = policy->nof_states;
+        nof_syms = policy->nof_states - 1 /* root */;
+    }
+
     // Update syscall profiles with the use of backpropagation
     if (mode == SECCOMP || mode == SECCOMP_WITH_FLOW) {
         if (mode == SECCOMP) {
@@ -172,7 +227,6 @@ struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_point
         }
     }
 
-    // TODO: Warn/prune unreachable states
     // TODO: Warn/prune unnecessary attachment points
 
     return policy;
@@ -182,7 +236,7 @@ void print_policy(struct app_policy *policy) {
     enum mode mode = policy->mode;
     struct app_state *states = policy->states;
     uint32_t num = policy->nof_states;
-    uint32_t arch, state_id, next_state_id, i;
+    uint32_t arch, next_state_id, i, syscall_num;
     char *syscall_name;
 
     // Retrieve current architecture token
@@ -193,14 +247,15 @@ void print_policy(struct app_policy *policy) {
 
     // Print syscall profiles
     printf("Syscall profiles:\n");
-    for (state_id = 0; state_id < num; state_id++) {
-        printf("%d: ", state_id);
-        for (i = 0; i < NOF_SYSCALLS; i++) {
-            if (states[state_id].syscalls[i]) {
-                syscall_name = seccomp_syscall_resolve_num_arch(arch, i);
+    for (i = 0; i < num; i++) {
+        printf("%d: ", policy->ids[i]);
+        for (syscall_num = 0; syscall_num < NOF_SYSCALLS; syscall_num++) {
+            if (states[i].syscalls[syscall_num]) {
+                syscall_name = seccomp_syscall_resolve_num_arch(arch,
+                                                                syscall_num);
                 if (!syscall_name) {
                     // Fallback to the use of the syscall number
-                    printf("%d ", i);
+                    printf("%d ", syscall_num);
                 } else {
                     printf("%s ", syscall_name);
                 }
@@ -214,10 +269,10 @@ void print_policy(struct app_policy *policy) {
         // Print control-flow integrity information when necessary for integrity
         // check during enforcement
         printf("Flows:\n");
-        for (state_id = 0; state_id < num; state_id++) {
-            printf("%d: ", state_id);
-            for (next_state_id = 0; next_state_id < num; next_state_id++) {
-                if (states[state_id].next[next_state_id]) {
+        for (i = 0; i < num; i++) {
+            printf("%d: ", policy->ids[i]);
+            for (next_state_id = 0; next_state_id < MAX_STATES; next_state_id++) {
+                if (states[i].next[next_state_id]) {
                     printf("%d ", next_state_id);
                 }
             }
@@ -236,7 +291,7 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
     char *syscall_name, *json = NULL;
     cJSON *policy = NULL, *states, *state, *probe, *syscalls, *syscall;
     cJSON *next, *next_state_id;
-    uint32_t arch, state_id, i;
+    uint32_t arch, i, j, syscall_num;
 
     // Retrieve current architecture token
     arch = seccomp_arch_native();
@@ -260,7 +315,7 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
         goto cleanup;
     }
 
-    for (state_id = 0; state_id < nof_states; state_id++) {
+    for (i = 0; i < nof_states; i++) {
         state = cJSON_CreateObject();
         if (!state) {
             goto cleanup;
@@ -268,26 +323,26 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
 
         cJSON_AddItemToArray(states, state);
 
-        if (!cJSON_AddNumberToObject(state, "id", state_id)) {
+        if (!cJSON_AddNumberToObject(state, "id", app_policy->ids[i])) {
             goto cleanup;
         }
 
-        if (state_id) {
+        if (i) {
             probe = cJSON_AddObjectToObject(state, "probe");
             if (!probe) {
                 goto cleanup;
             }
 
-            if (!cJSON_AddStringToObject(probe, "path", paths[state_id - 1])) {
+            if (!cJSON_AddStringToObject(probe, "path", paths[i - 1])) {
                 goto cleanup;
             }
 
-            if (!cJSON_AddStringToObject(probe, "symbol", syms[state_id - 1])) {
+            if (!cJSON_AddStringToObject(probe, "symbol", syms[i - 1])) {
                 goto cleanup;
             }
 
             if (!cJSON_AddNumberToObject(probe, "offset",
-                                         offsets[state_id - 1])) {
+                                         offsets[i - 1])) {
                 goto cleanup;
             }
         }
@@ -298,12 +353,13 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
             goto cleanup;
         }
 
-        for (i = 0; i < NOF_SYSCALLS; i++) {
-            if (app_states[state_id].syscalls[i]) {
-                syscall_name = seccomp_syscall_resolve_num_arch(arch, i);
+        for (syscall_num = 0; syscall_num < NOF_SYSCALLS; syscall_num++) {
+            if (app_states[i].syscalls[syscall_num]) {
+                syscall_name = seccomp_syscall_resolve_num_arch(arch,
+                                                                syscall_num);
                 if (!syscall_name) {
                     // Fallback to the use of the syscall number
-                    syscall = cJSON_CreateNumber(i);
+                    syscall = cJSON_CreateNumber(syscall_num);
                 } else {
                     syscall = cJSON_CreateString(syscall_name);
                 }
@@ -325,9 +381,9 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
                 goto cleanup;
             }
 
-            for (i = 0; i < MAX_STATES; i++) {
-                if (app_states[state_id].next[i]) {
-                    next_state_id = cJSON_CreateNumber(i);
+            for (j = 0; j < MAX_STATES; j++) {
+                if (app_states[i].next[j]) {
+                    next_state_id = cJSON_CreateNumber(j);
                     if (!next_state_id) {
                         goto cleanup;
                     }
