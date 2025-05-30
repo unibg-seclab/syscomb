@@ -125,18 +125,18 @@ void flow_based_backpropagation(struct app_state *states, uint32_t num) {
     }
 }
 
-struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_points,
+struct app_policy *get_policy(char *bin, enum mode mode,
+                              char **attachment_points,
                               struct bpf_map *state_map, uint32_t nof_states,
                               bool to_reduce) {
     struct app_policy *policy = malloc(sizeof(*policy));
-    uint32_t nof_syms = nof_states - 1 /* root */, i, skip;
+    uint32_t nof_syms = nof_states - 1 /* root */, i, skip, j;
     int err;
     bool reachable_states[nof_states];
 
     policy->bin = bin;
     policy->mode = mode;
     policy->nof_states = nof_states;
-    policy->ids = malloc(sizeof(*policy->ids) * nof_states);
     policy->paths = malloc(sizeof(*policy->paths) * nof_syms);
     policy->syms = malloc(sizeof(*policy->syms) * nof_syms);
     policy->offsets = malloc(sizeof(*policy->offsets) * nof_syms);
@@ -154,8 +154,8 @@ struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_point
         }
     }
 
-    if (!policy || !policy->ids || !policy->paths || !policy->syms ||
-            !policy->offsets || !policy->states) {
+    if (!policy || !policy->paths || !policy->syms || !policy->offsets ||
+            !policy->states) {
         fprintf(stderr, "Out-of-memory error during policy allocation\n");
         free_policy(policy);
         return NULL;
@@ -168,11 +168,6 @@ struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_point
             free_policy(policy);
             return NULL;
         }
-    }
-
-    // Init numeric identifiers of the state
-    for (i = 0; i < nof_states; i++) {
-        policy->ids[i] = i;
     }
 
     err = get_paths_syms_and_offsets(attachment_points, nof_syms, policy->paths,
@@ -195,7 +190,8 @@ struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_point
     for (i = 1 /* skip root state */; i < nof_states; i++) {
         if (!reachable_states[i]) {
             fprintf(stderr, "WARNING: %s:%s+0x%lx has never been reached\n",
-                    policy->paths[i - 1], policy->syms[i - 1], policy->offsets[i - 1]);
+                    policy->paths[i - 1], policy->syms[i - 1],
+                    policy->offsets[i - 1]);
 
             if (to_reduce) {
                 free(policy->paths[i - 1]);
@@ -204,16 +200,20 @@ struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_point
 
             skip++;
         } else if (to_reduce && skip) {
-            policy->ids[i - skip] = policy->ids[i];
+            // Shift current state information
             policy->paths[i - skip - 1] = policy->paths[i - 1];
             policy->syms[i - skip - 1] = policy->syms[i - 1];
             policy->offsets[i - skip - 1] = policy->offsets[i - 1];
             policy->states[i - skip] = policy->states[i];
+            // Update next state information according to the new identifier
+            for (j = 0; j < nof_states; j++) {
+                policy->states[j].next[i - skip] = policy->states[j].next[i];
+            }
         }
     }
 
     if (to_reduce && skip) {
-        policy->nof_states-=skip;
+        policy->nof_states -= skip;
         nof_states = policy->nof_states;
         nof_syms = policy->nof_states - 1 /* root */;
     }
@@ -236,7 +236,7 @@ void print_policy(struct app_policy *policy) {
     enum mode mode = policy->mode;
     struct app_state *states = policy->states;
     uint32_t num = policy->nof_states;
-    uint32_t arch, next_state_id, i, syscall_num;
+    uint32_t arch, state_id, syscall_num, next_state_id;
     char *syscall_name;
 
     // Retrieve current architecture token
@@ -247,10 +247,10 @@ void print_policy(struct app_policy *policy) {
 
     // Print syscall profiles
     printf("Syscall profiles:\n");
-    for (i = 0; i < num; i++) {
-        printf("%d: ", policy->ids[i]);
+    for (state_id = 0; state_id < num; state_id++) {
+        printf("%d: ", state_id);
         for (syscall_num = 0; syscall_num < NOF_SYSCALLS; syscall_num++) {
-            if (states[i].syscalls[syscall_num]) {
+            if (states[state_id].syscalls[syscall_num]) {
                 syscall_name = seccomp_syscall_resolve_num_arch(arch,
                                                                 syscall_num);
                 if (!syscall_name) {
@@ -269,10 +269,10 @@ void print_policy(struct app_policy *policy) {
         // Print control-flow integrity information when necessary for integrity
         // check during enforcement
         printf("Flows:\n");
-        for (i = 0; i < num; i++) {
-            printf("%d: ", policy->ids[i]);
-            for (next_state_id = 0; next_state_id < MAX_STATES; next_state_id++) {
-                if (states[i].next[next_state_id]) {
+        for (state_id = 0; state_id < num; state_id++) {
+            printf("%d: ", state_id);
+            for (next_state_id = 0; next_state_id < num; next_state_id++) {
+                if (states[state_id].next[next_state_id]) {
                     printf("%d ", next_state_id);
                 }
             }
@@ -290,8 +290,8 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
     uint32_t nof_states = app_policy->nof_states;
     char *syscall_name, *json = NULL;
     cJSON *policy = NULL, *states, *state, *probe, *syscalls, *syscall;
-    cJSON *next, *next_state_id;
-    uint32_t arch, i, j, syscall_num;
+    cJSON *next, *next_state;
+    uint32_t arch, state_id, next_state_id, syscall_num;
 
     // Retrieve current architecture token
     arch = seccomp_arch_native();
@@ -315,7 +315,7 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
         goto cleanup;
     }
 
-    for (i = 0; i < nof_states; i++) {
+    for (state_id = 0; state_id < nof_states; state_id++) {
         state = cJSON_CreateObject();
         if (!state) {
             goto cleanup;
@@ -323,26 +323,26 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
 
         cJSON_AddItemToArray(states, state);
 
-        if (!cJSON_AddNumberToObject(state, "id", app_policy->ids[i])) {
+        if (!cJSON_AddNumberToObject(state, "id", state_id)) {
             goto cleanup;
         }
 
-        if (i) {
+        if (state_id) {
             probe = cJSON_AddObjectToObject(state, "probe");
             if (!probe) {
                 goto cleanup;
             }
 
-            if (!cJSON_AddStringToObject(probe, "path", paths[i - 1])) {
+            if (!cJSON_AddStringToObject(probe, "path", paths[state_id - 1])) {
                 goto cleanup;
             }
 
-            if (!cJSON_AddStringToObject(probe, "symbol", syms[i - 1])) {
+            if (!cJSON_AddStringToObject(probe, "symbol", syms[state_id - 1])) {
                 goto cleanup;
             }
 
             if (!cJSON_AddNumberToObject(probe, "offset",
-                                         offsets[i - 1])) {
+                                         offsets[state_id - 1])) {
                 goto cleanup;
             }
         }
@@ -354,7 +354,7 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
         }
 
         for (syscall_num = 0; syscall_num < NOF_SYSCALLS; syscall_num++) {
-            if (app_states[i].syscalls[syscall_num]) {
+            if (app_states[state_id].syscalls[syscall_num]) {
                 syscall_name = seccomp_syscall_resolve_num_arch(arch,
                                                                 syscall_num);
                 if (!syscall_name) {
@@ -381,14 +381,14 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
                 goto cleanup;
             }
 
-            for (j = 0; j < MAX_STATES; j++) {
-                if (app_states[i].next[j]) {
-                    next_state_id = cJSON_CreateNumber(j);
-                    if (!next_state_id) {
+            for (next_state_id = 0; next_state_id < nof_states; next_state_id++) {
+                if (app_states[state_id].next[next_state_id]) {
+                    next_state = cJSON_CreateNumber(next_state_id);
+                    if (!next_state) {
                         goto cleanup;
                     }
 
-                    cJSON_AddItemToArray(next, next_state_id);
+                    cJSON_AddItemToArray(next, next_state);
                 }
             }
         }
@@ -431,7 +431,6 @@ void free_policy(struct app_policy *policy) {
         }
 
         free(policy->bin);
-        free(policy->ids);
         free(policy->paths);
         free(policy->syms);
         free(policy->offsets);

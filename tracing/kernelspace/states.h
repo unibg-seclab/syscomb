@@ -11,7 +11,6 @@
 struct app_policy {
     char *bin;
     enum mode mode;
-    uint32_t *ids;
     char **paths;
     char **syms;
     size_t *offsets;
