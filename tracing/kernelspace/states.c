@@ -60,21 +60,21 @@ int get_states(struct bpf_map *state_map, struct app_state *states,
 /*
  * Retrieve reachable states within the state graph
 */
-void get_reachable_states(struct app_state *states, uint32_t nof_states,
-                          bool *reachable_states) {
+void get_unreachable_states(struct app_state *states, uint32_t nof_states,
+                            bool *unreachable_states) {
     uint32_t queue[nof_states], n;
     uint32_t curr_state, next_state;
 
-    memset(reachable_states, false, nof_states * sizeof(*reachable_states));
+    memset(unreachable_states, true, nof_states * sizeof(*unreachable_states));
     queue[0] = 0;
     n = 1;
 
     while (n) {
         curr_state = queue[--n];
-        reachable_states[curr_state] = true;
+        unreachable_states[curr_state] = false;
         for (next_state = 0; next_state < nof_states; next_state++) {
             if (states[curr_state].next[next_state] &&
-                    !reachable_states[next_state]) {
+                    unreachable_states[next_state]) {
                 queue[n++] = next_state;
             }
         }
@@ -82,18 +82,18 @@ void get_reachable_states(struct app_state *states, uint32_t nof_states,
 }
 
 /*
- * Retrieve necessary states i.e., states having at least one predecessor
- * with a different syscall profile
+ * Retrieve unnecessary states i.e., states having all predecessors
+ * with their same syscall profile
 */
-void get_necessary_states(struct app_state *states, uint32_t nof_states,
-                            bool *necessary_states) {
+void get_unnecessary_states(struct app_state *states, uint32_t nof_states,
+                            bool *unnecessary_states) {
     uint32_t curr_state_id, prev_state_id;
     uint8_t *curr_syscalls, *prev_syscalls;
 
-    memset(necessary_states, false, nof_states * sizeof(*necessary_states));
+    memset(unnecessary_states, true, nof_states * sizeof(*unnecessary_states));
 
     // The root state is always necessary
-    necessary_states[0] = true;
+    unnecessary_states[0] = false;
 
     for (curr_state_id = 0; curr_state_id < nof_states; curr_state_id++) {
         curr_syscalls = states[curr_state_id].syscalls;
@@ -101,8 +101,8 @@ void get_necessary_states(struct app_state *states, uint32_t nof_states,
             prev_syscalls = states[prev_state_id].syscalls;
             if (states[prev_state_id].next[curr_state_id] &&
                     memcmp(prev_syscalls, curr_syscalls, NOF_SYSCALLS)) {
-                    necessary_states[curr_state_id] = true;
-                    break;
+                unnecessary_states[curr_state_id] = false;
+                break;
             }
         }
     }
@@ -135,18 +135,18 @@ void update_outgoing_edges(struct app_policy *policy, uint32_t curr) {
  * Prune all states not to keep preserving consistency of the policy
 */
 void prune_states(struct app_policy *policy,
-                  void (*get_states_to_keep)(struct app_state *, uint32_t, bool *),
+                  void (*get_states_to_prune)(struct app_state *, uint32_t, bool *),
                   const char *msg,
                   void (*update_outgoing_edges)(struct app_policy *, uint32_t),
                   bool to_reduce) {
     uint32_t nof_states = policy->nof_states, skip, i , j;
-    bool keep[nof_states];
+    bool to_prune[nof_states];
 
-    get_states_to_keep(policy->states, policy->nof_states, keep);
+    get_states_to_prune(policy->states, policy->nof_states, to_prune);
 
     skip = 0;
     for (i = 1 /* skip root state */; i < policy->nof_states; i++) {
-        if (!keep[i]) {
+        if (to_prune[i]) {
             fprintf(stderr, msg, policy->paths[i - 1], policy->syms[i - 1],
                     policy->offsets[i - 1]);
 
@@ -280,8 +280,11 @@ struct app_policy *get_policy(char *bin, enum mode mode,
         return NULL;
     }
 
-    prune_states(policy, get_reachable_states,
-                 "WARNING: %s:%s+0x%lx has never been reached\n", NULL, to_reduce);
+    // Warn about the existance of unreachable states and, if required,
+    // prune them
+    prune_states(policy, get_unreachable_states,
+                 "WARNING: %s:%s+0x%lx has never been reached\n", NULL,
+                 to_reduce);
 
     // Update syscall profiles with the use of backpropagation
     if (mode == SECCOMP || mode == SECCOMP_WITH_FLOW) {
@@ -292,7 +295,9 @@ struct app_policy *get_policy(char *bin, enum mode mode,
         }
     }
 
-    prune_states(policy, get_necessary_states,
+    // Warn about the existance of unnecessary states and, if required,
+    // prune them
+    prune_states(policy, get_unnecessary_states,
                  "INFO: %s:%s+0x%lx is not necessary\n", update_outgoing_edges,
                  to_reduce);
 
