@@ -82,6 +82,104 @@ void get_reachable_states(struct app_state *states, uint32_t nof_states,
 }
 
 /*
+ * Retrieve necessary states i.e., states having at least one predecessor
+ * with a different syscall profile
+*/
+void get_necessary_states(struct app_state *states, uint32_t nof_states,
+                            bool *necessary_states) {
+    uint32_t curr_state_id, prev_state_id;
+    uint8_t *curr_syscalls, *prev_syscalls;
+
+    memset(necessary_states, false, nof_states * sizeof(*necessary_states));
+
+    // The root state is always necessary
+    necessary_states[0] = true;
+
+    for (curr_state_id = 0; curr_state_id < nof_states; curr_state_id++) {
+        curr_syscalls = states[curr_state_id].syscalls;
+        for (prev_state_id = 0; prev_state_id < nof_states; prev_state_id++) {
+            prev_syscalls = states[prev_state_id].syscalls;
+            if (states[prev_state_id].next[curr_state_id] &&
+                    memcmp(prev_syscalls, curr_syscalls, NOF_SYSCALLS)) {
+                    necessary_states[curr_state_id] = true;
+                    break;
+            }
+        }
+    }
+}
+
+/*
+ * Update outgoing edges of all previous states of an
+ * unnecessary state:
+ * - remove edge to unnecessary state
+ * - backpropagate outgoing edges of the unncessary state to the
+ *   previous states
+*/
+void update_outgoing_edges(struct app_policy *policy, uint32_t curr) {
+    uint32_t nof_states = policy->nof_states;
+
+    for (uint32_t prev = 0; prev < nof_states; prev++) {
+        if (policy->states[prev].next[curr]) {
+            // Remove edge from j to i
+            policy->states[prev].next[curr] = false;
+
+            // Backpropagate outgoing edges of i to outgoing edges of j
+            for (uint32_t k = 0; k < nof_states; k++) {
+                policy->states[prev].next[k] |= policy->states[curr].next[k];
+            }
+        }
+    }
+}
+
+/*
+ * Prune all states not to keep preserving consistency of the policy
+*/
+void prune_states(struct app_policy *policy,
+                  void (*get_states_to_keep)(struct app_state *, uint32_t, bool *),
+                  const char *msg,
+                  void (*update_outgoing_edges)(struct app_policy *, uint32_t),
+                  bool to_reduce) {
+    uint32_t nof_states = policy->nof_states, skip, i , j;
+    bool keep[nof_states];
+
+    get_states_to_keep(policy->states, policy->nof_states, keep);
+
+    skip = 0;
+    for (i = 1 /* skip root state */; i < policy->nof_states; i++) {
+        if (!keep[i]) {
+            fprintf(stderr, msg, policy->paths[i - 1], policy->syms[i - 1],
+                    policy->offsets[i - 1]);
+
+            if (to_reduce) {
+                if (update_outgoing_edges) {
+                    update_outgoing_edges(policy, i);
+                }
+
+                free(policy->paths[i - 1]);
+                free(policy->syms[i - 1]);
+            }
+
+            skip++;
+        } else if (to_reduce && skip) {
+            // Shift current state information
+            policy->paths[i - skip - 1] = policy->paths[i - 1];
+            policy->syms[i - skip - 1] = policy->syms[i - 1];
+            policy->offsets[i - skip - 1] = policy->offsets[i - 1];
+            policy->states[i - skip] = policy->states[i];
+            // Update next state information according to the new identifier
+            for (j = 0; j < policy->nof_states; j++) {
+                policy->states[j].next[i - skip] = policy->states[j].next[i];
+            }
+        }
+    }
+
+    if (to_reduce && skip) {
+        policy->nof_states -= skip;
+    }
+}
+
+
+/*
  * Step propagating the set of necessary syscall from the current syscall
  * profile to the previous one
 */
@@ -125,42 +223,13 @@ void flow_based_backpropagation(struct app_state *states, uint32_t num) {
     }
 }
 
-/*
- * Retrieve unnecessary states i.e., states having the same syscall profiles
- * of all their predecessors
-*/
-void get_unnecessary_states(struct app_state *states, uint32_t nof_states,
-                            bool *unnecessary_states) {
-    uint32_t curr_state_id, prev_state_id;
-    uint8_t *curr_syscalls, *prev_syscalls;
-
-    memset(unnecessary_states, true, nof_states * sizeof(*unnecessary_states));
-
-    // The root state is always necessary
-    unnecessary_states[0] = false;
-
-    for (curr_state_id = 0; curr_state_id < nof_states; curr_state_id++) {
-        curr_syscalls = states[curr_state_id].syscalls;
-        for (prev_state_id = 0; prev_state_id < nof_states; prev_state_id++) {
-            prev_syscalls = states[prev_state_id].syscalls;
-            if (states[prev_state_id].next[curr_state_id] &&
-                    memcmp(prev_syscalls, curr_syscalls, NOF_SYSCALLS)) {
-                    unnecessary_states[curr_state_id] = false;
-                    break;
-            }
-        }
-    }
-}
-
 struct app_policy *get_policy(char *bin, enum mode mode,
                               char **attachment_points,
                               struct bpf_map *state_map, uint32_t nof_states,
                               bool to_reduce) {
     struct app_policy *policy = malloc(sizeof(*policy));
-    uint32_t nof_syms = nof_states - 1 /* root */, i, skip, j, k;
+    uint32_t nof_syms = nof_states - 1 /* root */, i;
     int err;
-    bool reachable_states[nof_states];
-    bool unnecessary_states[nof_states];
 
     policy->bin = bin;
     policy->mode = mode;
@@ -211,99 +280,21 @@ struct app_policy *get_policy(char *bin, enum mode mode,
         return NULL;
     }
 
-    get_reachable_states(policy->states, policy->nof_states, reachable_states);
-
-    // Warning and pruning of unreachable states
-    skip = 0;
-    for (i = 1 /* skip root state */; i < nof_states; i++) {
-        if (!reachable_states[i]) {
-            fprintf(stderr, "WARNING: %s:%s+0x%lx has never been reached\n",
-                    policy->paths[i - 1], policy->syms[i - 1],
-                    policy->offsets[i - 1]);
-
-            if (to_reduce) {
-                free(policy->paths[i - 1]);
-                free(policy->syms[i - 1]);
-            }
-
-            skip++;
-        } else if (to_reduce && skip) {
-            // Shift current state information
-            policy->paths[i - skip - 1] = policy->paths[i - 1];
-            policy->syms[i - skip - 1] = policy->syms[i - 1];
-            policy->offsets[i - skip - 1] = policy->offsets[i - 1];
-            policy->states[i - skip] = policy->states[i];
-            // Update next state information according to the new identifier
-            for (j = 0; j < nof_states; j++) {
-                policy->states[j].next[i - skip] = policy->states[j].next[i];
-            }
-        }
-    }
-
-    if (to_reduce && skip) {
-        policy->nof_states -= skip;
-        nof_states = policy->nof_states;
-        nof_syms = policy->nof_states - 1 /* root */;
-    }
+    prune_states(policy, get_reachable_states,
+                 "WARNING: %s:%s+0x%lx has never been reached\n", NULL, to_reduce);
 
     // Update syscall profiles with the use of backpropagation
     if (mode == SECCOMP || mode == SECCOMP_WITH_FLOW) {
         if (mode == SECCOMP) {
-            naive_backpropagation(policy->states, nof_states);
+            naive_backpropagation(policy->states, policy->nof_states);
         } else {
-            flow_based_backpropagation(policy->states, nof_states);
+            flow_based_backpropagation(policy->states, policy->nof_states);
         }
     }
 
-    get_unnecessary_states(policy->states, nof_states, unnecessary_states);
-
-    // Let the user know some of the attachment points are not necessary
-    // and then prune them
-    skip = 0;
-    for (i = 1 /* skip root state */; i < nof_states; i++) {
-        if (unnecessary_states[i]) {
-            fprintf(stderr, "INFO: %s:%s+0x%lx is not necessary\n",
-                    policy->paths[i - 1], policy->syms[i - 1],
-                    policy->offsets[i - 1]);
-
-            if (to_reduce) {
-                // Update outgoing edges of all previous states of an
-                // unnecessary state
-                for (j = 0; j < nof_states; j++) {
-                    if (policy->states[j].next[i]) {
-                        // Remove edge from j to i
-                        policy->states[j].next[i] = false;
-
-                        // Propagate outgoing edges of i to outgoing edges of j
-                        for (k = 0; k < nof_states; k++) {
-                            policy->states[j].next[k] |= policy->states[i].next[k];
-                        }
-                    }
-                }
-
-                free(policy->paths[i - 1]);
-                free(policy->syms[i - 1]);
-            }
-
-            skip++;
-        } else if (to_reduce && skip) {
-            // Shift current state information
-            policy->paths[i - skip - 1] = policy->paths[i - 1];
-            policy->syms[i - skip - 1] = policy->syms[i - 1];
-            policy->offsets[i - skip - 1] = policy->offsets[i - 1];
-            policy->states[i - skip] = policy->states[i];
-            // Update next state information according to the new identifier
-            for (j = 0; j < nof_states; j++) {
-                policy->states[j].next[i - skip] = policy->states[j].next[i];
-            }
-        }
-    }
-
-    if (to_reduce && skip) {
-        policy->nof_states -= skip;
-        nof_states = policy->nof_states;
-        nof_syms = policy->nof_states - 1 /* root */;
-    }
+    prune_states(policy, get_necessary_states,
+                 "INFO: %s:%s+0x%lx is not necessary\n", update_outgoing_edges,
+                 to_reduce);
 
     return policy;
 }
