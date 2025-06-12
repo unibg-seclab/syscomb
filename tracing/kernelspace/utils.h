@@ -20,4 +20,27 @@ char *get_absolute_binary_path(char *path);
 int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
                                char **paths, char **syms, size_t *offsets);
 
+/*
+ * Get user id of the original user (i.e., the user before the execution of
+ * sudo)
+*/
+uid_t get_original_uid();
+
+/*
+ * Get group id of the original group (i.e., the group before the execution of
+ * sudo)
+*/
+uid_t get_original_gid();
+
+/*
+ * Resume UNIX permissions and home directory to what they were before running
+ * sudo
+*/
+int resume_unix_permissions(uid_t uid, uid_t gid);
+
+/*
+ * Resume environment variables to what they were before running sudo
+*/
+int resume_env_variables();
+
 #endif /* __UTILS_H */

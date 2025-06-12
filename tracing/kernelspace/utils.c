@@ -4,12 +4,20 @@
  */
 
 #include <errno.h>
+#include <pwd.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/types.h>
+#include "syscalls.h"
 #include "utils.h"
+
+const char *TO_RESTORE[] = {"LOGNAME", "USER"};
+const char *TO_REMOVE[] = {
+    "MAIL", "SUDO_COMMAND", "SUDO_GID", "SUDO_USER", "SUDO_UID"
+};
 
 /*
  * Suffix check
@@ -178,6 +186,101 @@ int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
 
         // Rollback strtok update to the attachment point
         attachment_points[i][strlen(attachment_points[i])] = ':';
+    }
+
+    return 0;
+}
+
+uid_t get_original_id(const char *env) {
+    char *str;
+    long id;
+
+    str = getenv(env);
+    if (!str) {
+        return INVALID_UID;
+    }
+
+    errno = 0;
+    id = strtol(str, NULL, 10);
+    if (errno || id < 0 || id >= INVALID_UID) {
+        return INVALID_UID;
+    }
+
+    return id;
+}
+
+uid_t get_original_uid() {
+    return get_original_id("SUDO_UID");
+}
+
+uid_t get_original_gid() {
+    return get_original_id("SUDO_GID");
+}
+
+int resume_unix_permissions(uid_t uid, uid_t gid) {
+    int err;
+
+    if (uid != INVALID_UID || gid != INVALID_UID) {
+        // Resume group id
+        err = setgid(gid);
+        if (err) {
+            fprintf(stderr, "failed to resume original group id %d: %s\n",
+                    gid, strerror(errno));
+            return errno;
+        }
+
+        // Resume user id
+        err = setuid(uid);
+        if (err) {
+            fprintf(stderr, "failed to resume original user id %d: %s\n",
+                    uid, strerror(errno));
+            return errno;
+        }
+    }
+
+    return 0;
+}
+
+int resume_env_variables() {
+    uid_t uid;
+    struct passwd *pw = NULL;
+    int err, i;
+
+    uid = getuid();
+
+    pw = getpwuid(uid);
+    if (!pw) {
+        fprintf(stderr, "failed to retrieve home directory: %s\n",
+                strerror(errno));
+        return errno;
+    }
+
+    // Resume home directory
+    err = setenv("HOME", pw->pw_dir, true);
+    if (err) {
+        fprintf(stderr, "failed to resume home directory: %s\n",
+                strerror(errno));
+        return errno;
+    }
+
+    // Resume logname and user environment variables
+    for (i = 0; i < sizeof(TO_RESTORE) / sizeof(*TO_RESTORE); i++) {
+        err = setenv(TO_RESTORE[i], pw->pw_name, true);
+        if (err) {
+            fprintf(stderr, "failed to resume %s env variable: %s\n",
+                    TO_RESTORE[i], strerror(errno));
+            return errno;
+        }
+    }
+
+    // Remove sudo environment variables
+    for (i = 0; i < sizeof(TO_REMOVE) / sizeof(*TO_REMOVE); i++) {
+        err = unsetenv(TO_REMOVE[i]);
+        if (err) {
+            fprintf(stderr, "failed to unset %s env variable: %s\n",
+                    TO_REMOVE[i], strerror(errno));
+            return errno;
+        }
     }
 
     return 0;

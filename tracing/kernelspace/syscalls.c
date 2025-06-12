@@ -14,6 +14,7 @@
 #include "states.h"
 #include "syscalls.skel.h"
 #include "uprobes.h"
+#include "utils.h"
 #include "syscalls.h"
 
 const char *argp_program_version = "syscalls 0.1";
@@ -21,7 +22,7 @@ const char *argp_program_version = "syscalls 0.1";
 static const char argp_program_doc[] =
     "Trace syscalls\n"
     "\n"
-    "USAGE: syscalls [-h] [-v] [-r] [-m MODE] [-s SYM] [-d DURATION]\n"
+    "USAGE: syscalls [-h] [-k] [-v] [-r] [-m MODE] [-s SYM] [-d DURATION]\n"
     "                [-p PID] [-t TID] [-u UID] -- [COMMAND ...]\n"
     "\n"
     "EXAMPLES:\n"
@@ -38,6 +39,7 @@ static const char argp_program_doc[] =
 
 static const struct argp_option opts[] = {
     { "duration", 'd', "DURATION", 0, "Duration to trace"},
+    { "keep-root-permissions", 'k', NULL, 0, "Keep root permissions" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
     { "mode", 'm', "MODE", 0, "Mode: seccomp (default), seccomp-with-flow, stacking" },
     { "output", 'o', "FILE", 0, "Write syscall filters and flows to file" },
@@ -70,6 +72,7 @@ static struct env {
     enum mode mode;
     bool to_reduce;
     bool verbose;
+    bool keep_root;
     int command_starting_idx;
 } env = { .uid = INVALID_UID };
 
@@ -85,6 +88,9 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         env.duration = duration;
+        break;
+    case 'k':
+        env.keep_root = true;
         break;
     case 'h':
         argp_usage(state);
@@ -224,6 +230,7 @@ int main(int argc, char **argv) {
     pid_t pid;
     char *bin = NULL;
     struct app_policy *policy = NULL;
+    uid_t original_uid, original_gid;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
@@ -310,6 +317,23 @@ int main(int argc, char **argv) {
         }
         
         if (pid == 0 /* child process */) {
+            if (!env.keep_root) {
+                // Drop root permissions and try to revert changes to the
+                // environment variables
+                original_uid = get_original_uid();
+                original_gid = get_original_gid();
+                if (original_uid != INVALID_UID || original_gid != INVALID_UID) {
+                    err = resume_unix_permissions(original_uid, original_gid);
+                    if (err) {
+                        goto cleanup;
+                    }
+                    err = resume_env_variables();
+                    if (err) {
+                        goto cleanup;
+                    }
+                }
+            }
+
             // Enable tracing
             attach_tracer();
 
