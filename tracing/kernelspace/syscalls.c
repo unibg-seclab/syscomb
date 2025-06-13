@@ -60,6 +60,7 @@ static const struct timespec sleep_duration = {
 static char filtering_criteria = 0; // no filtering
 static bool first_argument = false;
 static volatile sig_atomic_t exiting = 0;
+static pid_t pid;
 
 static struct env {
     pid_t pid;
@@ -211,6 +212,22 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
 }
 
 static void sig_int(int signo) {
+    int err;
+
+    if (filtering_criteria == 'c') {
+        // Forward signal to the child process
+        err = kill(pid, signo);
+        if (err) {
+            err = errno;
+            fprintf(stderr, "failed to terminate child process: %s\n",
+                    strerror(errno));
+        }
+    }
+
+    exiting = 1;
+}
+
+static void sig_chld(int signo) {
     exiting = 1;
 }
 
@@ -227,7 +244,6 @@ int main(int argc, char **argv) {
     int err;
     time_t time_end;
     uint32_t nof_states;
-    pid_t pid;
     char *bin = NULL;
     struct app_policy *policy = NULL;
     uid_t original_uid, original_gid;
@@ -352,7 +368,7 @@ int main(int argc, char **argv) {
     // Parent process
 
     if (signal(SIGINT, sig_int) == SIG_ERR || (filtering_criteria == 'c' &&
-            signal(SIGCHLD, sig_int) == SIG_ERR)) {
+            signal(SIGCHLD, sig_chld) == SIG_ERR)) {
         err = errno;
         fprintf(stderr, "failed to set signal handler: %s\n",
                 strerror(errno));
