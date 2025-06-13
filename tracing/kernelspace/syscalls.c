@@ -366,6 +366,16 @@ int main(int argc, char **argv) {
     while (!exiting) {
         nanosleep(&sleep_duration, NULL);
         if (env.duration && time(NULL) > time_end) {
+            if (filtering_criteria == 'c') {
+                // Terminate child process
+                err = kill(pid, SIGTERM);
+                if (err) {
+                    err = errno;
+                    fprintf(stderr, "failed to terminate child process: %s\n",
+                            strerror(errno));
+                }
+            }
+
             goto output;
         }
     }
