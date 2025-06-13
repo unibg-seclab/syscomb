@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
+#include <sys/wait.h>
 #include "states.h"
 #include "syscalls.skel.h"
 #include "uprobes.h"
@@ -220,6 +221,15 @@ static void sig_int(int signo) {
         if (err) {
             err = errno;
             fprintf(stderr, "failed to terminate child process: %s\n",
+                    strerror(errno));
+        }
+
+        // Wait for the child process to exit to ensure no loss of syscall
+        // events
+        err = waitpid(pid, NULL, 0);
+        if (err < 0) {
+            err = errno;
+            fprintf(stderr, "failed to wait for child process termination: %s\n",
                     strerror(errno));
         }
     }
