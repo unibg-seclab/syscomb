@@ -6,8 +6,6 @@
 #ifndef __SYSCALLS_H
 #define __SYSCALLS_H
 
-#include <stdint.h>
-
 #define INVALID_UID ((uid_t)-1)
 #define MAX_STATES 16
 #define MAX_STACK_DEPTH 64
