@@ -217,7 +217,7 @@ static void sig_int(int signo) {
 
     if (filtering_criteria == 'c') {
         // Forward signal to the child process
-        err = kill(pid, signo);
+        err = kill(pid, SIGTERM);
         if (err) {
             err = errno;
             fprintf(stderr, "failed to terminate child process: %s\n",
