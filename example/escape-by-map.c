@@ -18,7 +18,7 @@ void usage(char *prog) {
 }
 
 int parse(int argc, char **argv, int *args) {
-	if (argc < NUM_ARGS + 1) {
+	if (argc != NUM_ARGS + 1) {
 		usage(argv[0]);
 		return 1;
 	}
