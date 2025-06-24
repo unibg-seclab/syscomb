@@ -1,5 +1,6 @@
 empty
 escape-by-map
+escape-by-perf
 loop
 loop-with-funcs
 subprocess
