@@ -263,3 +263,39 @@ cleanup:
 
     return err;
 }
+
+int attach_entry_point_uprobe(struct syscalls_bpf* skel, pid_t pid, char *bin) {
+    char *path;
+    int err = 0;
+    size_t ep;
+
+    path = get_absolute_binary_path(bin);
+    if (!path) {
+        err = errno;
+        fprintf(stderr, "Cannot resolve path %s: %s\n", path, strerror(err));
+        goto cleanup;
+    }
+
+    err = get_elf_entry_point(path, &ep);
+    if (err) {
+        fprintf(stderr, "failed to retrieve ELF entry point\n");
+        goto cleanup;
+    }
+
+    printf("Entry point: 0x%lx\n", ep);
+
+    skel->links.enable_child_process_tracing = bpf_program__attach_uprobe(
+        skel->progs.enable_child_process_tracing, false, pid, path, ep
+    );
+    if (!skel->links.enable_child_process_tracing) {
+        err = errno;
+        fprintf(stderr, "failed to attach uprobe to %s: %s\n", path,
+                strerror(err));
+        goto cleanup;
+    }
+
+cleanup:
+    free(path);
+
+    return err;
+}

@@ -317,6 +317,18 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    if (filtering_criteria == 'c') {
+        bin = argv[env.command_starting_idx];
+
+        // Attach entry point uprobe
+        // TODO: Limit attachment to the child process
+        err = attach_entry_point_uprobe(skel, -1 /* all pids */, bin);
+        if (err) {
+            fprintf(stderr, "failed to attach entry point uprobe\n");
+            goto cleanup;
+        }
+    }
+
     // Attach state transition uprobes to all processes
     // Unfortunately this is necessary if we want to support state transitions
     // also on child processes of the inital tracee
@@ -407,7 +419,6 @@ int main(int argc, char **argv) {
     }
 
 output:
-    bin = (env.command_starting_idx ? argv[env.command_starting_idx] : NULL);
     policy = get_policy(bin, env.mode, env.syms, skel->maps.state_map,
                         nof_states, env.to_reduce);
     if (!policy) {

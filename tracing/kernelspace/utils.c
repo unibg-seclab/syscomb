@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
+#include <elf.h>
 #include <errno.h>
 #include <pwd.h>
 #include <stdbool.h>
@@ -14,6 +15,8 @@
 #include <sys/types.h>
 #include "syscalls.h"
 #include "utils.h"
+
+#define BUFFER_SIZE sizeof(Elf64_Ehdr)
 
 const char *TO_RESTORE[] = {"LOGNAME", "USER"};
 const char *TO_REMOVE[] = {
@@ -282,6 +285,50 @@ int resume_env_variables() {
                     TO_REMOVE[i], strerror(errno));
             return errno;
         }
+    }
+
+    return 0;
+}
+
+int get_elf_entry_point(char *path, uint64_t *ep) {
+    FILE* file;
+    uint8_t buffer[BUFFER_SIZE];
+    size_t n;
+    int err = 0;
+
+    file = fopen(path, "r");
+    if (!file) {
+        err = errno;
+        fprintf(stderr, "failed to open %s: %s\n", path, strerror(err));
+        return err;
+    }
+
+    n = fread(buffer, sizeof(buffer), 1, file);
+    if (!n) {
+        err = errno;
+        fprintf(stderr, "failed to read ELF header from %s: %s\n", path,
+                strerror(err));
+        return err;
+    }
+
+    err = strncmp((char *)buffer, ELFMAG, sizeof(ELFMAG) - 1);
+    if (err) {
+        fprintf(stderr,
+                "failed to get ELF entry point: %s is not a valid ELF file\n",
+                path);
+        return -1;
+    }
+
+    switch (buffer[EI_CLASS]) {
+    case 1 /* 32-bit arch */:
+        *ep = ((Elf32_Ehdr *)buffer)->e_entry;
+        break;
+    case 2 /* 64-bit arch */:
+        *ep = ((Elf64_Ehdr *)buffer)->e_entry;
+        break;
+    default:
+        fprintf(stderr, "failed to get ELF entry point: unknown arch\n");
+        return -1;
     }
 
     return 0;

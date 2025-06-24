@@ -152,10 +152,10 @@ static __always_inline u32 *add_tracee(struct task_struct *task,
 }
 
 /*
- * Enable tracing after the execution of execve for the child process finishes
- * successfully
+ * Enable tracing at the entry point of the child process
 */
-static int do_sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
+SEC("uprobe")
+int enable_child_process_tracing() {
     struct task_struct *task;
     u64 task_id;
     u32 *success;
@@ -163,7 +163,7 @@ static int do_sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
     if (wait_comm_init && target_task_id) {
         task = bpf_get_current_task_btf();
         task_id = ((u64)task->tgid << 32) + task->pid;
-        if (target_task_id == task_id && !ctx->ret) {
+        if (target_task_id == task_id) {
             // Mark current task as a tracee
             success = add_tracee(task, NULL, NULL);
             if (!success) {
@@ -178,16 +178,6 @@ static int do_sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
         }
     }
     return 0;
-}
-
-SEC("tracepoint/syscalls/sys_exit_execve")
-int tracepoint__syscalls__sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
-    return do_sys_exit_execve(ctx);
-}
-
-SEC("tracepoint/syscalls/sys_exit_execveat")
-int tracepoint__syscalls__sys_exit_execveat(struct trace_event_raw_sys_exit *ctx) {
-    return do_sys_exit_execve(ctx);
 }
 
 /*

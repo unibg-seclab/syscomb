@@ -43,4 +43,9 @@ int resume_unix_permissions(uid_t uid, uid_t gid);
 */
 int resume_env_variables();
 
+/*
+ * Get memory address where the ELF binary starts the execution of the code
+*/
+int get_elf_entry_point(char *path, uint64_t *ep);
+
 #endif /* __UTILS_H */

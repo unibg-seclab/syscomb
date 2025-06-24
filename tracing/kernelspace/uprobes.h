@@ -14,4 +14,9 @@
 int attach_uprobes(struct syscalls_bpf* skel, pid_t pid,
                    char **attachment_points, size_t cnt, bool is_stacking);
 
+/*
+ * Attach uprobe to the entry point of the child process
+*/
+int attach_entry_point_uprobe(struct syscalls_bpf* skel, pid_t pid, char *bin);
+
 #endif /* __UPROBES_H */
