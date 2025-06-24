@@ -1,9 +1,0 @@
-{
-    "files.associations": {
-        "syscall.h": "c",
-        "syscalls.h": "c",
-        "syscalls.skel.h": "c",
-        "stdio.h": "c",
-        "thread": "c"
-    }
-}
