@@ -8,3 +8,4 @@ ecli
 bootstrap
 .output
 syscalls
+*.json
