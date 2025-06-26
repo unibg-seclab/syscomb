@@ -22,7 +22,20 @@ const char *argp_program_version = "syscalls 0.1";
 
 static const char argp_args_doc[] = "[--] [COMMAND...]";
 
-static const char argp_help_predoc[] = "\nOptions:";
+static const char argp_program_doc[] =
+    "\n"
+    "Options:"
+    "\v"
+    "Examples:\n\n"
+    "syscalls                                 # trace all syscalls\n"
+    "syscalls -s /path/to/bin:func[+offset]   # trace all syscalls and generate\n"
+    "                                         # policy for symbols\n"
+    "syscalls -d 10                           # trace for 10 seconds only\n"
+    "syscalls -o /path/to/output.json         # write syscall filters to file\n"
+    "syscalls -p 181                          # trace process 181\n"
+    "syscalls -t 123                          # trace thread 123\n"
+    "syscalls -u 1000                         # trace user 1000\n"
+    "syscalls -- ls -l                        # trace current command\n";
 
 static const struct argp_option opts[] = {
     { "duration", 'd', "DURATION", 0, "Duration to trace"},
@@ -38,18 +51,6 @@ static const struct argp_option opts[] = {
     { "verbose", 'v', NULL, 0, "Verbose debug output" },
     {},
 };
-
-static const char argp_help_extra[] =
-    "Examples:\n\n"
-    "syscalls                                 # trace all syscalls\n"
-    "syscalls -s /path/to/bin:func[+offset]   # trace all syscalls and generate\n"
-    "                                         # policy for symbols\n"
-    "syscalls -d 10                           # trace for 10 seconds only\n"
-    "syscalls -o /path/to/output.json         # write syscall filters to file\n"
-    "syscalls -p 181                          # trace process 181\n"
-    "syscalls -t 123                          # trace thread 123\n"
-    "syscalls -u 1000                         # trace user 1000\n"
-    "syscalls -- ls -l                        # trace current command\n";
 
 static const struct timespec sleep_duration = {
     .tv_sec = 0,
@@ -186,26 +187,6 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
     return 0;
 }
 
-char *help_filter(int key, const char *text, void *input) {
-    char *ret;
-
-    switch (key) {
-    case ARGP_KEY_HELP_PRE_DOC:
-        ret = malloc(sizeof(argp_help_predoc));
-        strcpy(ret, argp_help_predoc);
-        break;
-    case ARGP_KEY_HELP_EXTRA:
-        ret = malloc(sizeof(argp_help_extra));
-        strcpy(ret, argp_help_extra);
-        break;
-    default:
-        ret = (char *)text;
-        break;
-    }
-
-    return ret;
-}
-
 bool exists_offset(char **attachment_points, size_t cnt) {
     char *sym, *offset;
 
@@ -264,7 +245,7 @@ int main(int argc, char **argv) {
         .options = opts,
         .parser = parse_arg,
         .args_doc = argp_args_doc,
-        .help_filter = help_filter,
+        .doc = argp_program_doc,
     };
     struct syscalls_bpf *skel = NULL;
     int err;
