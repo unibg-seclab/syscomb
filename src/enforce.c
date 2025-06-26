@@ -15,221 +15,277 @@
 #include <bpf/bpf.h>
 #include "config.h"
 #include "enforce.skel.h"
+#include "utils.h"
 
-const char *argp_program_version = "syscalls 0.1";
+const char *argp_program_version = "enforce 0.1";
 
-// TODO: Fix cli for enforcement
+static const char argp_args_doc[] = "PROFILES [--] [COMMAND...]";
 
 static const char argp_program_doc[] =
-	"Trace open family syscalls\n"
-	"\n"
-	"USAGE: syscalls [-h] [-v] [-p PID] [-t TID] [-u UID]\n"
-	"                [COMMAND ...]\n"
-	"\n"
-	"EXAMPLES:\n"
-	"    ./syscalls            # trace all syscalls\n"
-	"    ./syscalls -p 181     # only trace PID 181\n"
-	"    ./syscalls -t 123     # only trace TID 123\n"
-	"    ./syscalls -u 1000    # only trace UID 1000\n"
-	"    ./syscalls -- ls -l   # only trace current command\n"
-	"";
+    "\n"
+    "Options:"
+    "\v"
+    "Examples:\n\n"
+    "enforce profiles.json              # enforce all processes\n"
+    "enforce -p 181 profiles.json       # enforce process 181\n"
+    "enforce -t 123 profiles.json       # enforce thread 123\n"
+    "enforce -u 1000 profiles.json      # enforce user 1000\n"
+    "enforce profiles.json -- ls -l     # enforce current command\n"
+    "";
 
 static const struct argp_option opts[] = {
-	{ NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
-	{ "pid", 'p', "PID", 0, "Process ID to trace" },
-	{ "tid", 't', "TID", 0, "Thread ID to trace" },
-	{ "uid", 'u', "UID", 0, "User ID to trace" },
-	{ "verbose", 'v', NULL, 0, "Verbose debug output" },
-	{},
+    { "keep-root-perm", 'k', NULL, 0, "Keep root permissions" },
+    { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
+    { "pid", 'p', "PID", 0, "Process ID to trace" },
+    { "tid", 't', "TID", 0, "Thread ID to trace" },
+    { "uid", 'u', "UID", 0, "User ID to trace" },
+    { "verbose", 'v', NULL, 0, "Verbose debug output" },
+    {},
 };
 
 static const struct timespec sleep_duration = {
-	.tv_sec = 0,
-	.tv_nsec = 100 * 1000000
+    .tv_sec = 0,
+    .tv_nsec = 100 * 1000000
 };
 
-static char filtering_criteria = 0;	// no filtering
-static bool first_argument = false;
+static char filtering_criteria = 0; // no filtering
 static volatile sig_atomic_t exiting = 0;
+static pid_t pid;
 
 static struct env {
-	pid_t pid;
-	pid_t tid;
-	uid_t uid;
-	bool verbose;
-	int command_starting_idx;
+    pid_t pid;
+    pid_t tid;
+    uid_t uid;
+    bool verbose;
+    bool keep_root;
+    int command_starting_idx;
 } env = { .uid = INVALID_UID };
 
 static error_t parse_arg(int key, char *arg, struct argp_state *state) {
-	long pid, uid;
+    long pid, uid;
 
-	switch (key) {
-	case 'h':
-		argp_usage(state);
-		break;
-	case 'v':
-		env.verbose = true;
-		break;
-	case 'p':
-		errno = 0;
-		pid = strtol(arg, NULL, 10);
-		if (errno || pid <= 0) {
-			fprintf(stderr, "Invalid PID: %s\n", arg);
-			argp_usage(state);
-		}
-		env.pid = pid;
-		filtering_criteria = 'p';
-		break;
-	case 't':
-		errno = 0;
-		pid = strtol(arg, NULL, 10);
-		if (errno || pid <= 0) {
-			fprintf(stderr, "Invalid TID: %s\n", arg);
-			argp_usage(state);
-		}
-		env.tid = pid;
-		filtering_criteria = 't';
-		break;
-	case 'u':
-		errno = 0;
-		uid = strtol(arg, NULL, 10);
-		if (errno || uid < 0 || uid >= INVALID_UID) {
-			fprintf(stderr, "Invalid UID %s\n", arg);
-			argp_usage(state);
-		}
-		env.uid = uid;
-		filtering_criteria = 'u';
-		break;
-	case ARGP_KEY_ARG:
-		if (!first_argument) {
-			first_argument = true;
-			env.command_starting_idx = state->next - 1;
-			filtering_criteria = 'c';
-		}
-		break;
-	default:
-		return ARGP_ERR_UNKNOWN;
-	}
-	return 0;
+    switch (key) {
+    case 'k':
+        env.keep_root = true;
+        break;
+    case 'h':
+        argp_usage(state);
+        break;
+    case 'v':
+        env.verbose = true;
+        break;
+    case 'p':
+        errno = 0;
+        pid = strtol(arg, NULL, 10);
+        if (errno || pid <= 0) {
+            fprintf(stderr, "Invalid process ID: %s\n", arg);
+            argp_usage(state);
+        }
+        env.pid = pid;
+        filtering_criteria = 'p';
+        break;
+    case 't':
+        errno = 0;
+        pid = strtol(arg, NULL, 10);
+        if (errno || pid <= 0) {
+            fprintf(stderr, "Invalid thread ID: %s\n", arg);
+            argp_usage(state);
+        }
+        env.tid = pid;
+        filtering_criteria = 't';
+        break;
+    case 'u':
+        errno = 0;
+        uid = strtol(arg, NULL, 10);
+        if (errno || uid < 0 || uid >= INVALID_UID) {
+            fprintf(stderr, "Invalid UID %s\n", arg);
+            argp_usage(state);
+        }
+        env.uid = uid;
+        filtering_criteria = 'u';
+        break;
+    case ARGP_KEY_ARG:
+        env.command_starting_idx = state->next - 1;
+        state->next = state->argc; /* force argp to stop parsing here */
+        filtering_criteria = 'c';
+        break;
+    default:
+        return ARGP_ERR_UNKNOWN;
+    }
+    return 0;
 }
 
 static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
-			   va_list args) {
-	if (level == LIBBPF_DEBUG && !env.verbose)
-		return 0;
-	return vfprintf(stderr, format, args);
+                           va_list args) {
+    if (level == LIBBPF_DEBUG && !env.verbose)
+        return 0;
+    return vfprintf(stderr, format, args);
 }
 
 static void sig_int(int signo) {
-	exiting = 1;
+    int err;
+
+    if (filtering_criteria == 'c') {
+        // Forward signal to the child process
+        err = kill(pid, SIGTERM);
+        if (err) {
+            err = errno;
+            fprintf(stderr, "failed to terminate child process: %s\n",
+                    strerror(err));
+        }
+
+        // Wait for the child process to exit to ensure no loss of syscall
+        // events
+        err = waitpid(pid, NULL, 0);
+        if (err < 0) {
+            err = errno;
+            fprintf(stderr, "failed to wait for child process termination: %s\n",
+                    strerror(err));
+        }
+    }
+
+    exiting = 1;
+}
+
+static void sig_chld(int signo) {
+    exiting = 1;
 }
 
 void __attribute__ ((noinline)) attach_tracer() {}
 
 int main(int argc, char **argv) {
-	LIBBPF_OPTS(bpf_object_open_opts, open_opts);
-	static const struct argp argp = {
-		.options = opts,
-		.parser = parse_arg,
-		.doc = argp_program_doc,
-	};
-	struct enforce_bpf *obj;
-	int err = 0;
-	uint32_t zero = 0;
-	uint8_t allow_all_bitmap[NOF_SYSCALLS];
+    LIBBPF_OPTS(bpf_object_open_opts, open_opts);
+    static const struct argp argp = {
+        .options = opts,
+        .parser = parse_arg,
+        .args_doc = argp_args_doc,
+        .doc = argp_program_doc,
+    };
+    struct enforce_bpf *skel = NULL;
+    int err = 0;
+    uint32_t zero = 0;
+    uint8_t allow_all_bitmap[NOF_SYSCALLS];
+    uid_t original_uid, original_gid;
 
-	err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
-	if (err)
-		return err;
+    err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
+    if (err)
+        goto cleanup;
 
-	libbpf_set_print(libbpf_print_fn);
+    libbpf_set_print(libbpf_print_fn);
 
-	obj = enforce_bpf__open_opts(&open_opts);
-	if (!obj) {
-		fprintf(stderr, "failed to open BPF object\n");
-		return 1;
-	}
+    skel = enforce_bpf__open_opts(&open_opts);
+    if (!skel) {
+        err = errno;
+        fprintf(stderr, "failed to open BPF object: %s\n", strerror(err));
+        goto cleanup;
+    }
 
-	/* initialize global data (filtering options) */
-	switch (filtering_criteria) {
-	case 'p':
-		obj->rodata->targ_tgid = env.pid;
-		break;
-	case 't':
-		obj->rodata->targ_pid = env.tid;
-		break;
-	case 'u':
-		obj->rodata->targ_uid = env.uid;
-		break;
-	case 'c':
-		obj->rodata->wait_comm_init = env.command_starting_idx != 0;
-		break;
-	}
+    // Initialize filtering options
+    // NOTE: Here, we convert user space terminology to kernel space terminology
+    switch (filtering_criteria) {
+    case 'p':
+        skel->rodata->targ_tgid = env.pid;
+        break;
+    case 't':
+        skel->rodata->targ_pid = env.tid;
+        break;
+    case 'u':
+        skel->rodata->targ_uid = env.uid;
+        break;
+    case 'c':
+        skel->rodata->wait_comm_init = env.command_starting_idx != 0;
+        break;
+    }
 
-	err = enforce_bpf__load(obj);
-	if (err) {
-		fprintf(stderr, "failed to load BPF object: %d\n", err);
-		goto cleanup;
-	}
+    err = enforce_bpf__load(skel);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to load BPF object: %s\n", strerror(err));
+        goto cleanup;
+    }
 
-	// Initialize syscalls map with an allow all bitmap for key = 0
-	memset(allow_all_bitmap, 1, NOF_SYSCALLS);
-	err = bpf_map__update_elem(obj->maps.syscall_filters_map, &zero,
-							   sizeof(uint32_t), allow_all_bitmap, NOF_SYSCALLS, BPF_ANY);
-	if (err) {
-		fprintf(stderr, "failed to initialize syscalls map: %d\n", err);
-		goto cleanup;
-	}
+    // Initialize syscalls map with an allow all bitmap for key = 0
+    memset(allow_all_bitmap, 1, NOF_SYSCALLS);
+    err = bpf_map__update_elem(skel->maps.syscall_filters_map, &zero,
+                               sizeof(uint32_t), allow_all_bitmap, NOF_SYSCALLS, BPF_ANY);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to initialize syscalls map: %s\n",
+                strerror(err));
+        goto cleanup;
+    }
 
-	err = enforce_bpf__attach(obj);
-	if (err) {
-		fprintf(stderr, "failed to attach BPF programs\n");
-		goto cleanup;
-	}
+    err = enforce_bpf__attach(skel);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to attach BPF programs: %s\n", strerror(err));
+        goto cleanup;
+    }
 
-	// TODO: Manually attach function to multiple kprobes matching a pattern
-	// with bpf_program__attach_kprobe_multi_opts()
+    // TODO: Manually attach function to multiple kprobes matching a pattern
+    // with bpf_program__attach_kprobe_multi_opts()
 
-	printf("%s\n", "Enforcement...");
+    printf("Enforcement...\n");
 
-	pid_t pid;
-	if (filtering_criteria == 'c') {
-		pid = fork();
-		if (pid == -1) {
-			fprintf(stderr, "failed to fork current process\n");
-			goto cleanup;
-		}
-		
-		if (pid == 0) {
-			// Run command in the child process
-			attach_tracer();
-			err = execvp(argv[env.command_starting_idx],
-				argv + env.command_starting_idx);
-			if (err) {
-				fprintf(stderr, "failed to execute command %s: %s\n",
-					argv[env.command_starting_idx], strerror(errno));
-				return 1;
-			}
-		}
-	}
+    if (filtering_criteria == 'c') {
+        pid = fork();
+        if (pid == -1) {
+            err = errno;
+            fprintf(stderr, "failed to fork current process: %s\n",
+                    strerror(err));
+            goto cleanup;
+        }
 
-	// TODO: Make it simpler by waiting the child process termination
+        if (pid == 0 /* child process */) {
+            if (!env.keep_root) {
+                // Drop root permissions and try to revert changes to the
+                // environment variables
+                original_uid = get_original_uid();
+                original_gid = get_original_gid();
+                if (original_uid != INVALID_UID || original_gid != INVALID_UID) {
+                    err = resume_unix_permissions(original_uid, original_gid);
+                    if (err) {
+                        goto cleanup;
+                    }
+                    err = resume_env_variables();
+                    if (err) {
+                        goto cleanup;
+                    }
+                }
+            }
 
-	// Parent process
-	if (signal(SIGINT, sig_int) == SIG_ERR || (filtering_criteria == 'c' &&
-			signal(SIGCHLD, sig_int) == SIG_ERR)) {
-		fprintf(stderr, "failed to set signal handler: %s\n",
-			strerror(errno));
-		err = 1;
-		goto cleanup;
-	}
 
-	while (!exiting) {
-		nanosleep(&sleep_duration, NULL);
-	}
+            // Enable enforcement
+            attach_tracer();
+
+            // Run command
+            err = execvp(argv[env.command_starting_idx],
+                         argv + env.command_starting_idx);
+            if (err) {
+                err = errno;
+                fprintf(stderr, "failed to execute command %s: %s\n",
+                        argv[env.command_starting_idx], strerror(err));
+                goto cleanup;
+            }
+        }
+    }
+
+    // TODO: Make it simpler by waiting the child process termination
+
+    // Parent process
+    if (signal(SIGINT, sig_int) == SIG_ERR || (filtering_criteria == 'c' &&
+            signal(SIGCHLD, sig_chld) == SIG_ERR)) {
+        err = errno;
+        fprintf(stderr, "failed to set signal handler: %s\n", strerror(err));
+        goto cleanup;
+    }
+
+    while (!exiting) {
+        nanosleep(&sleep_duration, NULL);
+    }
 
 cleanup:
-	enforce_bpf__destroy(obj);
+    enforce_bpf__destroy(skel);
 
-	return err != 0;
+    return err;
 }

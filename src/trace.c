@@ -35,7 +35,8 @@ static const char argp_program_doc[] =
     "trace -p 181                          # trace process 181\n"
     "trace -t 123                          # trace thread 123\n"
     "trace -u 1000                         # trace user 1000\n"
-    "trace -- ls -l                        # trace current command\n";
+    "trace -- ls -l                        # trace current command\n"
+    "";
 
 static const struct argp_option opts[] = {
     { "duration", 'd', "DURATION", 0, "Duration to trace"},
@@ -217,7 +218,7 @@ static void sig_int(int signo) {
         if (err) {
             err = errno;
             fprintf(stderr, "failed to terminate child process: %s\n",
-                    strerror(errno));
+                    strerror(err));
         }
 
         // Wait for the child process to exit to ensure no loss of syscall
@@ -226,7 +227,7 @@ static void sig_int(int signo) {
         if (err < 0) {
             err = errno;
             fprintf(stderr, "failed to wait for child process termination: %s\n",
-                    strerror(errno));
+                    strerror(err));
         }
     }
 
@@ -261,6 +262,7 @@ int main(int argc, char **argv) {
 
     if (env.mode == STACKING && exists_offset(env.syms, env.num_syms)) {
         fprintf(stderr, "The use of offset in stacking mode is unsupported\n");
+        err = EINVAL;
         goto cleanup;
     }
 
@@ -268,8 +270,8 @@ int main(int argc, char **argv) {
 
     skel = trace_bpf__open_opts(&open_opts);
     if (!skel) {
-        fprintf(stderr, "failed to open BPF object\n");
         err = errno;
+        fprintf(stderr, "failed to open BPF object: %s\n", strerror(err));
         goto cleanup;
     }
 
@@ -297,13 +299,15 @@ int main(int argc, char **argv) {
     nof_states = env.num_syms + 1 /* root */;
     err = bpf_map__set_max_entries(skel->maps.state_map, nof_states);
     if (err) {
-        fprintf(stderr, "failed to set syscall map size: %s\n", strerror(-err));
+        err = -err;
+        fprintf(stderr, "failed to set syscall map size: %s\n", strerror(err));
         goto cleanup;
     }
 
     err = trace_bpf__load(skel);
     if (err) {
-        fprintf(stderr, "failed to load BPF object: %s\n", strerror(-err));
+        err = -err;
+        fprintf(stderr, "failed to load BPF object: %s\n", strerror(err));
         goto cleanup;
     }
 
@@ -311,6 +315,7 @@ int main(int argc, char **argv) {
     // states
     err = init_states(skel->maps.state_map, nof_states);
     if (err) {
+        err = -err;
         goto cleanup;
     }
 
@@ -338,7 +343,8 @@ int main(int argc, char **argv) {
 
     err = trace_bpf__attach(skel);
     if (err) {
-        fprintf(stderr, "failed to attach BPF programs\n");
+        err = -err;
+        fprintf(stderr, "failed to attach BPF programs: %s\n", strerror(err));
         goto cleanup;
     }
 
@@ -347,7 +353,9 @@ int main(int argc, char **argv) {
     if (filtering_criteria == 'c') {
         pid = fork();
         if (pid == -1) {
-            fprintf(stderr, "failed to fork current process\n");
+            err = errno;
+            fprintf(stderr, "failed to fork current process: %s\n",
+                    strerror(err));
             goto cleanup;
         }
         
@@ -378,7 +386,7 @@ int main(int argc, char **argv) {
             if (err) {
                 err = errno;
                 fprintf(stderr, "failed to execute command %s: %s\n",
-                        argv[env.command_starting_idx], strerror(errno));
+                        argv[env.command_starting_idx], strerror(err));
                 goto cleanup;
             }
         }
@@ -389,8 +397,7 @@ int main(int argc, char **argv) {
     if (signal(SIGINT, sig_int) == SIG_ERR || (filtering_criteria == 'c' &&
             signal(SIGCHLD, sig_chld) == SIG_ERR)) {
         err = errno;
-        fprintf(stderr, "failed to set signal handler: %s\n",
-                strerror(errno));
+        fprintf(stderr, "failed to set signal handler: %s\n", strerror(err));
         goto cleanup;
     }
 
@@ -407,7 +414,7 @@ int main(int argc, char **argv) {
                 if (err) {
                     err = errno;
                     fprintf(stderr, "failed to terminate child process: %s\n",
-                            strerror(errno));
+                            strerror(err));
                 }
             }
 
@@ -419,6 +426,7 @@ output:
     policy = get_policy(bin, env.mode, env.syms, skel->maps.state_map,
                         nof_states, env.to_reduce);
     if (!policy) {
+        err = errno;
         goto cleanup;
     }
 

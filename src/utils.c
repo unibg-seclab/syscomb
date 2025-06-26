@@ -316,7 +316,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
         fprintf(stderr,
                 "failed to get ELF entry point: %s is not a valid ELF file\n",
                 path);
-        return -1;
+        return EINVAL;
     }
 
     switch (buffer[EI_CLASS]) {
@@ -328,7 +328,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
         break;
     default:
         fprintf(stderr, "failed to get ELF entry point: unknown arch\n");
-        return -1;
+        return EINVAL;
     }
 
     return 0;
