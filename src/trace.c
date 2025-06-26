@@ -18,7 +18,7 @@
 #include "utils.h"
 #include "config.h"
 
-const char *argp_program_version = "syscalls 0.1";
+const char *argp_program_version = "trace 0.1";
 
 static const char argp_args_doc[] = "[--] [COMMAND...]";
 

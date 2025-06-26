@@ -29,13 +29,11 @@ INCLUDES := -Iinclude -I$(OUTPUT) -I$(LIBBLAZESYM_INC) -I$(LIBSECCOMP_INC) -I../
 CFLAGS := -g -Wall
 ALL_LDFLAGS := $(LDFLAGS) $(EXTRA_LDFLAGS)
 
-# APPS = syscalls # minimal minimal_legacy uprobe kprobe fentry usdt sockfilter tc ksyscall
-
 CARGO ?= $(shell which cargo)
 ifeq ($(strip $(CARGO)),)
 BZS_APPS :=
 else
-BZS_APPS := trace # profile
+BZS_APPS := trace
 APPS += $(BZS_APPS)
 # Required by libblazesym
 ALL_LDFLAGS += -lrt -ldl -lpthread -lm
@@ -140,7 +138,6 @@ $(OUTPUT)/%.o: src/%.c $(wildcard %.h) | $(OUTPUT) $(LIBBLAZESYM_OBJ) $(LIBCJSON
 	$(Q)$(CC) $(CFLAGS) $(INCLUDES) -c $(filter %.c,$^) -o $@
 
 # Build application binary
-# $(APPS): %: $(OUTPUT)/%.o $(OUTPUT)/policy.o $(OUTPUT)/uprobes.o $(OUTPUT)/utils.o $(LIBBLAZESYM_OBJ) $(LIBBPF_OBJ) $(LIBCJSON_OBJ) $(LIBSECCOMP_OBJ) | $(OUTPUT)
 $(APPS): %: $(OUTPUT)/%.o $(OUTPUT)/policy.o $(OUTPUT)/uprobes.o $(OUTPUT)/utils.o $(LIBBLAZESYM_OBJ) $(LIBBPF_OBJ) $(LIBCJSON_OBJ) $(LIBSECCOMP_OBJ) | $(OUTPUT)
 	$(call msg,BINARY,$@)
 	$(Q)$(CC) $(CFLAGS) $^ $(ALL_LDFLAGS) -lelf -lz -o $@
