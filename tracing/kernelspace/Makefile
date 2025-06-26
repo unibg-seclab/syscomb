@@ -25,7 +25,7 @@ VMLINUX := ../../third_party/vmlinux/$(ARCH)/vmlinux.h
 # Use our own libbpf API headers and Linux UAPI headers distributed with
 # libbpf to avoid dependency on system-wide headers, which could be missing or
 # outdated
-INCLUDES := -I$(OUTPUT) -I$(LIBBLAZESYM_INC) -I$(LIBSECCOMP_INC) -I../../third_party/libbpf/include/uapi -I$(dir $(VMLINUX))
+INCLUDES := -Iinclude -I$(OUTPUT) -I$(LIBBLAZESYM_INC) -I$(LIBSECCOMP_INC) -I../../third_party/libbpf/include/uapi -I$(dir $(VMLINUX))
 CFLAGS := -g -Wall
 ALL_LDFLAGS := $(LDFLAGS) $(EXTRA_LDFLAGS)
 
@@ -35,7 +35,7 @@ CARGO ?= $(shell which cargo)
 ifeq ($(strip $(CARGO)),)
 BZS_APPS :=
 else
-BZS_APPS := syscalls # profile
+BZS_APPS := trace # profile
 APPS += $(BZS_APPS)
 # Required by libblazesym
 ALL_LDFLAGS += -lrt -ldl -lpthread -lm
@@ -120,7 +120,7 @@ $(LIBSECCOMP_OBJ): | $(LIBSECCOMP_OUT)
 	$(Q)$(MAKE) -C $(LIBSECCOMP_SRC) DESTDIR=$(LIBSECCOMP_OUT) install
 
 # Build BPF code
-$(OUTPUT)/%.bpf.o: %.bpf.c $(LIBBPF_OBJ) $(wildcard %.h) $(VMLINUX) | $(OUTPUT) $(BPFTOOL)
+$(OUTPUT)/%.bpf.o: src/%.bpf.c $(LIBBPF_OBJ) $(wildcard %.h) $(VMLINUX) | $(OUTPUT) $(BPFTOOL)
 	$(call msg,BPF,$@)
 	$(Q)$(CLANG) -g -O2 -target bpf -D__TARGET_ARCH_$(ARCH)	$(CLANG_FLAGS)	      \
 		     $(INCLUDES) $(CLANG_BPF_SYS_INCLUDES)		      \
@@ -135,12 +135,13 @@ $(OUTPUT)/%.skel.h: $(OUTPUT)/%.bpf.o | $(OUTPUT) $(BPFTOOL)
 # Build user-space code
 $(patsubst %,$(OUTPUT)/%.o,$(APPS)): %.o: %.skel.h
 
-$(OUTPUT)/%.o: %.c $(wildcard %.h) | $(OUTPUT) $(LIBBLAZESYM_OBJ) $(LIBCJSON_OBJ) $(LIBSECCOMP_OBJ)
+$(OUTPUT)/%.o: src/%.c $(wildcard %.h) | $(OUTPUT) $(LIBBLAZESYM_OBJ) $(LIBCJSON_OBJ) $(LIBSECCOMP_OBJ)
 	$(call msg,CC,$@)
 	$(Q)$(CC) $(CFLAGS) $(INCLUDES) -c $(filter %.c,$^) -o $@
 
 # Build application binary
-$(APPS): %: $(OUTPUT)/%.o $(OUTPUT)/states.o $(OUTPUT)/uprobes.o $(OUTPUT)/utils.o $(LIBBLAZESYM_OBJ) $(LIBBPF_OBJ) $(LIBCJSON_OBJ) $(LIBSECCOMP_OBJ) | $(OUTPUT)
+# $(APPS): %: $(OUTPUT)/%.o $(OUTPUT)/policy.o $(OUTPUT)/uprobes.o $(OUTPUT)/utils.o $(LIBBLAZESYM_OBJ) $(LIBBPF_OBJ) $(LIBCJSON_OBJ) $(LIBSECCOMP_OBJ) | $(OUTPUT)
+$(APPS): %: $(OUTPUT)/%.o $(OUTPUT)/policy.o $(OUTPUT)/uprobes.o $(OUTPUT)/utils.o $(LIBBLAZESYM_OBJ) $(LIBBPF_OBJ) $(LIBCJSON_OBJ) $(LIBSECCOMP_OBJ) | $(OUTPUT)
 	$(call msg,BINARY,$@)
 	$(Q)$(CC) $(CFLAGS) $^ $(ALL_LDFLAGS) -lelf -lz -o $@
 

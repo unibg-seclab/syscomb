@@ -20,7 +20,7 @@ make
 Start the tracer and the tracee with:
 
 ```shell
-sudo ./kernelspace/syscalls ls
+sudo ./kernelspace/trace ls
 ```
 
 Then stop the daemon to gather the syscalls invoked.
@@ -37,7 +37,7 @@ echo $$
 Then attach the tracer to the tracee based on the PID returned above:
 
 ```shell
-sudo ./kernelspace/syscalls -p <PID>
+sudo ./kernelspace/trace -p <PID>
 ```
 
 Then stop the daemon to gather the syscalls invoked during this time.

@@ -12,9 +12,9 @@
 #include <bpf/libbpf.h>
 #include <cJSON/cJSON.h>
 #include <seccomp.h>
-#include "syscalls.h"
+#include "config.h"
 #include "utils.h"
-#include "states.h"
+#include "policy.h"
 
 const char *MODE_NAMES[] = { "seccomp", "seccomp-with-flow", "stacking" };
 
@@ -82,7 +82,7 @@ void get_unreachable_states(struct app_state *states, uint32_t nof_states,
 }
 
 /*
- * Retrieve unnecessary states i.e., states having all predecessors
+ * Retrieve unnecessary states i.e., policy.having all predecessors
  * with their same syscall profile
 */
 void get_unnecessary_states(struct app_state *states, uint32_t nof_states,

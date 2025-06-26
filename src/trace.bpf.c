@@ -6,7 +6,8 @@
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
-#include "syscalls.h"
+#include "config.h"
+#include "policy.h"
 
 #define ENOENT 2
 

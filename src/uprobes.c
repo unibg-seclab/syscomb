@@ -200,7 +200,7 @@ cleanup:
 /*
  * Attach uprobe implementing seccomp-like state transition of the application
 */
-int attach_seccomp_uprobes(struct syscalls_bpf* skel, pid_t pid,
+int attach_seccomp_uprobes(struct trace_bpf* skel, pid_t pid,
                            char **paths, char **syms, size_t *offsets,
                            size_t cnt) {
     return attach_generic_uprobes(skel->progs.trigger_state_transition, pid,
@@ -211,7 +211,7 @@ int attach_seccomp_uprobes(struct syscalls_bpf* skel, pid_t pid,
 /*
  * Attach uprobe implementing stacking state transition of the application
 */
-int attach_stacking_uprobes(struct syscalls_bpf* skel, pid_t pid,
+int attach_stacking_uprobes(struct trace_bpf* skel, pid_t pid,
                             char **paths, char **syms, size_t *offsets,
                             size_t cnt) {
     int err = 0;
@@ -230,7 +230,7 @@ int attach_stacking_uprobes(struct syscalls_bpf* skel, pid_t pid,
     return err;
 }
 
-int attach_uprobes(struct syscalls_bpf* skel, pid_t pid,
+int attach_uprobes(struct trace_bpf* skel, pid_t pid,
                    char **attachment_points, size_t cnt, bool is_stacking) {
     int err = 0;
     char *paths[cnt];
@@ -264,7 +264,7 @@ cleanup:
     return err;
 }
 
-int attach_entry_point_uprobe(struct syscalls_bpf* skel, pid_t pid, char *bin) {
+int attach_entry_point_uprobe(struct trace_bpf* skel, pid_t pid, char *bin) {
     char *path;
     int err = 0;
     size_t ep;

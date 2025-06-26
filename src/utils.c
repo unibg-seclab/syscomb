@@ -13,7 +13,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/types.h>
-#include "syscalls.h"
+#include "config.h"
 #include "utils.h"
 
 #define BUFFER_SIZE sizeof(Elf64_Ehdr)

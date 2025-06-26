@@ -12,11 +12,11 @@
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
 #include <sys/wait.h>
-#include "states.h"
-#include "syscalls.skel.h"
+#include "policy.h"
+#include "trace.skel.h"
 #include "uprobes.h"
 #include "utils.h"
-#include "syscalls.h"
+#include "config.h"
 
 const char *argp_program_version = "syscalls 0.1";
 
@@ -27,15 +27,15 @@ static const char argp_program_doc[] =
     "Options:"
     "\v"
     "Examples:\n\n"
-    "syscalls                                 # trace all syscalls\n"
-    "syscalls -s /path/to/bin:func[+offset]   # trace all syscalls and generate\n"
-    "                                         # policy for symbols\n"
-    "syscalls -d 10                           # trace for 10 seconds only\n"
-    "syscalls -o /path/to/output.json         # write syscall filters to file\n"
-    "syscalls -p 181                          # trace process 181\n"
-    "syscalls -t 123                          # trace thread 123\n"
-    "syscalls -u 1000                         # trace user 1000\n"
-    "syscalls -- ls -l                        # trace current command\n";
+    "trace                                 # trace all syscalls\n"
+    "trace -s /path/to/bin:func[+offset]   # trace all syscalls and generate policy\n"
+    "                                      # for symbols\n"
+    "trace -d 10                           # trace for 10 seconds only\n"
+    "trace -o /path/to/output.json         # write syscall filters to file\n"
+    "trace -p 181                          # trace process 181\n"
+    "trace -t 123                          # trace thread 123\n"
+    "trace -u 1000                         # trace user 1000\n"
+    "trace -- ls -l                        # trace current command\n";
 
 static const struct argp_option opts[] = {
     { "duration", 'd', "DURATION", 0, "Duration to trace"},
@@ -247,7 +247,7 @@ int main(int argc, char **argv) {
         .args_doc = argp_args_doc,
         .doc = argp_program_doc,
     };
-    struct syscalls_bpf *skel = NULL;
+    struct trace_bpf *skel = NULL;
     int err;
     time_t time_end;
     uint32_t nof_states;
@@ -266,7 +266,7 @@ int main(int argc, char **argv) {
 
     libbpf_set_print(libbpf_print_fn);
 
-    skel = syscalls_bpf__open_opts(&open_opts);
+    skel = trace_bpf__open_opts(&open_opts);
     if (!skel) {
         fprintf(stderr, "failed to open BPF object\n");
         err = errno;
@@ -301,7 +301,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    err = syscalls_bpf__load(skel);
+    err = trace_bpf__load(skel);
     if (err) {
         fprintf(stderr, "failed to load BPF object: %s\n", strerror(-err));
         goto cleanup;
@@ -336,7 +336,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    err = syscalls_bpf__attach(skel);
+    err = trace_bpf__attach(skel);
     if (err) {
         fprintf(stderr, "failed to attach BPF programs\n");
         goto cleanup;
@@ -430,7 +430,7 @@ output:
 cleanup:
     free(env.syms);
     free_policy(policy);
-    syscalls_bpf__destroy(skel);
+    trace_bpf__destroy(skel);
 
     return err;
 }

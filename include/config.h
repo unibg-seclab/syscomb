@@ -1,0 +1,14 @@
+/*
+ * Copyright 2024 Unibg Seclab (https://seclab.unibg.it)
+ * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+ */
+
+#ifndef __CONFIG_H
+#define __CONFIG_H
+
+#define INVALID_UID ((uid_t)-1)
+#define MAX_STATES 16
+#define MAX_STACK_DEPTH 64
+#define NOF_SYSCALLS 512
+
+#endif /* __CONFIG_H */

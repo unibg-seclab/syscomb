@@ -7,5 +7,5 @@ package.yaml
 ecli
 bootstrap
 .output
-syscalls
+trace
 *.json
