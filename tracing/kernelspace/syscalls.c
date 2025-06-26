@@ -20,27 +20,13 @@
 
 const char *argp_program_version = "syscalls 0.1";
 
-static const char argp_program_doc[] =
-    "Trace syscalls\n"
-    "\n"
-    "USAGE: syscalls [-h] [-k] [-v] [-r] [-m MODE] [-s SYM] [-d DURATION]\n"
-    "                [-p PID] [-t TID] [-u UID] -- [COMMAND ...]\n"
-    "\n"
-    "EXAMPLES:\n"
-    "    ./syscalls                                 # trace all syscalls\n"
-    "    ./syscalls -s /path/to/bin:func[+offset]   # trace all syscalls and generate\n"
-    "                                               # policy for symbols\n"
-    "    ./syscalls -d 10                           # trace for 10 seconds only\n"
-    "    ./syscalls -o /path/to/output.json         # write syscall filters to file\n"
-    "    ./syscalls -p 181                          # trace process 181\n"
-    "    ./syscalls -t 123                          # trace thread 123\n"
-    "    ./syscalls -u 1000                         # trace user 1000\n"
-    "    ./syscalls -- ls -l                        # trace current command\n"
-    "";
+static const char argp_args_doc[] = "[--] [COMMAND...]";
+
+static const char argp_help_predoc[] = "\nOptions:";
 
 static const struct argp_option opts[] = {
     { "duration", 'd', "DURATION", 0, "Duration to trace"},
-    { "keep-root-permissions", 'k', NULL, 0, "Keep root permissions" },
+    { "keep-root-perm", 'k', NULL, 0, "Keep root permissions" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
     { "mode", 'm', "MODE", 0, "Mode: seccomp (default), seccomp-with-flow, stacking" },
     { "output", 'o', "FILE", 0, "Write syscall filters and flows to file" },
@@ -53,13 +39,24 @@ static const struct argp_option opts[] = {
     {},
 };
 
+static const char argp_help_extra[] =
+    "Examples:\n\n"
+    "syscalls                                 # trace all syscalls\n"
+    "syscalls -s /path/to/bin:func[+offset]   # trace all syscalls and generate\n"
+    "                                         # policy for symbols\n"
+    "syscalls -d 10                           # trace for 10 seconds only\n"
+    "syscalls -o /path/to/output.json         # write syscall filters to file\n"
+    "syscalls -p 181                          # trace process 181\n"
+    "syscalls -t 123                          # trace thread 123\n"
+    "syscalls -u 1000                         # trace user 1000\n"
+    "syscalls -- ls -l                        # trace current command\n";
+
 static const struct timespec sleep_duration = {
     .tv_sec = 0,
     .tv_nsec = 100 * 1000000
 };
 
 static char filtering_criteria = 0; // no filtering
-static bool first_argument = false;
 static volatile sig_atomic_t exiting = 0;
 static pid_t pid;
 
@@ -179,16 +176,34 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
         env.to_reduce = true;
         break;
     case ARGP_KEY_ARG:
-        if (!first_argument) {
-            first_argument = true;
-            env.command_starting_idx = state->next - 1;
-            filtering_criteria = 'c';
-        }
+        env.command_starting_idx = state->next - 1;
+        state->next = state->argc; /* force argp to stop parsing here */
+        filtering_criteria = 'c';
         break;
     default:
         return ARGP_ERR_UNKNOWN;
     }
     return 0;
+}
+
+char *help_filter(int key, const char *text, void *input) {
+    char *ret;
+
+    switch (key) {
+    case ARGP_KEY_HELP_PRE_DOC:
+        ret = malloc(sizeof(argp_help_predoc));
+        strcpy(ret, argp_help_predoc);
+        break;
+    case ARGP_KEY_HELP_EXTRA:
+        ret = malloc(sizeof(argp_help_extra));
+        strcpy(ret, argp_help_extra);
+        break;
+    default:
+        ret = (char *)text;
+        break;
+    }
+
+    return ret;
 }
 
 bool exists_offset(char **attachment_points, size_t cnt) {
@@ -248,7 +263,8 @@ int main(int argc, char **argv) {
     static const struct argp argp = {
         .options = opts,
         .parser = parse_arg,
-        .doc = argp_program_doc,
+        .args_doc = argp_args_doc,
+        .help_filter = help_filter,
     };
     struct syscalls_bpf *skel = NULL;
     int err;
