@@ -282,8 +282,6 @@ int attach_entry_point_uprobe(struct syscalls_bpf* skel, pid_t pid, char *bin) {
         goto cleanup;
     }
 
-    printf("Entry point: 0x%lx\n", ep);
-
     skel->links.enable_child_process_tracing = bpf_program__attach_uprobe(
         skel->progs.enable_child_process_tracing, false, pid, path, ep
     );
