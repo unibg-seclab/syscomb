@@ -13,8 +13,8 @@
 #include <unistd.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
-#include "syscalls.h"
-#include "syscalls.skel.h"
+#include "config.h"
+#include "enforce.skel.h"
 
 const char *argp_program_version = "syscalls 0.1";
 
@@ -133,7 +133,7 @@ int main(int argc, char **argv) {
 		.parser = parse_arg,
 		.doc = argp_program_doc,
 	};
-	struct syscalls_bpf *obj;
+	struct enforce_bpf *obj;
 	int err = 0;
 	uint32_t zero = 0;
 	uint8_t allow_all_bitmap[NOF_SYSCALLS];
@@ -144,7 +144,7 @@ int main(int argc, char **argv) {
 
 	libbpf_set_print(libbpf_print_fn);
 
-	obj = syscalls_bpf__open_opts(&open_opts);
+	obj = enforce_bpf__open_opts(&open_opts);
 	if (!obj) {
 		fprintf(stderr, "failed to open BPF object\n");
 		return 1;
@@ -166,7 +166,7 @@ int main(int argc, char **argv) {
 		break;
 	}
 
-	err = syscalls_bpf__load(obj);
+	err = enforce_bpf__load(obj);
 	if (err) {
 		fprintf(stderr, "failed to load BPF object: %d\n", err);
 		goto cleanup;
@@ -181,7 +181,7 @@ int main(int argc, char **argv) {
 		goto cleanup;
 	}
 
-	err = syscalls_bpf__attach(obj);
+	err = enforce_bpf__attach(obj);
 	if (err) {
 		fprintf(stderr, "failed to attach BPF programs\n");
 		goto cleanup;
@@ -229,7 +229,7 @@ int main(int argc, char **argv) {
 	}
 
 cleanup:
-	syscalls_bpf__destroy(obj);
+	enforce_bpf__destroy(obj);
 
 	return err != 0;
 }

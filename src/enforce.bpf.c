@@ -6,7 +6,7 @@
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
-#include "syscalls.h"
+#include "config.h"
 
 /* From include/uapi/asm-generic/errno-base.h */
 #define	EPERM		 1	/* Operation not permitted */
