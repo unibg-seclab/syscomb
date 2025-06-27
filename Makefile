@@ -16,7 +16,7 @@ addlicense:
 
 .PHONY: kernelspace
 kernelspace:
-	@ $(MAKE) -C tracing/kernelspace syscalls
+	@ $(MAKE) -C tracing/kernelspace trace
 
 .PHONY: userspace
 userspace:
