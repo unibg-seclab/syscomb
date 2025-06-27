@@ -305,7 +305,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
 
     n = fread(buffer, sizeof(buffer), 1, file);
     if (!n) {
-        err = errno;
+        err = ferror(file);
         fprintf(stderr, "failed to read ELF header from %s: %s\n", path,
                 strerror(err));
         return err;
