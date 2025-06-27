@@ -77,6 +77,20 @@ static struct env {
     int command_starting_idx;
 } env = { .uid = INVALID_UID };
 
+bool exists_offset(char **attachment_points, size_t cnt) {
+    char *sym, *offset;
+
+    for (int i = 0; i < cnt; i++) {
+        sym = strchr(attachment_points[i], ':') + 1;
+        offset = strchr(sym, '+');
+        if (offset) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static error_t parse_arg(int key, char *arg, struct argp_state *state) {
     long pid, uid, duration;
 
@@ -182,24 +196,17 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
         state->next = state->argc; /* force argp to stop parsing here */
         filtering_criteria = 'c';
         break;
+    case ARGP_KEY_END:
+        if (env.mode == STACKING && exists_offset(env.syms, env.num_syms)) {
+            argp_failure(state, 1, 0,
+                         "the use of offset in stacking mode is unsupported");
+            return ARGP_ERR_UNKNOWN;
+        }
+        break;
     default:
         return ARGP_ERR_UNKNOWN;
     }
     return 0;
-}
-
-bool exists_offset(char **attachment_points, size_t cnt) {
-    char *sym, *offset;
-
-    for (int i = 0; i < cnt; i++) {
-        sym = strchr(attachment_points[i], ':') + 1;
-        offset = strchr(sym, '+');
-        if (offset) {
-            return true;
-        }
-    }
-
-    return false;
 }
 
 static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
@@ -259,12 +266,6 @@ int main(int argc, char **argv) {
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
         goto cleanup;
-
-    if (env.mode == STACKING && exists_offset(env.syms, env.num_syms)) {
-        fprintf(stderr, "The use of offset in stacking mode is unsupported\n");
-        err = EINVAL;
-        goto cleanup;
-    }
 
     libbpf_set_print(libbpf_print_fn);
 
