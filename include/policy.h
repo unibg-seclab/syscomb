@@ -42,6 +42,8 @@ struct app_policy {
     uint32_t nof_states;
 };
 
+int get_mode(char *str);
+
 int init_states(struct bpf_map *state_map, uint32_t num);
 
 /*
@@ -51,6 +53,11 @@ int init_states(struct bpf_map *state_map, uint32_t num);
 struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_points,
                               struct bpf_map *state_map, uint32_t nof_states,
                               bool to_reduce);
+
+/*
+ * Import syscall profiles and control-flow information from JSON file
+*/
+struct app_policy *import_policy(char *filepath);
 
 /*
  * Export syscall profiles and control-flow information to JSON file

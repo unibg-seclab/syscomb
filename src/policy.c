@@ -18,6 +18,16 @@
 
 const char *MODE_NAMES[] = { "seccomp", "seccomp-with-flow", "stacking" };
 
+int get_mode(char *str) {
+    for (int i = 0; i < sizeof(MODE_NAMES) / sizeof(*MODE_NAMES); i++) {
+        if (!strncmp(str, MODE_NAMES[i], strlen(MODE_NAMES[i]))) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
 int init_states(struct bpf_map *state_map, uint32_t num) {
     struct app_state empty_state;
     uint32_t state_id;
@@ -351,6 +361,233 @@ void print_policy(struct app_policy *policy) {
             printf("\n");
         }
     }
+}
+
+struct app_policy *import_policy(char *filepath) {
+    FILE *fp;
+    int err, mode;
+    uint64_t fsize;
+    char *json = NULL;
+    size_t n;
+    cJSON *policy = NULL, *binary, *mode_node, *states, *state, *id;
+    cJSON *probe, *path, *symbol, *offset, *syscalls, *syscall, *nexts, *next;
+    uint32_t nof_states, syscall_num;
+    bool *ids = NULL;
+    struct app_policy *app_policy = NULL, *ret = NULL;
+    struct app_state *app_state = NULL;
+
+    fp = fopen(filepath, "r");
+    if(!fp) {
+        goto cleanup;
+    }
+
+    // Retrieve size of the file
+    err = fseek(fp, 0, SEEK_END);
+    if (err) {
+        fprintf(stderr, "failed to move file position indicator: %s\n",
+                strerror(errno));
+        goto cleanup;
+    }
+    fsize = ftell(fp);
+    if (fsize < 0) {
+        fprintf(stderr, "failed to retrieve file size: %s\n", strerror(errno));
+        goto cleanup;
+    }
+    rewind(fp);
+
+    json = malloc(fsize + 1);
+    n = fread(json, fsize, 1, fp);
+    if (!n) {
+        err = ferror(fp);
+        fprintf(stderr, "failed to read profiles from %s: %s\n", filepath,
+                strerror(err));
+        goto cleanup;
+    }
+    json[fsize] = '\0';
+
+    fclose(fp);
+
+    policy = cJSON_Parse(json);
+    if (!policy) {
+        fprintf(stderr, "failed to parse JSON profiles\n");
+        goto cleanup;
+    }
+
+    // Init app policy struct
+    app_policy = malloc(sizeof(*app_policy));
+    memset(app_policy, 0 , sizeof(*app_policy));
+
+    binary = cJSON_GetObjectItemCaseSensitive(policy, "binary" /* OPTIONAL*/);
+    if (binary) {
+        if (!cJSON_IsString(binary)) {
+            fprintf(stderr, "invalid binary\n");
+            goto cleanup;
+        }
+
+        // TODO: When specified use it to match the executed binary
+        app_policy->bin = malloc(strlen(binary->valuestring) + 1);
+        strcpy(app_policy->bin, binary->valuestring);
+    }
+
+    mode_node = cJSON_GetObjectItemCaseSensitive(policy, "mode");
+    if (!cJSON_IsString(mode_node)) {
+        fprintf(stderr, "missing/invalid mode\n");
+        goto cleanup;
+    }
+    mode = get_mode(mode_node->valuestring);
+    if (mode < 0) {
+        fprintf(stderr, "invalid mode: %s\n", mode_node->valuestring);
+        goto cleanup;
+    }
+    app_policy->mode = (enum mode)mode;
+
+    states = cJSON_GetObjectItemCaseSensitive(policy, "states");
+    if (!states) {
+        fprintf(stderr, "missing states\n");
+        goto cleanup;
+    }
+
+    nof_states = cJSON_GetArraySize(states);
+    if (!nof_states) {
+        fprintf(stderr, "empty list of states\n");
+        goto cleanup;
+    }
+    app_policy->nof_states = nof_states;
+
+    // Init bitmap-like array to keep track of available state ids
+    ids = malloc(sizeof(*ids) * nof_states);
+    memset(ids, 0, sizeof(*ids) * nof_states);
+
+    // Init app policy struct fields
+    app_policy->paths = malloc(sizeof(*app_policy->paths) * (nof_states - 1));
+    memset(app_policy->paths, 0, sizeof(*app_policy->paths) * (nof_states - 1));
+    app_policy->syms = malloc(sizeof(*app_policy->syms) * (nof_states - 1));
+    memset(app_policy->syms, 0, sizeof(*app_policy->syms) * (nof_states - 1));
+    app_policy->offsets = malloc(sizeof(*app_policy->offsets) * (nof_states - 1));
+    memset(app_policy->offsets, 0, sizeof(*app_policy->offsets) * (nof_states - 1));
+    app_policy->states = malloc(sizeof(*app_policy->states) * nof_states);
+    memset(app_policy->states, 0, sizeof(*app_policy->states) * nof_states);
+
+    cJSON_ArrayForEach(state, states) {
+        id = cJSON_GetObjectItemCaseSensitive(state, "id");
+        if (!cJSON_IsNumber(id) ||
+                id->valueint < 0 || id->valueint > nof_states - 1) {
+            fprintf(stderr, "missing/invalid state id value\n");
+            goto cleanup;
+        }
+
+        if (ids[id->valueint]) {
+            fprintf(stderr, "multiple entry for state id %d\n", id->valueint);
+            goto cleanup;
+        }
+
+        // Mark presence of the given state id
+        ids[id->valueint] = true;
+
+        probe = cJSON_GetObjectItemCaseSensitive(state, "probe");
+        if (!id->valueint) {
+            // Warn about ignored probe in root state
+            if (probe) {
+                fprintf(stderr, "ignored probe in state %d\n", id->valueint);
+            }
+        } else {
+            // Error out due to missing mandatory probe
+            if (!probe) {
+                fprintf(stderr, "missing probe in state %d\n", id->valueint);
+                goto cleanup;
+            }
+
+            path = cJSON_GetObjectItemCaseSensitive(probe, "path");
+            if (!cJSON_IsString(path)) {
+                fprintf(stderr, "missing path in probe of state %d\n",
+                        id->valueint);
+                goto cleanup;
+            }
+            app_policy->paths[id->valueint - 1] = malloc(strlen(path->valuestring) + 1);
+            strcpy(app_policy->paths[id->valueint - 1], path->valuestring);
+
+            symbol = cJSON_GetObjectItemCaseSensitive(probe, "symbol");
+            if (!cJSON_IsString(symbol)) {
+                fprintf(stderr, "missing symbol in probe of state %d\n",
+                        id->valueint);
+                goto cleanup;
+            }
+            app_policy->syms[id->valueint - 1] = malloc(strlen(symbol->valuestring) + 1);
+            strcpy(app_policy->syms[id->valueint - 1], symbol->valuestring);
+
+            offset = cJSON_GetObjectItemCaseSensitive(probe, "offset" /* OPTIONAL*/);
+            if (offset) {
+                if (!cJSON_IsNumber(offset)) {
+                    fprintf(stderr, "invalid offset in probe of state %d\n",
+                            id->valueint);
+                    goto cleanup;
+                }
+
+                if (mode == STACKING && offset->valueint) {
+                    fprintf(stderr, "the use of offset in stacking mode is "
+                            "unsupported\n");
+                    goto cleanup;
+                }
+
+                app_policy->offsets[id->valueint - 1] = offset->valueint;
+            }
+        }
+
+        syscalls = cJSON_GetObjectItemCaseSensitive(state, "syscalls");
+        if (!syscalls) {
+            fprintf(stderr, "missing syscalls in state %d\n", id->valueint);
+            goto cleanup;
+        }
+
+        app_state = &app_policy->states[id->valueint];
+
+        cJSON_ArrayForEach(syscall, syscalls) {
+            if (cJSON_IsNumber(syscall)) {
+                if (syscall->valueint < 0 || syscall->valueint > NOF_SYSCALLS) {
+                    fprintf(stderr, "unknown syscall %d in state %d\n",
+                            syscall->valueint, id->valueint);
+                    goto cleanup;
+                }
+
+                app_state->syscalls[syscall->valueint] = true;
+            } else if (cJSON_IsString(syscall)) {
+                syscall_num = seccomp_syscall_resolve_name(syscall->valuestring);
+                if (syscall_num < 0) {
+                    fprintf(stderr, "unknown syscall %s in state %d\n",
+                            syscall->valuestring, id->valueint);
+                    goto cleanup;
+                }
+
+                app_state->syscalls[syscall_num] = true;
+            } else {
+                fprintf(stderr, "invalid item in state %d\n", id->valueint);
+                goto cleanup;
+            }
+        }
+
+        nexts = cJSON_GetObjectItemCaseSensitive(state, "next" /* OPTIONAL*/);
+        cJSON_ArrayForEach(next, nexts) {
+            if (!cJSON_IsNumber(next) ||
+                    next->valueint < 0 || next->valueint > nof_states - 1) {
+                fprintf(stderr, "invalid next id in state %d\n", id->valueint);
+                goto cleanup;
+            }
+
+            app_state->next[next->valueint] = true;
+        }
+    }
+
+ret = app_policy;
+
+cleanup:
+    free(json);
+    cJSON_Delete(policy);
+    if (!ret) {
+        free_policy(app_policy);
+    }
+    free(ids);
+
+    return ret;
 }
 
 void export_policy(struct app_policy *app_policy, char *filepath) {

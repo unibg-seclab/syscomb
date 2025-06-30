@@ -93,6 +93,7 @@ bool exists_offset(char **attachment_points, size_t cnt) {
 
 static error_t parse_arg(int key, char *arg, struct argp_state *state) {
     long pid, uid, duration;
+    int mode;
 
     switch (key) {
     case 'd':
@@ -173,17 +174,12 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
 
         break;
     case 'm':
-        if (!strncmp(arg, "seccomp", sizeof("seccomp"))) {
-            env.mode = SECCOMP;
-        } else if (!strncmp(arg, "seccomp-with-flow",
-                            sizeof("seccomp-with-flow"))) {
-            env.mode = SECCOMP_WITH_FLOW;
-        } else if (!strncmp(arg, "stacking", sizeof("stacking"))) {
-            env.mode = STACKING;
-        } else {
+        mode = get_mode(arg);
+        if (mode < 0) {
             fprintf(stderr, "Invalid mode %s\n", arg);
             argp_usage(state);
         }
+        env.mode = (enum mode)mode;
         break;
     case 'o':
         env.output = arg;

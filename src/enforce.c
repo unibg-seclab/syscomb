@@ -15,11 +15,12 @@
 #include <bpf/bpf.h>
 #include "config.h"
 #include "enforce.skel.h"
+#include "policy.h"
 #include "utils.h"
 
 const char *argp_program_version = "enforce 0.1";
 
-static const char argp_args_doc[] = "PROFILES [--] [COMMAND...]";
+static const char argp_args_doc[] = "PROFILES_PATH [--] [COMMAND...]";
 
 static const char argp_program_doc[] =
     "\n"
@@ -58,6 +59,7 @@ static struct env {
     uid_t uid;
     bool verbose;
     bool keep_root;
+    char *profiles_path;
     int command_starting_idx;
 } env = { .uid = INVALID_UID };
 
@@ -105,9 +107,19 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
         filtering_criteria = 'u';
         break;
     case ARGP_KEY_ARG:
-        env.command_starting_idx = state->next - 1;
-        state->next = state->argc; /* force argp to stop parsing here */
-        filtering_criteria = 'c';
+        if (!env.profiles_path) {
+            env.profiles_path = arg;
+        } else {
+            env.command_starting_idx = state->next - 1;
+            state->next = state->argc; /* force argp to stop parsing here */
+            filtering_criteria = 'c';
+        }
+        break;
+    case ARGP_KEY_END:
+        if (env.profiles_path == NULL) {
+            argp_failure(state, 1, 0, "missing required PROFILES_PATH argument");
+            return ARGP_ERR_UNKNOWN;
+        }
         break;
     default:
         return ARGP_ERR_UNKNOWN;
@@ -163,6 +175,7 @@ int main(int argc, char **argv) {
     };
     struct enforce_bpf *skel = NULL;
     int err = 0;
+    struct app_policy *policy = NULL;
     uint32_t zero = 0;
     uint8_t allow_all_bitmap[NOF_SYSCALLS];
     uid_t original_uid, original_gid;
@@ -203,6 +216,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "failed to load BPF object: %s\n", strerror(err));
         goto cleanup;
     }
+
+    policy = import_policy(env.profiles_path);
 
     // Initialize syscalls map with an allow all bitmap for key = 0
     memset(allow_all_bitmap, 1, NOF_SYSCALLS);
@@ -286,6 +301,7 @@ int main(int argc, char **argv) {
 
 cleanup:
     enforce_bpf__destroy(skel);
+    free_policy(policy);
 
     return err;
 }
