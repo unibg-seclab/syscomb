@@ -20,7 +20,7 @@ const char *MODE_NAMES[] = { "seccomp", "seccomp-with-flow", "stacking" };
 
 int get_mode(char *str) {
     for (int i = 0; i < sizeof(MODE_NAMES) / sizeof(*MODE_NAMES); i++) {
-        if (!strncmp(str, MODE_NAMES[i], strlen(MODE_NAMES[i]))) {
+        if (!strncmp(str, MODE_NAMES[i], strlen(MODE_NAMES[i]) + 1)) {
             return i;
         }
     }
