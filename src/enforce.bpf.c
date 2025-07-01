@@ -20,6 +20,7 @@ const volatile pid_t targ_tgid = 0;
 const volatile uid_t targ_uid = INVALID_UID;
 const volatile bool wait_comm_init = 0;
 
+const volatile int action = 0;
 const volatile int mode = 0;
 
 __u64 target_task_id = 0;
@@ -589,7 +590,17 @@ void BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
         if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS && !syscalls[syscall_id]) {
             bpf_printk("Syscall filter violation: syscall %d", syscall_id);
             // bpf_override_return(regs, -EPERM); /* only available in kprobes */
-            // bpf_send_signal_thread(SIGKILL);
+
+            switch(action) {
+            case LOG:
+                break;
+            case KILL_PROCESS:
+                bpf_send_signal(SIGKILL);
+                break;
+            case KILL_THREAD:
+                bpf_send_signal_thread(SIGKILL);
+                break;
+            }
         }
     }
 }

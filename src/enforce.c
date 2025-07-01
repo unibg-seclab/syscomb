@@ -36,6 +36,7 @@ static const char argp_program_doc[] =
     "";
 
 static const struct argp_option opts[] = {
+    { "action", 'a', "ACTION", 0, "Action: audit, kill-process, kill-thread (default)" },
     { "keep-root-perm", 'k', NULL, 0, "Keep root permissions" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
     { "pid", 'p', "PID", 0, "Process ID to trace" },
@@ -58,16 +59,26 @@ static struct env {
     pid_t pid;
     pid_t tid;
     uid_t uid;
-    bool verbose;
-    bool keep_root;
-    char *profiles_path;
     int command_starting_idx;
-} env = { .uid = INVALID_UID };
+    bool keep_root;
+    enum action action;
+    char *profiles_path;
+    bool verbose;
+} env = { .uid = INVALID_UID, .action = KILL_THREAD };
 
 static error_t parse_arg(int key, char *arg, struct argp_state *state) {
+    int action;
     long pid, uid;
 
     switch (key) {
+    case 'a':
+        action = get_action(arg);
+        if (action < 0) {
+            fprintf(stderr, "Invalid action %s\n", arg);
+            argp_usage(state);
+        }
+        env.action = (enum action)action;
+        break;
     case 'k':
         env.keep_root = true;
         break;
@@ -236,7 +247,8 @@ int main(int argc, char **argv) {
         break;
     }
 
-    // Initialize mode of operation
+    // Initialize action and mode of operation
+    skel->rodata->action = env.action;
     skel->rodata->mode = policy->mode;
 
     // Set syscall map size equal to the number of application states

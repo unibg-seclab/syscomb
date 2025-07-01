@@ -16,16 +16,29 @@
 #include "utils.h"
 #include "policy.h"
 
-const char *MODE_NAMES[] = { "seccomp", "seccomp-with-flow", "stacking" };
+const char *ACTION_NAMES[] = { "log", "kill-process", "kill-thread", NULL };
+const char *MODE_NAMES[] = { "seccomp", "seccomp-with-flow", "stacking", NULL };
 
-int get_mode(char *str) {
-    for (int i = 0; i < sizeof(MODE_NAMES) / sizeof(*MODE_NAMES); i++) {
-        if (!strncmp(str, MODE_NAMES[i], strlen(MODE_NAMES[i]) + 1)) {
+int find(const char *strs[], char *str) {
+    int i = 0;
+
+    while (strs[i]) {
+        if (!strncmp(str, strs[i], strlen(strs[i]) + 1)) {
             return i;
         }
+
+        i++;
     }
 
     return -1;
+}
+
+int get_action(char *str) {
+    return find(ACTION_NAMES, str);
+}
+
+int get_mode(char *str) {
+    return find(MODE_NAMES, str);
 }
 
 int init_empty_states(struct bpf_map *state_map, uint32_t num) {

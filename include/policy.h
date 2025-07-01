@@ -9,6 +9,14 @@
 #include "config.h"
 
 /*
+ * Actions supported by the enforcer on violation of the syscall filters:
+ * - log: log the event
+ * - kill-process: terminate the process (i.e., all threads in the thread group)
+ * - kill-thread: terminate the thread that made the system call
+*/
+enum action { LOG, KILL_PROCESS, KILL_THREAD };
+
+/*
  * Modes of operation supported by the tracer:
  * - seccomp: syscall filters follow a sequential order such that by moving
  *   foreward we can never reach a state with more permissions that the previous
@@ -41,6 +49,8 @@ struct app_policy {
     struct app_state *states;
     uint32_t nof_states;
 };
+
+int get_action(char *str);
 
 int get_mode(char *str);
 
