@@ -212,6 +212,51 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
     return vfprintf(stderr, format, args);
 }
 
+int attach_trace_uprobes(struct trace_bpf* skel, pid_t pid,
+                         char **attachment_points, size_t cnt,
+                         bool is_stacking) {
+    int err = 0;
+    char *paths[cnt];
+    char *syms[cnt];
+    size_t offsets[cnt];
+
+    for (int i = 0; i < cnt; i++) {
+        paths[i] = NULL;
+    }
+
+    // Split binary paths, symbols, and offsets
+    err = get_paths_syms_and_offsets(attachment_points, cnt, paths, syms,
+                                     offsets);
+    if (err) {
+        goto cleanup;
+    }
+
+    if (is_stacking) {
+        // Attach uprobe implementing stacking state transition of the
+        // application
+        err = attach_uprobes(skel->progs.trigger_enter_state_transition,
+                             skel->progs.trigger_exit_state_transition,
+                             pid, paths, syms, offsets, cnt,
+                             &skel->links.trigger_enter_state_transition,
+                             &skel->links.trigger_exit_state_transition);
+        goto cleanup;
+    }
+
+    // Attach uprobe implementing seccomp-like state transition of the
+    // application
+    err = attach_uprobes(skel->progs.trigger_state_transition, NULL, pid, paths,
+                         syms, offsets, cnt,
+                         &skel->links.trigger_state_transition, NULL);
+
+cleanup:
+    for (int i = 0; i < cnt; i++) {
+        free(paths[i]); // memory allocated by realpath
+        free(syms[i]);
+    }
+
+    return err;
+}
+
 static void sig_int(int signo) {
     int err;
 
@@ -310,7 +355,7 @@ int main(int argc, char **argv) {
 
     // Initialize bitmap-like arrays encoding syscalls for all application
     // states
-    err = init_states(skel->maps.state_map, nof_states);
+    err = init_empty_states(skel->maps.state_map, nof_states);
     if (err) {
         err = -err;
         goto cleanup;
@@ -321,7 +366,12 @@ int main(int argc, char **argv) {
 
         // Attach entry point uprobe
         // TODO: Limit attachment to the child process
-        err = attach_entry_point_uprobe(skel, -1 /* all pids */, bin);
+        err = attach_entry_point_uprobe(
+            skel->progs.enable_child_process_tracing,
+            -1 /* all pids */,
+            bin,
+            &skel->links.enable_child_process_tracing
+        );
         if (err) {
             fprintf(stderr, "failed to attach entry point uprobe\n");
             goto cleanup;
@@ -331,8 +381,8 @@ int main(int argc, char **argv) {
     // Attach state transition uprobes to all processes
     // Unfortunately this is necessary if we want to support state transitions
     // also on child processes of the inital tracee
-    err = attach_uprobes(skel, -1 /* all pids */, env.syms, env.num_syms,
-                         (env.mode == STACKING));
+    err = attach_trace_uprobes(skel, -1 /* all pids */, env.syms, env.num_syms,
+                               (env.mode == STACKING));
     if (err) {
         fprintf(stderr, "failed to attach state transition uprobes\n");
         goto cleanup;

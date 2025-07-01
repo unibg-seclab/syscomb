@@ -44,7 +44,9 @@ struct app_policy {
 
 int get_mode(char *str);
 
-int init_states(struct bpf_map *state_map, uint32_t num);
+int init_empty_states(struct bpf_map *state_map, uint32_t num);
+
+int init_states(struct bpf_map *state_map, struct app_policy *policy);
 
 /*
  * Read eBPF map to construct the syscall profiles and recover the control-flow

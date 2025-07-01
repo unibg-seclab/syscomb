@@ -76,8 +76,7 @@ void BPF_UPROBE(attach_tracer) {
 /*
  * Add task to the tracee task set (seccomp mode)
 */
-static __always_inline u32 *add_seccomp_tracee(struct task_struct *task,
-                                               u32 *state_id) {
+static u32 *add_seccomp_tracee(struct task_struct *task, u32 *state_id) {
     u32 root_state_id = 0;
 
     if (!state_id) {
@@ -91,8 +90,8 @@ static __always_inline u32 *add_seccomp_tracee(struct task_struct *task,
 /*
  * Add task to the tracee task set (stacking mode)
 */
-static __always_inline u32 *add_stacking_tracee(struct task_struct *task,
-                                                struct task_struct *parent) {
+static u32 *add_stacking_tracee(struct task_struct *task,
+                                struct task_struct *parent) {
     u32 zero = 0;
     u32 *stack_head, *parent_stack_head;
     struct stack *stack, *parent_stack, tmp;
@@ -141,9 +140,8 @@ static __always_inline u32 *add_stacking_tracee(struct task_struct *task,
 /*
  * Add task to the tracee task set
 */
-static __always_inline u32 *add_tracee(struct task_struct *task,
-                                            struct task_struct *parent,
-                                            u32 *state_id) {
+static u32 *add_tracee(struct task_struct *task, struct task_struct *parent,
+                       u32 *state_id) {
 
     if (!is_stacking) {
         return add_seccomp_tracee(task, state_id);
@@ -206,7 +204,7 @@ int BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
  *
  * NOTE: Disabling tracing on task exit is not necessary since when a task is
  * deleted, the entry for that task is automatically removed.
- * 
+ *
  * See: https://docs.ebpf.io/linux/map-type/BPF_MAP_TYPE_TASK_STORAGE/
 */
 
@@ -295,7 +293,7 @@ int trigger_state_transition(struct pt_regs *ctx) {
 
         return 0;
     }
-    
+
     if (to_trace(task->pid, task->tgid)) {
         next_state_id = bpf_get_attach_cookie(ctx) + 1;
         success = add_seccomp_tracee(task, &next_state_id);
@@ -461,7 +459,6 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
                 // When tracing a child process the application state stack is
                 // complete. So, popping the root state is a critical error
                 bpf_printk("Flow integrity error: exiting root state");
-                // TODO: Kill process (?)
                 return 1;
             } else {
                 // When tracing an existing process, we cannot make assumptions

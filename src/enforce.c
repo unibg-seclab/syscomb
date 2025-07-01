@@ -16,6 +16,7 @@
 #include "config.h"
 #include "enforce.skel.h"
 #include "policy.h"
+#include "uprobes.h"
 #include "utils.h"
 
 const char *argp_program_version = "enforce 0.1";
@@ -134,6 +135,31 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
     return vfprintf(stderr, format, args);
 }
 
+int attach_enforce_uprobes(struct enforce_bpf* skel, pid_t pid,
+                           struct app_policy *policy) {
+    int err = 0;
+
+    if (policy->mode == STACKING) {
+        // Attach uprobe implementing stacking state transition of the
+        // application
+        err = attach_uprobes(skel->progs.trigger_enter_state_transition,
+                             skel->progs.trigger_exit_state_transition,
+                             pid, policy->paths, policy->syms, policy->offsets,
+                             policy->nof_states - 1,
+                             &skel->links.trigger_enter_state_transition,
+                             &skel->links.trigger_exit_state_transition);
+    } else {
+        // Attach uprobe implementing seccomp-like state transition of the
+        // application
+        err = attach_uprobes(skel->progs.trigger_state_transition, NULL, pid,
+                             policy->paths, policy->syms, policy->offsets,
+                             policy->nof_states - 1,
+                             &skel->links.trigger_state_transition, NULL);
+    }
+
+    return err;
+}
+
 static void sig_int(int signo) {
     int err;
 
@@ -176,13 +202,13 @@ int main(int argc, char **argv) {
     struct enforce_bpf *skel = NULL;
     int err = 0;
     struct app_policy *policy = NULL;
-    uint32_t zero = 0;
-    uint8_t allow_all_bitmap[NOF_SYSCALLS];
     uid_t original_uid, original_gid;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
         goto cleanup;
+
+    policy = import_policy(env.profiles_path);
 
     libbpf_set_print(libbpf_print_fn);
 
@@ -210,6 +236,17 @@ int main(int argc, char **argv) {
         break;
     }
 
+    // Initialize mode of operation
+    skel->rodata->mode = policy->mode;
+
+    // Set syscall map size equal to the number of application states
+    err = bpf_map__set_max_entries(skel->maps.state_map, policy->nof_states);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to set syscall map size: %s\n", strerror(err));
+        goto cleanup;
+    }
+
     err = enforce_bpf__load(skel);
     if (err) {
         err = -err;
@@ -217,16 +254,34 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    policy = import_policy(env.profiles_path);
-
-    // Initialize syscalls map with an allow all bitmap for key = 0
-    memset(allow_all_bitmap, 1, NOF_SYSCALLS);
-    err = bpf_map__update_elem(skel->maps.syscall_filters_map, &zero,
-                               sizeof(uint32_t), allow_all_bitmap, NOF_SYSCALLS, BPF_ANY);
+    // Initialize syscalls map
+    err = init_states(skel->maps.state_map, policy);
     if (err) {
         err = -err;
-        fprintf(stderr, "failed to initialize syscalls map: %s\n",
-                strerror(err));
+        goto cleanup;
+    }
+
+    if (filtering_criteria == 'c') {
+        // Attach entry point uprobe
+        // TODO: Limit attachment to the child process
+        err = attach_entry_point_uprobe(
+            skel->progs.enable_child_process_tracing,
+            -1 /* all pids */,
+            argv[env.command_starting_idx],
+            &skel->links.enable_child_process_tracing
+        );
+        if (err) {
+            fprintf(stderr, "failed to attach entry point uprobe\n");
+            goto cleanup;
+        }
+    }
+
+    // Attach state transition uprobes to all processes
+    // Unfortunately this is necessary if we want to support state transitions
+    // also on child processes of the inital tracee
+    err = attach_enforce_uprobes(skel, -1 /* all pids */, policy);
+    if (err) {
+        fprintf(stderr, "failed to attach state transition uprobes\n");
         goto cleanup;
     }
 

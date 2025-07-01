@@ -7,6 +7,7 @@
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 #include "config.h"
+#include "policy.h"
 
 /* From include/uapi/asm-generic/errno-base.h */
 #define EPERM 1 /* Operation not permitted */
@@ -16,27 +17,57 @@
 
 const volatile pid_t targ_pid = 0;
 const volatile pid_t targ_tgid = 0;
-const volatile uid_t targ_uid = 0;
+const volatile uid_t targ_uid = INVALID_UID;
 const volatile bool wait_comm_init = 0;
-const volatile __u32 zero = 0;
+
+const volatile int mode = 0;
 
 __u64 target_task_id = 0;
-bool enable_comm_tracing = false;
 
+/*
+ * Keep track of the tasks to trace.
+ * Depending on the mode of operation, the value corresponds to:
+ * - a reference to the syscall filter (i.e., an identifier of the current
+ *   application state) for seccomp mode
+ * - the head of the syscall filter stack for stacking mode
+*/
 struct {
     __uint(type, BPF_MAP_TYPE_TASK_STORAGE);
     __uint(map_flags, (BPF_F_NO_PREALLOC));
-    __type(key, __u32);
-    __type(value, __u32);
-    __uint(max_entries, 0);
-} task_to_syscall_filter_map SEC(".maps");
+    __type(key, int);
+    __type(value, u32);
+} tracee_map SEC(".maps");
 
+/*
+ * Wrapper structure necessary to inform the verifier about the use of an array
+ * to hold the stack of the application state identifiers
+*/
+struct stack {
+    // TODO: Avoid consuming the stack with recursive state transitioning
+    // functions by keeping a counter of their consecutive invocations
+    u32 state_ids[MAX_STACK_DEPTH];
+};
+
+/*
+ * Stack holding the syscall profile identifiers
+*/
+struct {
+    __uint(type, BPF_MAP_TYPE_TASK_STORAGE);
+    __uint(map_flags, (BPF_F_NO_PREALLOC));
+    __type(key, int);
+    __type(value, struct stack);
+} stack_map SEC(".maps");
+
+/*
+ * Keep information about the application states (i.e., syscalls and next
+ * possible states)
+*/
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
-    __type(key, __u32);
-    __type(value, __u8[NOF_SYSCALLS]);
-    __uint(max_entries, 1 /* placeholder */);
-} syscall_filters_map SEC(".maps");
+    __type(key, u32);
+    __type(value, struct app_state);
+    __uint(max_entries, 0 /* placeholder */);
+} state_map SEC(".maps");
 
 /*
  * Get PID of the child process
@@ -47,96 +78,160 @@ void BPF_UPROBE(attach_tracer) {
 }
 
 /*
- * Enable tracing after the execution of execve for the child process finishes
- * successfully
+ * Add task to the tracee task set (seccomp mode)
 */
-int do_sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
+static __always_inline u32 *add_seccomp_tracee(struct task_struct *task,
+                                               u32 *state_id) {
+    u32 root_state_id = 0;
+
+    if (!state_id) {
+        state_id = &root_state_id;
+    }
+
+    return bpf_task_storage_get(&tracee_map, task, state_id,
+                                BPF_LOCAL_STORAGE_GET_F_CREATE);
+}
+
+/*
+ * Add task to the tracee task set (stacking mode)
+*/
+static __always_inline u32 *add_stacking_tracee(struct task_struct *task,
+                                                struct task_struct *parent) {
+    u32 zero = 0;
+    u32 *stack_head, *parent_stack_head;
+    struct stack *stack, *parent_stack, tmp;
+
+    if (!parent) {
+        // New tracee
+        // Init stack with root state
+        stack_head = bpf_task_storage_get(&tracee_map, task, &zero,
+                                          BPF_LOCAL_STORAGE_GET_F_CREATE);
+        tmp.state_ids[0] = 0;
+        stack = bpf_task_storage_get(&stack_map, task, &tmp,
+                                     BPF_LOCAL_STORAGE_GET_F_CREATE);
+        if (!stack_head || !stack) {
+            return NULL;
+        }
+
+        return stack_head;
+    }
+
+    // Inherit stack from the parent
+
+    // NOTE: This happens when the parent task executes fork/clone
+    // syscalls, so we can safely copy the parent stack without
+    // concurrency issues
+
+    // Get parent stack
+    parent_stack_head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    parent_stack = bpf_task_storage_get(&stack_map, parent, NULL, 0);
+    if (!parent_stack || parent_stack_head) {
+        return NULL;
+    }
+
+    // Copy parent stack
+    stack_head = bpf_task_storage_get(&tracee_map, task,
+                                      parent_stack_head,
+                                      BPF_LOCAL_STORAGE_GET_F_CREATE);
+    stack = bpf_task_storage_get(&stack_map, task, parent_stack,
+                                 BPF_LOCAL_STORAGE_GET_F_CREATE);
+    if (!stack_head || !stack) {
+        return NULL;
+    }
+
+    return stack_head;
+}
+
+/*
+ * Add task to the tracee task set
+*/
+static __always_inline u32 *add_tracee(struct task_struct *task,
+                                       struct task_struct *parent,
+                                       u32 *state_id) {
+
+    if (mode == SECCOMP || mode == SECCOMP_WITH_FLOW) {
+        return add_seccomp_tracee(task, state_id);
+    }
+
+    return add_stacking_tracee(task, parent);
+}
+
+/*
+ * Enable tracing at the entry point of the child process
+*/
+SEC("uprobe")
+int enable_child_process_tracing() {
+    struct task_struct *task;
     __u64 task_id;
     void *success;
 
     if (wait_comm_init && target_task_id) {
-        task_id = bpf_get_current_pid_tgid();
-        if (target_task_id == task_id && !ctx->ret) {
-            enable_comm_tracing = true;
-            // Mark current task as subject to the syscall filter
-            struct task_struct *task = bpf_get_current_task_btf();
-            success = bpf_task_storage_get(&task_to_syscall_filter_map, task,
-                                           (void *) &zero,
-                                           BPF_LOCAL_STORAGE_GET_F_CREATE);
+        task = bpf_get_current_task_btf();
+        task_id = ((u64)task->tgid << 32) + task->pid;
+        if (target_task_id == task_id) {
+            // Mark current task as a tracee
+            success = add_tracee(task, NULL, NULL);
             if (!success) {
-                bpf_printk("Error marking task as subject to the syscall filtering");
+                bpf_printk("Error adding task to the tracee task set");
+                return 1;
             }
+
+            // Clean target task to avoid tracing other tasks with the same
+            // task identifier when the tracee exits (very unlikely, but still
+            // possible)
+            target_task_id = 0;
         }
     }
     return 0;
-}
-
-SEC("tracepoint/syscalls/sys_exit_execve")
-int tracepoint__syscalls__sys_exit_execve(struct trace_event_raw_sys_exit *ctx) {
-    return do_sys_exit_execve(ctx);
-}
-
-SEC("tracepoint/syscalls/sys_exit_execveat")
-int tracepoint__syscalls__sys_exit_execveat(struct trace_event_raw_sys_exit *ctx) {
-    return do_sys_exit_execve(ctx);
 }
 
 /*
  * Inherit tracee status from the parent task
 */
 SEC("tp_btf/sched_process_fork")
-void BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
-              struct task_struct *child) {
-    void *is_tracee;
-    __u64 parent_id, child_id;
-    void *success;
+int BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
+             struct task_struct *child) {
+    u32 *num /* state id / stack head */, *success;
 
-    is_tracee = bpf_task_storage_get(&task_to_syscall_filter_map, parent, NULL, 0);
-    if (is_tracee) {
-        success = bpf_task_storage_get(&task_to_syscall_filter_map, child,
-                                       (void *) &zero,
-                                       BPF_LOCAL_STORAGE_GET_F_CREATE);
+    num = bpf_task_storage_get(&tracee_map, parent, NULL, 0);
+    if (num /* is tracee */) {
+        success = add_tracee(child, parent, num);
         if (!success) {
-            bpf_printk("Error marking task as subject to the syscall filtering");
+            bpf_printk("Error adding task to the tracee task set");
+            return 1;
         }
     }
+
+    return 0;
 }
 
 /*
- * Disable tracing of the current task. It is used on process exit to free
- * any tracing configuration associated with the pid of the process.
+ * Cleanup tracee task
+ *
+ * NOTE: Disabling tracing on task exit is not necessary since when a task is
+ * deleted, the entry for that task is automatically removed.
+ *
+ * See: https://docs.ebpf.io/linux/map-type/BPF_MAP_TYPE_TASK_STORAGE/
 */
-SEC("tp_btf/sched_process_exit")
-void BPF_PROG(tracepoint__sched__sched_process_exit, struct task_struct *task) {
-    __u32 *idx = bpf_task_storage_get(&task_to_syscall_filter_map, task, NULL, 0);
-    if (idx) {
-        long err = bpf_task_storage_delete(&task_to_syscall_filter_map, task);
-        if (err) {
-            bpf_printk("Error removing task from the task set subject to the syscall filter");
-        }
-    }
-}
 
 static __always_inline bool valid_uid(uid_t uid) {
     return uid != INVALID_UID;
 }
 
-static __always_inline bool to_trace(__u64 task_id) {
-    __u32 tgid, pid, uid;
-    /* use kernel terminology here for tgid/pid: */
-    tgid = task_id >> 32;
-    pid = task_id;
+static bool to_trace(pid_t pid, pid_t tgid) {
+    uid_t uid;
 
     /* filters */
-    if (wait_comm_init && (!target_task_id || target_task_id != task_id ||
-            !enable_comm_tracing))
+    if (wait_comm_init)
+        // When running the tracee as a child process we activate tracing
+        // after the successful execution of execve
         return false;
     if (targ_tgid && targ_tgid != tgid)
         return false;
     if (targ_pid && targ_pid != pid)
         return false;
     if (valid_uid(targ_uid)) {
-        uid = (__u32)bpf_get_current_uid_gid();
+        uid = (uid_t)bpf_get_current_uid_gid();
         if (targ_uid != uid) {
             return false;
         }
@@ -144,29 +239,337 @@ static __always_inline bool to_trace(__u64 task_id) {
     return true;
 }
 
-static __always_inline int get_current_syscall_bitmap(__u8** syscalls) {
+/*
+ * Check validity of the application state transition
+*/
+static int is_valid_transition(u32 from, u32 to) {
+    struct app_state *state;
+
+    state = bpf_map_lookup_elem(&state_map, &from);
+    if (!state) {
+        bpf_printk("Error retrieving application state");
+        return 0;
+    }
+
+    if (to >= MAX_STATES) {
+        bpf_printk("Error state identifier exceeds the maximum number of "
+                   "states");
+        return 0;
+    }
+
+    return state->next[to];
+}
+
+// TODO: Consider killing tasks affected by a flow integrity violation
+
+/*
+ * Generic trigger representing a one-way application state transition (i.e.,
+ * the need to store syscalls in a separate filter).
+ *
+ * By allowing the application state to only move foreward (i.e., from lower
+ * to higher state identifiers) we can then replicate the expected behavior of
+ * seccomp. Specifically, we can enforce syscall filters that go from broader
+ * to stricter never allowing to acquire privileges by moving to the next filter
+*/
+SEC("uprobe.multi")
+// SEC("uprobe")
+int trigger_state_transition(struct pt_regs *ctx) {
     struct task_struct *task = bpf_get_current_task_btf();
-    __u32 *idx = bpf_task_storage_get(&task_to_syscall_filter_map, task, NULL, 0);
-    if (idx) {
-        *syscalls = bpf_map_lookup_elem(&syscall_filters_map, idx);
-        if (*syscalls) {
-            return 0;
+    u32 *state_id, next_state_id, *success;
+    int err;
+
+    state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    if (state_id /* is tracee */) {
+        next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
+
+        if (next_state_id > *state_id) {
+#ifdef DEBUG
+            bpf_printk("Transitioning application state from %d to %d",
+                       *state_id, next_state_id);
+#endif /* DEBUG */
+
+            if (mode == SECCOMP_WITH_FLOW &&
+                    !is_valid_transition(*state_id, next_state_id)) {
+                if (wait_comm_init || *state_id /* not root state */) {
+                    bpf_printk("Flow integrity violation: invalid transition "
+                               "from %d to %d", *state_id, next_state_id);
+                    return 1;
+                } else {
+                    bpf_printk("Flow integrity warning: invalid transition "
+                               "from 0 to %d", next_state_id);
+                }
+            }
+
+            *state_id = next_state_id;
+        }
+
+        return 0;
+    }
+
+    if (to_trace(task->pid, task->tgid)) {
+        next_state_id = bpf_get_attach_cookie(ctx) + 1;
+        success = add_seccomp_tracee(task, &next_state_id);
+        if (!success) {
+            bpf_printk("Error adding task to the tracee task set");
+            return 1;
+        }
+
+#ifdef DEBUG
+        bpf_printk("Initializing application state to %d", next_state_id);
+#endif /* DEBUG */
+
+        return 0;
+    }
+
+    return 0;
+}
+
+
+/*
+ * Push next state on top of the current task stack
+*/
+static int push(struct task_struct *task, u32 *head, u32 state_id) {
+    struct stack *stack = bpf_task_storage_get(&stack_map, task, NULL, 0);
+    if (!stack) {
+        bpf_printk("Error retrieving stack");
+        return 1;
+    }
+
+    if (!head || *head >= MAX_STACK_DEPTH - 1) {
+        bpf_printk("Error inserting application state into the stack");
+        return 1;
+    }
+
+    stack->state_ids[*head + 1] = state_id;
+    (*head)++;
+
+    return 0;
+}
+
+/*
+ * Peek state on top of the current task stack
+*/
+static u32 *peek(struct task_struct *task, u32 head) {
+    struct stack *stack;
+
+    // Retrieve stack
+    stack = bpf_task_storage_get(&stack_map, task, NULL, 0);
+    if (!stack) {
+        bpf_printk("Error retrieving stack");
+        return NULL;
+    }
+
+    if (head >= MAX_STACK_DEPTH) {
+        bpf_printk("Error reading application state from overfull stack");
+        return NULL;
+    }
+
+    return &stack->state_ids[head];
+}
+
+/*
+ * Generic trigger activating a new application state associated with the
+ * scope of the function.
+ *
+ * This allows us to enforce tighter syscalls filters bound to specific
+ * functions, but does not replicate the expected behavior of seccomp. Indeed,
+ * on function exit, we go back to the previous filter
+*/
+SEC("uprobe.multi")
+// SEC("uprobe")
+int trigger_enter_state_transition(struct pt_regs *ctx) {
+    struct task_struct *task = bpf_get_current_task_btf();
+    u32 *head, *state_id, next_state_id;
+    int err;
+
+    head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    if (head /* is tracee */) {
+        state_id = peek(task, *head);
+        if (!state_id) {
+            bpf_printk("Error peeking state on top of the stack");
+            return 1;
+        }
+
+        next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
+
+        if (!is_valid_transition(*state_id, next_state_id)) {
+            if (wait_comm_init || *state_id /* not root state */) {
+                bpf_printk("Flow integrity violation: invalid transition from "
+                           "%d to %d", *state_id, next_state_id);
+                return 1;
+            } else {
+                bpf_printk("Flow integrity warning: invalid transition from 0 "
+                           "to %d", next_state_id);
+            }
+        }
+
+        err = push(task, head, next_state_id);
+        if (err) {
+            bpf_printk("Error pushing state on top of the stack");
+            return 1;
+        }
+
+#ifdef DEBUG
+        bpf_printk("Entering %d", next_state_id);
+#endif /* DEBUG */
+
+        return 0;
+    }
+
+    if (to_trace(task->pid, task->tgid)) {
+        // Init application state to the root state
+        head = add_stacking_tracee(task, NULL);
+        if (!head) {
+            bpf_printk("Error adding task to the tracee task set");
+            return 1;
+        }
+
+        next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
+
+        // Since the source state is unknown and we assume it equal to the root
+        // state, we skip the validation of the current transition
+
+        err = push(task, head, next_state_id);
+        if (err) {
+            bpf_printk("Error pushing state on top of the stack");
+            return 1;
+        }
+
+#ifdef DEBUG
+        bpf_printk("Entering %d", next_state_id);
+#endif /* DEBUG */
+
+        return 0;
+    }
+
+    return 0;
+}
+
+/*
+ * Generic trigger exiting the application state associated with the scope of
+ * the function.
+ *
+ * This allows us to enforce tighter syscalls filters bound to specific
+ * functions, but does not replicate the expected behavior of seccomp. Indeed,
+ * on function exit, we go back to the previous filter
+*/
+SEC("uretprobe.multi")
+// SEC("uretprobe")
+int trigger_exit_state_transition(struct pt_regs *ctx) {
+    struct task_struct *task = bpf_get_current_task_btf();
+    u32 *head, *state_id, *next_state_id, *success;
+    int err;
+
+    head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    if (head /* is tracee */) {
+        state_id = peek(task, *head);
+        if (!state_id) {
+            bpf_printk("Error peeking state on top of the stack");
+            return 1;
+        }
+
+        if (*state_id == 0 /* root state */) {
+            if (wait_comm_init) {
+                // When tracing a child process the application state stack is
+                // complete. So, popping the root state is a critical error
+                bpf_printk("Flow integrity violation: exiting root state");
+                return 1;
+            } else {
+                // When tracing an existing process, we cannot make assumptions
+                // on the correctness of our application state stack. So, we
+                // only warn the user
+                bpf_printk("Flow integrity warning: exiting unexpected "
+                           "application state %d (assume going back to 0)",
+                           bpf_get_attach_cookie(ctx) + 1);
+                return 0;
+            }
+        }
+
+        if (*state_id && *state_id != bpf_get_attach_cookie(ctx) + 1) {
+            bpf_printk("Flow integrity violation: application state mismatch");
+            return 1;
+        }
+
+        // Pop state from the stack if and only if flow integrity check
+        // are passed
+        (*head)--;
+
+        next_state_id = peek(task, *head);
+        if (!next_state_id) {
+            bpf_printk("Error peeking state on top of the stack");
+            return 1;
+        }
+
+        if (!is_valid_transition(*state_id, *next_state_id)) {
+            if (wait_comm_init || *next_state_id /* not root state */) {
+                bpf_printk("Flow integrity violation: invalid transition from "
+                           "%d to %d", *state_id, *next_state_id);
+                return 1;
+            } else {
+                bpf_printk("Flow integrity warning: invalid transition from %d "
+                           "to 0", *state_id);
+            }
+        }
+
+#ifdef DEBUG
+        bpf_printk("Exiting %d (going back to %d)", *state_id, *next_state_id);
+#endif /* DEBUG */
+
+        return 0;
+    }
+
+    if (to_trace(task->pid, task->tgid)) {
+        success = add_stacking_tracee(task, NULL);
+        if (!success) {
+            bpf_printk("Error adding task to the tracee task set");
+            return 1;
+        }
+
+        // Since the target state is unknown and we assume it equal to the root
+        // state, we skip the validation of the current transition
+
+        return 0;
+    }
+
+    return 0;
+}
+
+static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
+    struct task_struct *task = bpf_get_current_task_btf();
+    u32 *state_id = NULL, *head, *success, root_state_id = 0;
+    struct app_state *state;
+
+    if (mode == SECCOMP || mode == SECCOMP_WITH_FLOW) {
+        // Get application state from the tracee map
+        state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    } else {
+        head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+        if (head) {
+            // Get application state from the top of the stack
+            state_id = peek(task, *head);
         }
     }
 
-    __u64 task_id = bpf_get_current_pid_tgid();
-    if (to_trace(task_id)) {
-        void *success = bpf_task_storage_get(&task_to_syscall_filter_map, task,
-                                             (void *) &zero,
-                                             BPF_LOCAL_STORAGE_GET_F_CREATE);
-        if (!success) {
-            bpf_printk("Error marking task as subject to the syscall filtering");
-            return -1;
+    if (state_id /* is tracee */) {
+        state = bpf_map_lookup_elem(&state_map, state_id);
+        if (!state) {
+            bpf_printk("Error retrieving application state");
+            return 1;
         }
-        idx = bpf_task_storage_get(&task_to_syscall_filter_map, task, NULL, 0);
-        if (idx) {
-            *syscalls = bpf_map_lookup_elem(&syscall_filters_map, idx);
+
+        *syscalls = state->syscalls;
+        return 0;
+    }
+
+    if (to_trace(task->pid, task->tgid)) {
+        success = add_tracee(task, NULL, NULL);
+        state = bpf_map_lookup_elem(&state_map, &root_state_id);
+        if (!success || !state) {
+            bpf_printk("Error adding task to the tracee task set");
+            return 1;
         }
+
+        *syscalls = state->syscalls;
         return 0;
     }
 
@@ -184,8 +587,9 @@ void BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
 
     if (syscalls) {
         if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS && !syscalls[syscall_id]) {
+            bpf_printk("Syscall filter violation: syscall %d", syscall_id);
             // bpf_override_return(regs, -EPERM); /* only available in kprobes */
-            bpf_send_signal_thread(SIGKILL);
+            // bpf_send_signal_thread(SIGKILL);
         }
     }
 }

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
+#include <errno.h>
 #include <unistd.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
@@ -197,74 +198,30 @@ cleanup:
     return err;
 }
 
-/*
- * Attach uprobe implementing seccomp-like state transition of the application
-*/
-int attach_seccomp_uprobes(struct trace_bpf* skel, pid_t pid,
-                           char **paths, char **syms, size_t *offsets,
-                           size_t cnt) {
-    return attach_generic_uprobes(skel->progs.trigger_state_transition, pid,
-                                  paths, syms, offsets, cnt, false,
-                                  &skel->links.trigger_state_transition);
-}
-
-/*
- * Attach uprobe implementing stacking state transition of the application
-*/
-int attach_stacking_uprobes(struct trace_bpf* skel, pid_t pid,
-                            char **paths, char **syms, size_t *offsets,
-                            size_t cnt) {
+int attach_uprobes(struct bpf_program *prog_entry,
+                   struct bpf_program *prog_exit, pid_t pid, char **paths,
+                   char **syms, size_t *offsets, size_t cnt,
+                   struct bpf_link **link_entry, struct bpf_link **link_exit) {
     int err = 0;
 
-    err = attach_generic_uprobes(skel->progs.trigger_enter_state_transition,
-                                 pid, paths, syms, offsets, cnt, false,
-                                 &skel->links.trigger_enter_state_transition);
-    if (err) {
-        return err;
+    if (prog_entry) {
+        err = attach_generic_uprobes(prog_entry, pid, paths, syms, offsets, cnt,
+                                     false, link_entry);
+        if (err) {
+            return err;
+        }
     }
 
-    err = attach_generic_uprobes(skel->progs.trigger_exit_state_transition,
-                                 pid, paths, syms, offsets, cnt, true,
-                                 &skel->links.trigger_exit_state_transition);
-
-    return err;
-}
-
-int attach_uprobes(struct trace_bpf* skel, pid_t pid,
-                   char **attachment_points, size_t cnt, bool is_stacking) {
-    int err = 0;
-    char *paths[cnt];
-    char *syms[cnt];
-    size_t offsets[cnt];
-
-    for (int i = 0; i < cnt; i++) {
-        paths[i] = NULL;
-    }
-
-    // Split binary paths, symbols, and offsets
-    err = get_paths_syms_and_offsets(attachment_points, cnt, paths, syms,
-                                     offsets);
-    if (err) {
-        goto cleanup;
-    }
-
-    if (is_stacking) {
-        err = attach_stacking_uprobes(skel, pid, paths, syms, offsets, cnt);
-        goto cleanup;
-    }
-
-    err = attach_seccomp_uprobes(skel, pid, paths, syms, offsets, cnt);
-
-cleanup:
-    for (int i = 0; i < cnt; i++) {
-        free(paths[i]); // memory allocated by realpath
-        free(syms[i]);
+    if (prog_exit) {
+        err = attach_generic_uprobes(prog_exit, pid, paths, syms, offsets, cnt,
+                                     true, link_exit);
     }
 
     return err;
 }
 
-int attach_entry_point_uprobe(struct trace_bpf* skel, pid_t pid, char *bin) {
+int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid, char *bin,
+                              struct bpf_link **link) {
     char *path;
     int err = 0;
     size_t ep;
@@ -282,10 +239,8 @@ int attach_entry_point_uprobe(struct trace_bpf* skel, pid_t pid, char *bin) {
         goto cleanup;
     }
 
-    skel->links.enable_child_process_tracing = bpf_program__attach_uprobe(
-        skel->progs.enable_child_process_tracing, false, pid, path, ep
-    );
-    if (!skel->links.enable_child_process_tracing) {
+    *link = bpf_program__attach_uprobe(prog, false, pid, path, ep);
+    if (!(*link)) {
         err = errno;
         fprintf(stderr, "failed to attach uprobe to %s: %s\n", path,
                 strerror(err));

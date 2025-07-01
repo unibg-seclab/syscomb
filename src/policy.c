@@ -28,7 +28,7 @@ int get_mode(char *str) {
     return -1;
 }
 
-int init_states(struct bpf_map *state_map, uint32_t num) {
+int init_empty_states(struct bpf_map *state_map, uint32_t num) {
     struct app_state empty_state;
     uint32_t state_id;
     int err;
@@ -39,6 +39,25 @@ int init_states(struct bpf_map *state_map, uint32_t num) {
     for (state_id = 0; state_id < num; state_id++) {
         err = bpf_map__update_elem(state_map, &state_id, sizeof(state_id),
                                    &empty_state, sizeof(empty_state), 0);
+        if (err) {
+            fprintf(stderr, "failed to initialize syscalls map: %s\n",
+                    strerror(-err));
+            return err;
+        }
+    }
+
+    return 0;
+}
+
+int init_states(struct bpf_map *state_map, struct app_policy *policy) {
+    struct app_state *curr_state;
+    uint32_t state_id;
+    int err;
+
+    for (state_id = 0; state_id < policy->nof_states; state_id++) {
+        curr_state = &policy->states[state_id];
+        err = bpf_map__update_elem(state_map, &state_id, sizeof(state_id),
+                                   curr_state, sizeof(*curr_state), 0);
         if (err) {
             fprintf(stderr, "failed to initialize syscalls map: %s\n",
                     strerror(-err));

@@ -6,17 +6,18 @@
 #ifndef __UPROBES_H
 #define __UPROBES_H
 
-#include "trace.skel.h"
-
 /*
  * Attach uprobe implementing state transition of the application
 */
-int attach_uprobes(struct trace_bpf* skel, pid_t pid,
-                   char **attachment_points, size_t cnt, bool is_stacking);
+int attach_uprobes(struct bpf_program *prog_entry,
+                   struct bpf_program *prog_exit, pid_t pid, char **paths,
+                   char **syms, size_t *offsets, size_t cnt,
+                   struct bpf_link **link_entry, struct bpf_link **link_exit);
 
 /*
  * Attach uprobe to the entry point of the child process
 */
-int attach_entry_point_uprobe(struct trace_bpf* skel, pid_t pid, char *bin);
+int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid, char *bin,
+                              struct bpf_link **link);
 
 #endif /* __UPROBES_H */
