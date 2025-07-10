@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+
+tracingroot="$(git rev-parse --show-toplevel)/test/kernelspace/tracing"
+
+pushd "$tracingroot/nginx/nginx-tests"
+TEST_NGINX_BINARY=$(which nginx) TEST_NGINX_MODULES=/usr/lib/nginx/modules prove -j24 .
+popd

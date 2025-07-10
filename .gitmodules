@@ -16,3 +16,6 @@
 [submodule "test/kernelspace/tracing/lighttpd/lighttpd1.4"]
 	path = test/kernelspace/tracing/lighttpd/lighttpd1.4
 	url = https://git.lighttpd.net/lighttpd/lighttpd1.4.git
+[submodule "test/kernelspace/tracing/nginx/nginx-tests"]
+	path = test/kernelspace/tracing/nginx/nginx-tests
+	url = https://github.com/nginx/nginx-tests.git
