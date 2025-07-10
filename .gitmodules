@@ -13,3 +13,6 @@
 [submodule "third_party/libseccomp"]
 	path = third_party/libseccomp
 	url = https://github.com/seccomp/libseccomp.git
+[submodule "test/kernelspace/tracing/lighttpd/lighttpd1.4"]
+	path = test/kernelspace/tracing/lighttpd/lighttpd1.4
+	url = https://git.lighttpd.net/lighttpd/lighttpd1.4.git

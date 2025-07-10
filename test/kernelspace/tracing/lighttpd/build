@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+
+tracingroot="$(git rev-parse --show-toplevel)/test/kernelspace/tracing"
+
+pushd "$tracingroot/lighttpd/lighttpd1.4"
+./autogen.sh
+./configure -C --prefix=/usr --with-attr --with-brotli --with-dbi --with-krb5 --with-ldap --with-lua --with-maxminddb --with-mysql --with-openssl --with-pcre2 --with-webdav-props --with-webdav-locks
+make -j24
+
+popd

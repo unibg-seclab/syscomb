@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+
+tracingroot="$(git rev-parse --show-toplevel)/test/kernelspace/tracing"
+
+pushd "$tracingroot/lighttpd/lighttpd1.4"
+make check LIGHTTPD_EXE_PATH=$(which lighttpd)
+popd

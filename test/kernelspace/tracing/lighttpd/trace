@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+
+projroot="$(git rev-parse --show-toplevel)"
+
+bin="$projroot/tracing/kernelspace/syscalls"
+
+# Main loop is obtained from SysPart
+$bin -s lighttpd:main $@
