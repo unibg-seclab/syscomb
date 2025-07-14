@@ -19,3 +19,6 @@
 [submodule "test/kernelspace/tracing/nginx/nginx-tests"]
 	path = test/kernelspace/tracing/nginx/nginx-tests
 	url = https://github.com/nginx/nginx-tests.git
+[submodule "test/kernelspace/tracing/apache/httpd"]
+	path = test/kernelspace/tracing/apache/httpd
+	url = https://github.com/apache/httpd

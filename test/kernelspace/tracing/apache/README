@@ -1,0 +1,20 @@
+NOTE: Apache is a massive PITA to work with
+
+A good chunk of tests fails. I do not know why.
+Trying to modify the python test code has usually no effect, neither writing to
+a file at an absolute path, nor printing to the screen to even have something.
+
+HTTP2 tests are skipped. I know HTTP2 is incompatible with mpm_prework, but
+they are pretty clear that they run apache with mpm_event, and the config
+confirms this.
+But they are not run nonetheless, the only workaround is commenting the
+check in every single file, and then a good chunk of them passes, but some
+still fail.
+
+I haven't got around to installing this 'pebble', so the md tests will fail.
+
+Upload tests fail. I only have a 500 and nothing else.
+In the _out folder in which I install the compiled httpd there are no logs.
+
+Note also that the READMEs in the test folders are not particularly useful,
+and essentially this is all trial and error.
