@@ -4,5 +4,10 @@ projroot="$(git rev-parse --show-toplevel)"
 
 bin="$projroot/tracing/kernelspace/syscalls"
 
-# NOTE: main never gets reached apparently in this binary
-$bin -s $projroot/test/kernelspace/tracing/memcached/memcached-source/memcached-debug:main $@
+# NOTE: _start works, SysPartArtifact fails to find a significant main loop
+# This happens directly in the static analysis phase, it only finds fuzzy-funcs
+# So, when the dynamic phase comes around, it doesn't have anything to latch onto
+# 
+# On their paper they say event_base_loop+0xbb, but it isn't reached by the binary
+# Probably this is due to their version being an old one
+$bin -s $projroot/test/kernelspace/tracing/memcached/memcached-source/memcached-debug:_start $@
