@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+
+projroot="$(git rev-parse --show-toplevel)"
+
+bin="$projroot/tracing/kernelspace/syscalls"
+
+# NOTE: main never gets reached apparently in this binary
+$bin -s $projroot/test/kernelspace/tracing/memcached/memcached-source/memcached-debug:main $@

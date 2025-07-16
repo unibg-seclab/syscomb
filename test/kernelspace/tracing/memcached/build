@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+
+pushd memcached-source
+
+patch -Np1 -r - < ../arch-build/0001-seccomp-extend-syscalls-tested-on-Linux-6.1-with-gli.patch
+patch -Np1 -r - < ../arch-build/0001-tests-enable-drop_privileges-by-default-for-better-s.patch
+patch -Np1 -r - < ../arch-build/memcached.service.patch
+sed -e 's/^##safer##//g' -i scripts/*.service
+
+./autogen.sh
+
+./configure \
+  --prefix=/usr \
+  --enable-seccomp
+
+make -j$(nproc)
+
+popd
+

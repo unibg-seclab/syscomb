@@ -22,3 +22,6 @@
 [submodule "test/kernelspace/tracing/apache/httpd"]
 	path = test/kernelspace/tracing/apache/httpd
 	url = https://github.com/apache/httpd
+[submodule "test/kernelspace/tracing/memcached/memcached-source"]
+	path = test/kernelspace/tracing/memcached/memcached-source
+	url = https://github.com/memcached/memcached.git

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+
+pushd memcached-source
+
+make -j$(nproc) test
+
+popd
