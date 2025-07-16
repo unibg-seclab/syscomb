@@ -1,0 +1,31 @@
+pkgname=pebble
+pkgver=2.8.0
+pkgrel=1
+epoch=
+pkgdesc="A small RFC 8555 ACME test server"
+arch=(x86_64)
+url="https://github.com/letsencrypt/pebble"
+license=('MPL-2.0')
+groups=()
+depends=()
+makedepends=()
+checkdepends=()
+optdepends=()
+provides=()
+conflicts=()
+replaces=()
+backup=()
+options=()
+install=
+changelog=
+source=(
+	"$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/$pkgname-linux-amd64.tar.gz"
+	"$pkgname-$pkgver-challtestsrv.tar.gz::$url/releases/download/v$pkgver/$pkgname-challtestsrv-linux-amd64.tar.gz"
+)
+sha256sums=('34595d915bbc2fc827affb3f58593034824df57e95353b031c8d5185724485ce'
+            'a817449d1f05ae58bcb7bf073b4cebe5d31512f859ba4b83951bd825d28d2114')
+
+package() {
+	install -Dm 755 "$srcdir/$pkgname-linux-amd64/linux/amd64/pebble" "$pkgdir/usr/bin/pebble"
+	install -Dm 755 "$srcdir/$pkgname-challtestsrv-linux-amd64/linux/amd64/pebble-challtestsrv" "$pkgdir/usr/bin/pebble-challtestsrv"
+}
