@@ -11,6 +11,7 @@ sed -e 's/^##safer##//g' -i scripts/*.service
 
 ./configure \
   --prefix=/usr \
+  --enable-sasl \
   --enable-seccomp
 
 make -j$(nproc)

@@ -11,3 +11,17 @@ bin="$projroot/tracing/kernelspace/syscalls"
 # On their paper they say event_base_loop+0xbb, but it isn't reached by the binary
 # Probably this is due to their version being an old one
 $bin -s $projroot/test/kernelspace/tracing/memcached/memcached-source/memcached-debug:_start $@
+
+# After running some more tests on a debug version of memchaced (which is the
+# one that gets run by the test suite), there are various so-called "main loops"
+# 
+# bev_group_random_element_	1a0c0 (bev_group_random_element_+0x30)
+# logger_thread	30d50 (logger_thread+0x40)
+# worker_libevent	2b801 
+# worker_libevent	2b801 
+# worker_libevent	2b801 
+# worker_libevent	2b801 
+# assoc_maintenance_thread	2a2f3 (assoc_maintenance_thread+0x33)
+# item_crawler_thread	32728 (item_crawler_thread+0x88)
+# lru_maintainer_thread	28969 (lru_maintainer_thread+0xe9)
+# slab_rebalance_thread	34c7d 
