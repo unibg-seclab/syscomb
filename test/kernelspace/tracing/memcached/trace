@@ -8,9 +8,7 @@ bin="$projroot/tracing/kernelspace/syscalls"
 # This happens directly in the static analysis phase, it only finds fuzzy-funcs
 # So, when the dynamic phase comes around, it doesn't have anything to latch onto
 # 
-# On their paper they say event_base_loop+0xbb, but it isn't reached by the binary
-# Probably this is due to their version being an old one
-$bin -s $projroot/test/kernelspace/tracing/memcached/memcached-source/memcached-debug:_start $@
+$bin -s $projroot/test/kernelspace/tracing/memcached/memcached-source/memcached-debug:worker_libevent $@
 
 # After running some more tests on a debug version of memchaced (which is the
 # one that gets run by the test suite), there are various so-called "main loops"
