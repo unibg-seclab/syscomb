@@ -1,0 +1,5 @@
+Two tests:
+1. Manually compile MongoDB (through the AUR package):
+   SysPart crashes with segfault
+2. Using a pre-compiled binary (from ubuntu repos):
+   SysPart hangs in the static analysis stage
