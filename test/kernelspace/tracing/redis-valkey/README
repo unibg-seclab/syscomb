@@ -1,0 +1,8 @@
+For some reason the valkey tests refuse to run if
+the valkey source is in a submodule.
+If cloned normally elsewhere, everything works.
+
+I have no idea and tbf I am not in the mood to run around because of the n-th
+tool that does not work for whatever reason, so the scripts here are a guideline
+on how to compile it and run the tests.
+Just be sure to change to the 8.1.3 tag (latest stable).

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+
+
+projroot="$(git rev-parse --show-toplevel)"
+
+bin="$projroot/tracing/kernelspace/syscalls"
+
+# Main loop is obtained from SysPart
+$bin -s $projroot/test/kernelspace/tracing/redis-valkey/valkey/src/valkey-server:aeMain+0x30 $@
