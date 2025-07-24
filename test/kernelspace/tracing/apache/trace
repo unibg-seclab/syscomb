@@ -5,4 +5,4 @@ projroot="$(git rev-parse --show-toplevel)"
 bin="$projroot/tracing/kernelspace/syscalls"
 
 # Main loop is obtained from SysPart
-$bin -s $projroot/test/kernelspace/tracing/apache/httpd/_out/bin/httpd:ap_run_mpm $@
+$bin -s $projroot/test/kernelspace/tracing/apache/httpd/_out/bin/httpd:child_main $@
