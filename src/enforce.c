@@ -16,7 +16,7 @@
 #include "config.h"
 #include "enforce.skel.h"
 #include "policy.h"
-#include "uprobes.h"
+#include "probes.h"
 #include "utils.h"
 
 const char *argp_program_version = "enforce 0.1";
@@ -297,15 +297,22 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    // Attach enforce program to error injection functions with proper
+    // cookie settings, ensuring the right mapping between error injection
+    // function and syscall number
+    err = attach_kprobes(skel->progs.enforce_syscall_filter,
+                         &skel->links.enforce_syscall_filter);
+    if (err) {
+        fprintf(stderr, "failed to attach program enforcing syscall filters\n");
+        goto cleanup;
+    }
+
     err = enforce_bpf__attach(skel);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to attach BPF programs: %s\n", strerror(err));
         goto cleanup;
     }
-
-    // TODO: Manually attach function to multiple kprobes matching a pattern
-    // with bpf_program__attach_kprobe_multi_opts()
 
     printf("Enforcement...\n");
 

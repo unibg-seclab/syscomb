@@ -333,3 +333,5 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
 
     return 0;
 }
+
+// TODO: Implement get_elf_info (class, entry point, machine)

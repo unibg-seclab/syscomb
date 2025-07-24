@@ -6,6 +6,7 @@
 #ifndef __CONFIG_H
 #define __CONFIG_H
 
+#define INVALID_SYSCALL ((uint64_t)-1)
 #define INVALID_UID ((uid_t)-1)
 #define MAX_STATES 16
 #define MAX_STACK_DEPTH 64

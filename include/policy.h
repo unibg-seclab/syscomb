@@ -13,8 +13,9 @@
  * - log: log the event
  * - kill-process: terminate the process (i.e., all threads in the thread group)
  * - kill-thread: terminate the thread that made the system call
+ * - override: override the return value without executing the system call
 */
-enum action { LOG, KILL_PROCESS, KILL_THREAD };
+enum action { LOG, KILL_PROCESS, KILL_THREAD, OVERRIDE };
 
 /*
  * Modes of operation supported by the tracer:

@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
-#ifndef __UPROBES_H
-#define __UPROBES_H
+#ifndef __PROBES_H
+#define __PROBES_H
 
 /*
- * Attach uprobe implementing state transition of the application
+ * Attach uprobes implementing state transition of the application
 */
 int attach_uprobes(struct bpf_program *prog_entry,
                    struct bpf_program *prog_exit, pid_t pid, char **paths,
@@ -20,4 +20,10 @@ int attach_uprobes(struct bpf_program *prog_entry,
 int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid, char *bin,
                               struct bpf_link **link);
 
-#endif /* __UPROBES_H */
+/*
+ * Attach kprobes implementing enforcement action
+*/
+int attach_kprobes(struct bpf_program *prog_enforce,
+                   struct bpf_link **link_enforce);
+
+#endif /* __PROBES_H */

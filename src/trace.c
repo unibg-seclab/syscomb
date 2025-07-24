@@ -14,7 +14,7 @@
 #include <sys/wait.h>
 #include "policy.h"
 #include "trace.skel.h"
-#include "uprobes.h"
+#include "probes.h"
 #include "utils.h"
 #include "config.h"
 

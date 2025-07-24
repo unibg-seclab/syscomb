@@ -8,8 +8,12 @@
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
 #include <blazesym.h>
+#include "config.h"
+#include "hashset.h"
+#include "probes.h"
 #include "utils.h"
-#include "uprobes.h"
+
+const char *ERROR_INJECTION_PATH = "/sys/kernel/debug/error_injection/list";
 
 /*
  * Attach generic uprobe/uretprobe program to multiple symbols
@@ -250,5 +254,184 @@ int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid, char *bin,
 cleanup:
     free(path);
 
+    return err;
+}
+
+/*
+ * List of kernel symbols supporting error injection primitives
+*/
+struct Symbols {
+    char **syms;
+    int n;
+};
+
+void free_error_injection_syms(struct Symbols *error_injection_syms) {
+    if (error_injection_syms) {
+        if (error_injection_syms->syms) {
+            for (int i = 0; i < error_injection_syms->n; i++) {
+                free(error_injection_syms->syms[i]);
+            }
+        }
+
+        free(error_injection_syms->syms);
+    }
+
+    free(error_injection_syms);
+}
+
+/*
+ * Get list of kernel symbols supporing error injection primitives
+*/
+struct Symbols *get_error_injection_syms() {
+    FILE *file;
+    int err;
+    struct HashSet *unique_symbols = NULL;
+    char *line = NULL;
+    size_t line_len = 0;
+    ssize_t read;
+    char *symbol_end, *symbol;
+    struct Symbols *res = NULL;
+
+    file = fopen(ERROR_INJECTION_PATH, "r");
+    if (!file) {
+        err = errno;
+        fprintf(stderr, "failed to open error injection list from %s: %s\n",
+                ERROR_INJECTION_PATH, strerror(err));
+        return NULL;
+    }
+
+    unique_symbols = hashset_create();
+    if (!unique_symbols) {
+        fprintf(stderr, "failed to create hash set for unique symbols\n");
+        goto cleanup;
+    }
+
+    // Read error injection symbols
+    while ((read = getline(&line, &line_len, file)) != -1) {
+        if (line[read - 1] == '\n') {
+            line[read - 1] = '\0';
+        }
+
+        symbol_end = strchr(line, '\t');
+        if (!symbol_end || symbol_end == line) {
+            fprintf(stderr, "invalid line format: %s\n", line);
+            continue;
+        }
+        *symbol_end = '\0';
+
+        // Ignore non syscall symbols
+        if (!strstr(line, "_sys_")) {
+            continue;
+        }
+
+        hashset_add(unique_symbols, line);
+    }
+
+    // This symbol does not implement a syscall, moreover we cannot attach
+    // kprobes to it
+    hashset_remove(unique_symbols, "__do_sys_ni_syscall");
+
+    // Prepare result structure
+
+    res = malloc(sizeof(*res));
+    if (!res) {
+        fprintf(stderr, "failed to allocate memory for symbols struct\n");
+        goto cleanup;
+    }
+
+    res->n = 0;
+    res->syms = calloc(unique_symbols->size, sizeof(char*));
+    if (!res->syms) {
+        fprintf(stderr, "failed to allocate memory for symbols array\n");
+        free(res);
+        res = NULL;
+        goto cleanup;
+    }
+
+    // Copy unique symbols to the result array
+    for (size_t i = 0; i < unique_symbols->capacity; i++) {
+        Node *current = unique_symbols->buckets[i];
+        while (current) {
+            // Allocate memory for the symbol and copy it
+            symbol = strdup(current->key);
+            if (!symbol) {
+                fprintf(stderr, "failed to allocate memory for symbol %s\n",
+                        current->key);
+                free_error_injection_syms(res);
+                res = NULL;
+                goto cleanup;
+            }
+
+            // Store the symbol in the result array
+            res->syms[res->n++] = symbol;
+            current = current->next;
+        }
+    }
+
+cleanup:
+    free(line);
+    hashset_free(unique_symbols);
+    fclose(file);
+    
+    return res;
+}
+
+/*
+ * Get syscall number from the kernel error injection function symbol name
+*/
+uint64_t get_syscall_number(const char *symbol) {
+    // TODO: Implement mapping from symbol name to syscall number
+    return 0;
+}
+
+int attach_kprobes(struct bpf_program *prog_enforce,
+                   struct bpf_link **link_enforce) {
+    struct Symbols *error_injection_syms = NULL;
+    uint64_t *cookies = NULL;
+    int err = 0;
+
+    error_injection_syms = get_error_injection_syms();
+    if (!error_injection_syms) {
+        return -1;
+    }
+
+    cookies = malloc(sizeof(*cookies) * error_injection_syms->n);
+    if (!cookies) {
+        fprintf(stderr, "failed to allocate memory for cookies\n");
+        err = ENOMEM;
+        goto cleanup;
+    }
+
+    for (int i = 0; i < error_injection_syms->n; i++) {
+        // Map error injection function to syscall number
+        cookies[i] = get_syscall_number(error_injection_syms->syms[i]);
+        if (cookies[i] == INVALID_SYSCALL) {
+            fprintf(stderr, "warning: cannot retrieve syscall number for %s\n",
+                    error_injection_syms->syms[i]);
+        }
+
+        printf("%s: %ld\n", error_injection_syms->syms[i], cookies[i]);
+    }
+
+    // Attach enforce program to error injection functions with proper cookie
+    // settings, ensuring the right mapping between error injection function and
+    // syscall number
+
+    LIBBPF_OPTS(bpf_kprobe_multi_opts, opts,
+        .syms = (const char**)error_injection_syms->syms,
+        .cookies = (const long long unsigned int *)cookies,
+        .cnt = error_injection_syms->n,
+    );
+
+    *link_enforce = bpf_program__attach_kprobe_multi_opts(prog_enforce, NULL, &opts);
+    if (!(*link_enforce)) {
+        err = errno;
+        fprintf(stderr, "failed to attach kprobes: %s\n", strerror(err));
+        goto cleanup;
+    }
+
+cleanup:
+    free_error_injection_syms(error_injection_syms);
+    free(cookies);
     return err;
 }

@@ -577,19 +577,60 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
     return 0;
 }
 
-SEC("tp_btf/sys_enter")
-void BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
-              long syscall_id) {
-    __u8 *syscalls;
-    int err = get_current_syscall_bitmap(&syscalls);
+// Keep this around for future use
+
+// SEC("tp_btf/sys_enter")
+// void BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
+//               long syscall_id) {
+//     __u8 *syscalls;
+//     int err = get_current_syscall_bitmap(&syscalls);
+//     if (err) {
+//         return;
+//     }
+
+//     if (syscalls) {
+//         if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS && !syscalls[syscall_id]) {
+//             bpf_printk("Syscall filter violation: syscall %d", syscall_id);
+//             // bpf_override_return(regs, -EPERM); /* only available in kprobes */
+
+//             switch(action) {
+//             case LOG:
+//                 break;
+//             case KILL_PROCESS:
+//                 bpf_send_signal(SIGKILL);
+//                 break;
+//             case KILL_THREAD:
+//                 bpf_send_signal_thread(SIGKILL);
+//                 break;
+//             }
+//         }
+//     }
+// }
+
+SEC("kprobe.multi")
+int enforce_syscall_filter(struct pt_regs *ctx) {
+    u8 *syscalls = NULL;
+    int err;
+    u64 syscall_id;
+
+    err = get_current_syscall_bitmap(&syscalls);
     if (err) {
-        return;
+        return 1;
     }
 
     if (syscalls) {
-        if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS && !syscalls[syscall_id]) {
+        syscall_id = bpf_get_attach_cookie(ctx);
+
+        bpf_printk("%d", syscall_id);
+
+        if (syscall_id >= NOF_SYSCALLS) {
+            bpf_printk("Error during syscall filter evaluation: invocation of "
+                       "error injection function with invalid syscall number");
+            return 1;
+        }
+
+        if (!syscalls[syscall_id]) {
             bpf_printk("Syscall filter violation: syscall %d", syscall_id);
-            // bpf_override_return(regs, -EPERM); /* only available in kprobes */
 
             switch(action) {
             case LOG:
@@ -600,9 +641,15 @@ void BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
             case KILL_THREAD:
                 bpf_send_signal_thread(SIGKILL);
                 break;
+            case OVERRIDE:
+                // TODO: Let the user configure the override return value
+                bpf_override_return(ctx, -EPERM);
+                break;
             }
         }
     }
+
+    return 0;
 }
 
 char LICENSE[] SEC("license") = "GPL";
