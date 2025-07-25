@@ -1,0 +1,16 @@
+[*] Checkout sud-syscalls-bitmap branch
+Branch 'sud-syscalls-bitmap' set up to track remote branch 'sud-syscalls-bitmap' from 'origin'.
+
+[*] Build zpoline libraries
+make: Entering directory '/home/mabbadini/git/syscalls/third_party/zpoline'
+make: Nothing to be done for 'all'.
+make: Leaving directory '/home/mabbadini/git/syscalls/third_party/zpoline'
+make: Entering directory '/home/mabbadini/git/syscalls/third_party/zpoline/apps/basic'
+make: Nothing to be done for 'all'.
+make: Leaving directory '/home/mabbadini/git/syscalls/third_party/zpoline/apps/basic'
+
+[*] Run benchmark binary with int3/sud/zpoline tracing
+Total test duration: 2821984145 
+Single getpid duration: 2821 
+output from __hook_init: we can do some init work here
+output from hook_function: 1 39 228 231 262 

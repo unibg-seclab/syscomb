@@ -1,0 +1,16 @@
+[*] Checkout int3-syscalls-bitmap branch
+Your branch is up to date with 'origin/int3-syscalls-bitmap'.
+
+[*] Build zpoline libraries
+make: Entering directory '/home/mabbadini/git/syscalls/third_party/zpoline'
+make: Nothing to be done for 'all'.
+make: Leaving directory '/home/mabbadini/git/syscalls/third_party/zpoline'
+make: Entering directory '/home/mabbadini/git/syscalls/third_party/zpoline/apps/basic'
+make: Nothing to be done for 'all'.
+make: Leaving directory '/home/mabbadini/git/syscalls/third_party/zpoline/apps/basic'
+
+[*] Run benchmark binary with int3/sud/zpoline tracing
+Total test duration: 2816151083 
+Single getpid duration: 2816 
+output from __hook_init: we can do some init work here
+output from hook_function: 1 39 228 231 262 
