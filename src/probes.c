@@ -5,6 +5,7 @@
 
 #include <errno.h>
 #include <unistd.h>
+#include <sys/utsname.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
 #include <blazesym.h>
@@ -13,7 +14,13 @@
 #include "probes.h"
 #include "utils.h"
 
+// Path to the Linux kernel error injection functions
 const char *ERROR_INJECTION_PATH = "/sys/kernel/debug/error_injection/list";
+
+// Path to the Linux kernel syscalls headers
+// /usr/src/linux-headers-$(uname -r)/arch/x86/include/generated/asm
+const char *PATH_PREFIX = "/usr/src/linux-headers-";
+const char *SUBDIR = "arch/x86/include/generated/asm";
 
 /*
  * Attach generic uprobe/uretprobe program to multiple symbols
@@ -377,22 +384,149 @@ cleanup:
 }
 
 /*
+ * Parse a syscalls header file and populate a HashMap with function
+ * name -> syscall number.
+ * Returns 0 on success, -1 on error
+ */
+int parse_syscalls_header(const char *arch, const char *path,
+                          struct HashMap *map) {
+    const char *prefix;
+    FILE *file = NULL;
+    char *line = NULL;
+    size_t line_len = 0;
+    ssize_t read;
+    char *open_paren, *close_paren, *token, *endptr;
+    size_t len;
+    uint64_t syscall_nr, *value;
+
+    if (!map) {
+        fprintf(stderr, "invalid hashmap\n");
+        return -1;
+    }
+
+    if (strcmp(arch, "i386") == 0) {
+        prefix = "__ia32_";
+    } else if (strcmp(arch, "x86_64") == 0) {
+        prefix = "__x64_";
+    } else {
+        fprintf(stderr, "unsupported architecture: %s\n", arch);
+        return -1;
+    }
+
+    file = fopen(path, "r");
+    if (!file) {
+        fprintf(stderr, "failed to open syscalls header: %s\n", path);
+        return -1;
+    }
+
+    // Parse syscall headers line in the form: __SYSCALL(<num>, <name>, ...)
+    while ((read = getline(&line, &line_len, file)) != -1) {
+        if (line[read - 1] == '\n') {
+            line[read - 1] = '\0';
+        }
+
+        // Parse line to extract syscall number and function name
+        // __SYSCALL(<num>, <name>, ...)
+
+        open_paren = strchr(line, '(');
+        if (!open_paren) continue;
+        close_paren = strchr(open_paren, ')');
+        if (!close_paren) continue;
+        *close_paren = '\0';
+
+        // Parse syscall number
+        token = strtok(open_paren + 1 /* skip open parenthesis */, ", ");
+        if (!token) continue;
+        errno = 0;
+        syscall_nr = strtol(token, &endptr, 10);
+        if (endptr == token || *endptr != '\0' || errno) continue;
+
+        // Parse function names
+        while ((token = strtok(NULL, ", ")) != NULL) {
+            // Add both __do_ and prefix functions
+            const char *prefixes[] = { "__do_", prefix };
+            for (int i = 0; i < 2; i++) {
+                len = strlen(prefixes[i]) + strlen(token) + 1;
+                char func[len];
+                snprintf(func, len, "%s%s", prefixes[i], token);
+
+                value = hashmap_get(map, func);
+                if (!value) {
+                    // Add new key value pair to the map
+                    value = malloc(sizeof(uint64_t));
+                    if (!value) {
+                        fprintf(stderr, "cannot allocate syscall numbers\n");
+                        fclose(file);
+                        return -1;
+                    }
+
+                    hashmap_put(map, func, value);
+                }
+
+                // Update syscall number
+                *value = syscall_nr;
+            }
+        }
+    }
+    fclose(file);
+    return 0;
+}
+
+/*
  * Get syscall number from the kernel error injection function symbol name
 */
-uint64_t get_syscall_number(const char *symbol) {
-    // TODO: Implement mapping from symbol name to syscall number
-    return 0;
+uint64_t get_syscall_number(HashMap *map, const char *symbol) {
+    uint64_t *value = hashmap_get(map, symbol);
+    return value ? *value : INVALID_SYSCALL;
 }
 
 int attach_kprobes(struct bpf_program *prog_enforce,
                    struct bpf_link **link_enforce) {
+    struct HashMap *func_to_syscall = NULL;
+    struct utsname kernel;
     struct Symbols *error_injection_syms = NULL;
     uint64_t *cookies = NULL;
     int err = 0;
+    size_t len;
+
+    // NOTE: Order of the architectures matters. Indeed, when functions are
+    // reachable by both architectures, we keep the syscall number associated
+    // with the x86_64 architecture
+    const char *arch[] = {"i386", "x86_64"};
+    const char *filenames[] = {"syscalls_32.h", "syscalls_64.h"};
+
+    func_to_syscall = hashmap_create();
+    if (!func_to_syscall) {
+        fprintf(stderr, "failed to create hashmap for syscall numbers\n");
+        return -1;
+    }
+
+    // Get kernel version
+    if (uname(&kernel)) {
+        err = errno;
+        fprintf(stderr, "failed to get kernel version: %s\n", strerror(err));
+        goto cleanup;
+    }
+
+    // Parse syscalls headers for both i386 and x86_64 architectures
+    for (int i = 0; i < 2; i++) {
+        len = strlen(PATH_PREFIX) + strlen(kernel.release) + strlen(SUBDIR) +
+              strlen(filenames[i]) + 3 /* slashes and null terminator */;
+        char header[len];
+        snprintf(header, len, "%s%s/%s/%s", PATH_PREFIX, kernel.release, SUBDIR,
+                 filenames[i]);
+        err = parse_syscalls_header(arch[i], header, func_to_syscall);
+        if (err) {
+            fprintf(stderr, "failed to parse syscalls header %s: %s\n", header,
+                    strerror(err));
+            goto cleanup;
+        }
+    }
 
     error_injection_syms = get_error_injection_syms();
     if (!error_injection_syms) {
-        return -1;
+        err = -1;
+        goto cleanup;
     }
 
     cookies = malloc(sizeof(*cookies) * error_injection_syms->n);
@@ -404,13 +538,12 @@ int attach_kprobes(struct bpf_program *prog_enforce,
 
     for (int i = 0; i < error_injection_syms->n; i++) {
         // Map error injection function to syscall number
-        cookies[i] = get_syscall_number(error_injection_syms->syms[i]);
-        if (cookies[i] == INVALID_SYSCALL) {
-            fprintf(stderr, "warning: cannot retrieve syscall number for %s\n",
-                    error_injection_syms->syms[i]);
-        }
-
-        printf("%s: %ld\n", error_injection_syms->syms[i], cookies[i]);
+        cookies[i] = get_syscall_number(func_to_syscall,
+                                        error_injection_syms->syms[i]);
+        // if (cookies[i] == INVALID_SYSCALL) {
+        //     fprintf(stderr, "warning: cannot retrieve syscall number for %s\n",
+        //             error_injection_syms->syms[i]);
+        // }
     }
 
     // Attach enforce program to error injection functions with proper cookie
@@ -431,6 +564,7 @@ int attach_kprobes(struct bpf_program *prog_enforce,
     }
 
 cleanup:
+    hashmap_free(func_to_syscall);
     free_error_injection_syms(error_injection_syms);
     free(cookies);
     return err;

@@ -16,7 +16,7 @@
 #include "utils.h"
 #include "policy.h"
 
-const char *ACTION_NAMES[] = { "log", "kill-process", "kill-thread", NULL };
+const char *ACTION_NAMES[] = { "log", "kill-process", "kill-thread", "override", NULL };
 const char *MODE_NAMES[] = { "seccomp", "seccomp-with-flow", "stacking", NULL };
 
 int find(const char *strs[], char *str) {

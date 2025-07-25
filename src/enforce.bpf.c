@@ -621,8 +621,6 @@ int enforce_syscall_filter(struct pt_regs *ctx) {
     if (syscalls) {
         syscall_id = bpf_get_attach_cookie(ctx);
 
-        bpf_printk("%d", syscall_id);
-
         if (syscall_id >= NOF_SYSCALLS) {
             bpf_printk("Error during syscall filter evaluation: invocation of "
                        "error injection function with invalid syscall number");

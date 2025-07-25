@@ -36,7 +36,7 @@ static const char argp_program_doc[] =
     "";
 
 static const struct argp_option opts[] = {
-    { "action", 'a', "ACTION", 0, "Action: audit, kill-process, kill-thread (default)" },
+    { "action", 'a', "ACTION", 0, "Action: audit, kill-process, kill-thread (default), override" },
     { "keep-root-perm", 'k', NULL, 0, "Keep root permissions" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
     { "pid", 'p', "PID", 0, "Process ID to trace" },
