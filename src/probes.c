@@ -9,7 +9,7 @@
 #include <bpf/bpf.h>
 #include <blazesym.h>
 #include "config.h"
-#include "hashset.h"
+#include "hashmap.h"
 #include "probes.h"
 #include "utils.h"
 
@@ -285,7 +285,7 @@ void free_error_injection_syms(struct Symbols *error_injection_syms) {
 struct Symbols *get_error_injection_syms() {
     FILE *file;
     int err;
-    struct HashSet *unique_symbols = NULL;
+    struct HashMap *unique_symbols = NULL;
     char *line = NULL;
     size_t line_len = 0;
     ssize_t read;
@@ -300,9 +300,9 @@ struct Symbols *get_error_injection_syms() {
         return NULL;
     }
 
-    unique_symbols = hashset_create();
+    unique_symbols = hashmap_create();
     if (!unique_symbols) {
-        fprintf(stderr, "failed to create hash set for unique symbols\n");
+        fprintf(stderr, "failed to create hash map for unique symbols\n");
         goto cleanup;
     }
 
@@ -324,12 +324,12 @@ struct Symbols *get_error_injection_syms() {
             continue;
         }
 
-        hashset_add(unique_symbols, line);
+        hashmap_put(unique_symbols, line, NULL);
     }
 
     // This symbol does not implement a syscall, moreover we cannot attach
     // kprobes to it
-    hashset_remove(unique_symbols, "__do_sys_ni_syscall");
+    hashmap_remove(unique_symbols, "__do_sys_ni_syscall");
 
     // Prepare result structure
 
@@ -370,7 +370,7 @@ struct Symbols *get_error_injection_syms() {
 
 cleanup:
     free(line);
-    hashset_free(unique_symbols);
+    hashmap_free(unique_symbols);
     fclose(file);
     
     return res;
