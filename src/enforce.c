@@ -297,6 +297,9 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    // TODO: Depending on the mode of operation, attach the appropriate
+    // eBPF program enforcing the syscall filter
+
     // Attach enforce program to error injection functions with proper
     // cookie settings, ensuring the right mapping between error injection
     // function and syscall number
