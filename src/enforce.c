@@ -273,9 +273,30 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    // Attach program handling the inheritance of the syscall filtering
+    skel->links.inherit_state_info = bpf_program__attach_trace(
+        skel->progs.inherit_state_info
+    );
+    if (!skel->links.inherit_state_info) {
+        err = errno;
+        fprintf(stderr, "failed to attach program enforcing syscall filters: %s\n",
+                strerror(err));
+        goto cleanup;
+    }
+
     if (filtering_criteria == 'c') {
+        // TODO: Limit attachment of both programs to the child process
+
+        // Attach uprobe to get pid of the child process
+        skel->links.attach_tracer = bpf_program__attach(skel->progs.attach_tracer);
+        if (!skel->links.attach_tracer) {
+            err = errno;
+            fprintf(stderr, "failed to attach program enabling child process tracing: %s\n",
+                    strerror(err));
+            goto cleanup;
+        }
+
         // Attach entry point uprobe
-        // TODO: Limit attachment to the child process
         err = attach_entry_point_uprobe(
             skel->progs.enable_child_process_tracing,
             -1 /* all pids */,
@@ -297,24 +318,33 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    // TODO: Depending on the mode of operation, attach the appropriate
-    // eBPF program enforcing the syscall filter
-
-    // Attach enforce program to error injection functions with proper
-    // cookie settings, ensuring the right mapping between error injection
-    // function and syscall number
-    err = attach_kprobes(skel->progs.enforce_syscall_filter,
-                         &skel->links.enforce_syscall_filter);
-    if (err) {
-        fprintf(stderr, "failed to attach program enforcing syscall filters\n");
-        goto cleanup;
-    }
-
-    err = enforce_bpf__attach(skel);
-    if (err) {
-        err = -err;
-        fprintf(stderr, "failed to attach BPF programs: %s\n", strerror(err));
-        goto cleanup;
+    switch (env.action) {
+        case LOG:
+        case KILL_PROCESS:
+        case KILL_THREAD:
+            // Attach generic syscall filter program to the sys_enter tracepoint
+            // This is significantly more efficient than using kprobes
+            skel->links.generic_syscall_filter = bpf_program__attach_trace(
+                skel->progs.generic_syscall_filter
+            );
+            if (!skel->links.generic_syscall_filter) {
+                err = errno;
+                fprintf(stderr, "failed to attach program enforcing syscall filters: %s\n",
+                        strerror(err));
+                goto cleanup;
+            }
+            break;
+        case OVERRIDE:
+            // Attach enforce program to error injection functions with proper
+            // cookie settings, ensuring the right mapping between error injection
+            // function and syscall number
+            err = attach_kprobes(skel->progs.override_syscall_filter,
+                                 &skel->links.override_syscall_filter);
+            if (err) {
+                fprintf(stderr, "failed to attach program enforcing syscall filters\n");
+                goto cleanup;
+            }
+            break;
     }
 
     printf("Enforcement...\n");
@@ -345,7 +375,6 @@ int main(int argc, char **argv) {
                     }
                 }
             }
-
 
             // Enable enforcement
             attach_tracer();
