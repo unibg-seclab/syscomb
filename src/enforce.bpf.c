@@ -18,12 +18,20 @@
 const volatile pid_t targ_pid = 0;
 const volatile pid_t targ_tgid = 0;
 const volatile uid_t targ_uid = INVALID_UID;
-const volatile bool wait_comm_init = 0;
+const volatile bool is_child_process = 0;
 
 const volatile int action = 0;
 const volatile int mode = 0;
 
-__u64 target_task_id = 0;
+/*
+ * Store the identifier of the child process to trace
+*/
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __type(key, int);
+    __type(value, u64);
+    __uint(max_entries, 1);
+} target_task_map SEC(".maps");
 
 /*
  * Keep track of the tasks to trace.
@@ -69,14 +77,6 @@ struct {
     __type(value, struct app_state);
     __uint(max_entries, 0 /* placeholder */);
 } state_map SEC(".maps");
-
-/*
- * Get PID of the child process
-*/
-SEC("uprobe//proc/self/exe:attach_tracer")
-void BPF_UPROBE(attach_tracer) {
-    target_task_id = bpf_get_current_pid_tgid();
-}
 
 /*
  * Add task to the tracee task set (seccomp mode)
@@ -162,14 +162,22 @@ static __always_inline u32 *add_tracee(struct task_struct *task,
 */
 SEC("uprobe")
 int enable_child_process_tracing() {
+    u32 zero = 0;
+    u64 *target_task_id;
     struct task_struct *task;
     __u64 task_id;
     void *success;
 
-    if (wait_comm_init && target_task_id) {
+    target_task_id = bpf_map_lookup_elem(&target_task_map, &zero);
+    if (!target_task_id) {
+        bpf_printk("Error retrieving target task identifier");
+        return 1;
+    }
+
+    if (*target_task_id) {
         task = bpf_get_current_task_btf();
         task_id = ((u64)task->tgid << 32) + task->pid;
-        if (target_task_id == task_id) {
+        if (*target_task_id == task_id) {
             // Mark current task as a tracee
             success = add_tracee(task, NULL, NULL);
             if (!success) {
@@ -180,7 +188,7 @@ int enable_child_process_tracing() {
             // Clean target task to avoid tracing other tasks with the same
             // task identifier when the tracee exits (very unlikely, but still
             // possible)
-            target_task_id = 0;
+            *target_task_id = 0;
         }
     }
     return 0;
@@ -223,7 +231,7 @@ static bool to_trace(pid_t pid, pid_t tgid) {
     uid_t uid;
 
     /* filters */
-    if (wait_comm_init)
+    if (is_child_process)
         // When running the tracee as a child process we activate tracing
         // after the successful execution of execve
         return false;
@@ -291,7 +299,7 @@ int trigger_state_transition(struct pt_regs *ctx) {
 
             if (mode == SECCOMP_WITH_FLOW &&
                     !is_valid_transition(*state_id, next_state_id)) {
-                if (wait_comm_init || *state_id /* not root state */) {
+                if (is_child_process || *state_id /* not root state */) {
                     bpf_printk("Flow integrity violation: invalid transition "
                                "from %d to %d", *state_id, next_state_id);
                     return 1;
@@ -394,7 +402,7 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
         next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
 
         if (!is_valid_transition(*state_id, next_state_id)) {
-            if (wait_comm_init || *state_id /* not root state */) {
+            if (is_child_process || *state_id /* not root state */) {
                 bpf_printk("Flow integrity violation: invalid transition from "
                            "%d to %d", *state_id, next_state_id);
                 return 1;
@@ -470,7 +478,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
         }
 
         if (*state_id == 0 /* root state */) {
-            if (wait_comm_init) {
+            if (is_child_process) {
                 // When tracing a child process the application state stack is
                 // complete. So, popping the root state is a critical error
                 bpf_printk("Flow integrity violation: exiting root state");
@@ -502,7 +510,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
         }
 
         if (!is_valid_transition(*state_id, *next_state_id)) {
-            if (wait_comm_init || *next_state_id /* not root state */) {
+            if (is_child_process || *next_state_id /* not root state */) {
                 bpf_printk("Flow integrity violation: invalid transition from "
                            "%d to %d", *state_id, *next_state_id);
                 return 1;

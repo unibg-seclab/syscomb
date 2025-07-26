@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include "policy.h"
 #include "trace.skel.h"
@@ -286,8 +287,6 @@ static void sig_chld(int signo) {
     exiting = 1;
 }
 
-void __attribute__ ((noinline)) attach_tracer() {}
-
 int main(int argc, char **argv) {
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     static const struct argp argp = {
@@ -303,6 +302,8 @@ int main(int argc, char **argv) {
     char *bin = NULL;
     struct app_policy *policy = NULL;
     uid_t original_uid, original_gid;
+    uint32_t zero = 0;
+    uint64_t target_task_id;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
@@ -330,7 +331,7 @@ int main(int argc, char **argv) {
         skel->rodata->targ_uid = env.uid;
         break;
     case 'c':
-        skel->rodata->wait_comm_init = env.command_starting_idx != 0;
+        skel->rodata->is_child_process = env.command_starting_idx != 0;
         break;
     }
 
@@ -425,7 +426,14 @@ int main(int argc, char **argv) {
             }
 
             // Enable tracing
-            attach_tracer();
+            target_task_id = ((uint64_t)getpid() << 32) + syscall(SYS_gettid);
+            err = bpf_map__update_elem(skel->maps.target_task_map, &zero, sizeof(zero),
+                                       &target_task_id, sizeof(target_task_id), 0);
+            if (err) {
+                fprintf(stderr, "failed to enable enforcement: %s\n",
+                        strerror(-err));
+                return err;
+            }
 
             // Run command
             err = execvp(argv[env.command_starting_idx],

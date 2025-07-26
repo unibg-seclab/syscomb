@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -200,8 +201,6 @@ static void sig_chld(int signo) {
     exiting = 1;
 }
 
-void __attribute__ ((noinline)) attach_tracer() {}
-
 int main(int argc, char **argv) {
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     static const struct argp argp = {
@@ -214,6 +213,8 @@ int main(int argc, char **argv) {
     int err = 0;
     struct app_policy *policy = NULL;
     uid_t original_uid, original_gid;
+    uint32_t zero = 0;
+    uint64_t target_task_id;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
@@ -243,7 +244,7 @@ int main(int argc, char **argv) {
         skel->rodata->targ_uid = env.uid;
         break;
     case 'c':
-        skel->rodata->wait_comm_init = env.command_starting_idx != 0;
+        skel->rodata->is_child_process = env.command_starting_idx != 0;
         break;
     }
 
@@ -285,18 +286,8 @@ int main(int argc, char **argv) {
     }
 
     if (filtering_criteria == 'c') {
-        // TODO: Limit attachment of both programs to the child process
-
-        // Attach uprobe to get pid of the child process
-        skel->links.attach_tracer = bpf_program__attach(skel->progs.attach_tracer);
-        if (!skel->links.attach_tracer) {
-            err = errno;
-            fprintf(stderr, "failed to attach program enabling child process tracing: %s\n",
-                    strerror(err));
-            goto cleanup;
-        }
-
         // Attach entry point uprobe
+        // TODO: Limit attachment of program to the child process
         err = attach_entry_point_uprobe(
             skel->progs.enable_child_process_tracing,
             -1 /* all pids */,
@@ -377,7 +368,14 @@ int main(int argc, char **argv) {
             }
 
             // Enable enforcement
-            attach_tracer();
+            target_task_id = ((uint64_t)getpid() << 32) + syscall(SYS_gettid);
+            err = bpf_map__update_elem(skel->maps.target_task_map, &zero, sizeof(zero),
+                                       &target_task_id, sizeof(target_task_id), 0);
+            if (err) {
+                fprintf(stderr, "failed to enable enforcement: %s\n",
+                        strerror(-err));
+                return err;
+            }
 
             // Run command
             err = execvp(argv[env.command_starting_idx],
