@@ -37,7 +37,8 @@ static const char argp_program_doc[] =
     "";
 
 static const struct argp_option opts[] = {
-    { "action", 'a', "ACTION", 0, "Action: audit, kill-process, kill-thread (default), override" },
+    { "action", 'a', "ACTION", 0, "Action: audit, kill-process, kill-thread (default), errno" },
+    { "error", 'e', "ERROR", 0, "Error code to return (default: EPERM)" },
     { "keep-root-perm", 'k', NULL, 0, "Keep root permissions" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
     { "pid", 'p', "PID", 0, "Process ID to trace" },
@@ -63,12 +64,14 @@ static struct env {
     int command_starting_idx;
     bool keep_root;
     enum action action;
+    int error_code;
     char *profiles_path;
     bool verbose;
 } env = { .uid = INVALID_UID, .action = KILL_THREAD };
 
 static error_t parse_arg(int key, char *arg, struct argp_state *state) {
     int action;
+    int error;
     long pid, uid;
 
     switch (key) {
@@ -79,6 +82,14 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         env.action = (enum action)action;
+        break;
+    case 'e':
+        error = get_errno(arg);
+        if (error < 0) {
+            fprintf(stderr, "Invalid error code %s\n", arg);
+            argp_usage(state);
+        }
+        env.error_code = error;
         break;
     case 'k':
         env.keep_root = true;
@@ -250,6 +261,9 @@ int main(int argc, char **argv) {
 
     // Initialize action and mode of operation
     skel->rodata->action = env.action;
+    if (env.action == ERRNO) {
+        skel->rodata->error_code = env.error_code ? env.error_code : EPERM;
+    }
     skel->rodata->mode = policy->mode;
 
     // Set syscall map size equal to the number of application states
@@ -325,7 +339,7 @@ int main(int argc, char **argv) {
                 goto cleanup;
             }
             break;
-        case OVERRIDE:
+        case ERRNO:
             // Attach enforce program to error injection functions with proper
             // cookie settings, ensuring the right mapping between error injection
             // function and syscall number

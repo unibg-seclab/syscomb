@@ -16,14 +16,46 @@
 #include "utils.h"
 #include "policy.h"
 
-const char *ACTION_NAMES[] = { "log", "kill-process", "kill-thread", "override", NULL };
+const char *ACTION_NAMES[] = {
+    "log", "kill-process", "kill-thread", "errno", NULL
+};
+
+/*
+ * Linux kernel error codes supported for the errno action
+ * From include/uapi/asm-generic/errno-base.h and include/uapi/asm-generic/errno.h
+*/
+const char *ERROR_NAMES[] = {
+    "EPERM", "ENOENT", "ESRCH", "EINTR", "EIO", "ENXIO", "E2BIG", "ENOEXEC",
+    "EBADF", "ECHILD", "EAGAIN", "ENOMEM", "EACCES", "EFAULT", "ENOTBLK",
+    "EBUSY", "EEXIST", "EXDEV", "ENODEV", "ENOTDIR", "EISDIR", "EINVAL",
+    "ENFILE", "EMFILE", "ENOTTY", "ETXTBSY", "EFBIG", "ENOSPC", "ESPIPE",
+    "EROFS", "EMLINK", "EPIPE", "EDOM", "ERANGE", "EDEADLK", "ENAMETOOLONG",
+    "ENOLCK", "ENOSYS", "ENOTEMPTY", "ELOOP", "EWOULDBLOCK", "ENOMSG", "EIDRM",
+    "ECHRNG", "EL2NSYNC", "EL3HLT", "EL3RST", "ELNRNG", "EUNATCH", "ENOCSI",
+    "EL2HLT", "EBADE", "EBADR", "EXFULL", "ENOANO", "EBADRQC", "EBADSLT",
+    "EDEADLOCK", "EBFONT", "ENOSTR", "ENODATA", "ETIME", "ENOSR", "ENONET",
+    "ENOPKG", "EREMOTE", "ENOLINK", "EADV", "ESRMNT", "ECOMM", "EPROTO",
+    "EMULTIHOP", "EDOTDOT", "EBADMSG", "EOVERFLOW", "ENOTUNIQ", "EBADFD",
+    "EREMCHG", "ELIBACC", "ELIBBAD", "ELIBSCN", "ELIBMAX", "ELIBEXEC", "EILSEQ",
+    "ERESTART", "ESTRPIPE", "EUSERS", "ENOTSOCK", "EDESTADDRREQ", "EMSGSIZE",
+    "EPROTOTYPE", "ENOPROTOOPT", "EPROTONOSUPPORT", "ESOCKTNOSUPPORT",
+    "EOPNOTSUPP", "EPFNOSUPPORT", "EAFNOSUPPORT", "EADDRINUSE", "EADDRNOTAVAIL",
+    "ENETDOWN", "ENETUNREACH", "ENETRESET", "ECONNABORTED", "ECONNRESET",
+    "ENOBUFS", "EISCONN", "ENOTCONN", "ESHUTDOWN", "ETOOMANYREFS", "ETIMEDOUT",
+    "ECONNREFUSED", "EHOSTDOWN", "EHOSTUNREACH", "EALREADY", "EINPROGRESS",
+    "ESTALE", "EUCLEAN", "ENOTNAM", "ENAVAIL", "EISNAM", "EREMOTEIO", "EDQUOT",
+    "ENOMEDIUM", "EMEDIUMTYPE", "ECANCELED", "ENOKEY", "EKEYEXPIRED",
+    "EKEYREVOKED", "EKEYREJECTED", "EOWNERDEAD", "ENOTRECOVERABLE", "ERFKILL",
+    "EHWPOISON", NULL
+};
+
 const char *MODE_NAMES[] = { "seccomp", "seccomp-with-flow", "stacking", NULL };
 
 int find(const char *strs[], char *str) {
     int i = 0;
 
     while (strs[i]) {
-        if (!strncmp(str, strs[i], strlen(strs[i]) + 1)) {
+        if (!strncasecmp(str, strs[i], strlen(strs[i]) + 1)) {
             return i;
         }
 
@@ -35,6 +67,12 @@ int find(const char *strs[], char *str) {
 
 int get_action(char *str) {
     return find(ACTION_NAMES, str);
+}
+
+int get_errno(char *str) {
+    size_t index;
+    index = find(ERROR_NAMES, str);
+    return index != -1 ? index + 1 : -1;
 }
 
 int get_mode(char *str) {

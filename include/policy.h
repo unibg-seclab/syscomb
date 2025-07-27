@@ -13,9 +13,9 @@
  * - log: log the event
  * - kill-process: terminate the process (i.e., all threads in the thread group)
  * - kill-thread: terminate the thread that made the system call
- * - override: override the return value without executing the system call
+ * - errno: override the return value without executing the system call
 */
-enum action { LOG, KILL_PROCESS, KILL_THREAD, OVERRIDE };
+enum action { LOG, KILL_PROCESS, KILL_THREAD, ERRNO };
 
 /*
  * Modes of operation supported by the tracer:
@@ -52,6 +52,8 @@ struct app_policy {
 };
 
 int get_action(char *str);
+
+int get_errno(char *str);
 
 int get_mode(char *str);
 

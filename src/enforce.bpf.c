@@ -21,6 +21,7 @@ const volatile uid_t targ_uid = INVALID_UID;
 const volatile bool is_child_process = 0;
 
 const volatile int action = 0;
+const volatile int error_code = 0;
 const volatile int mode = 0;
 
 /*
@@ -644,21 +645,7 @@ int override_syscall_filter(struct pt_regs *ctx) {
 
         if (!syscalls[syscall_id]) {
             bpf_printk("Syscall filter violation: syscall %d", syscall_id);
-
-            switch(action) {
-            // case LOG:
-            //     break;
-            // case KILL_PROCESS:
-            //     bpf_send_signal(SIGKILL);
-            //     break;
-            // case KILL_THREAD:
-            //     bpf_send_signal_thread(SIGKILL);
-            //     break;
-            case OVERRIDE:
-                // TODO: Let the user configure the override return value
-                bpf_override_return(ctx, -EPERM);
-                break;
-            }
+            bpf_override_return(ctx, -error_code);
         }
     }
 
