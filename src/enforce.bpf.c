@@ -288,8 +288,6 @@ static int is_valid_transition(u32 from, u32 to) {
     return state->next[to];
 }
 
-// TODO: Consider killing tasks affected by a flow integrity violation
-
 /*
  * Generic trigger representing a one-way application state transition (i.e.,
  * the need to store syscalls in a separate filter).
@@ -321,6 +319,7 @@ int trigger_state_transition(struct pt_regs *ctx) {
                 if (is_child_process || *state_id /* not root state */) {
                     bpf_printk("Flow integrity violation: invalid transition "
                                "from %d to %d", *state_id, next_state_id);
+                    bpf_send_signal_thread(SIGKILL);
                     return 1;
                 } else {
                     bpf_printk("Flow integrity warning: invalid transition "
@@ -424,6 +423,7 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
             if (is_child_process || *state_id /* not root state */) {
                 bpf_printk("Flow integrity violation: invalid transition from "
                            "%d to %d", *state_id, next_state_id);
+                bpf_send_signal_thread(SIGKILL);
                 return 1;
             } else {
                 bpf_printk("Flow integrity warning: invalid transition from 0 "
@@ -501,6 +501,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
                 // When tracing a child process the application state stack is
                 // complete. So, popping the root state is a critical error
                 bpf_printk("Flow integrity violation: exiting root state");
+                bpf_send_signal_thread(SIGKILL);
                 return 1;
             } else {
                 // When tracing an existing process, we cannot make assumptions
@@ -515,6 +516,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
 
         if (*state_id && *state_id != bpf_get_attach_cookie(ctx) + 1) {
             bpf_printk("Flow integrity violation: application state mismatch");
+            bpf_send_signal_thread(SIGKILL);
             return 1;
         }
 
@@ -532,6 +534,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
             if (is_child_process || *next_state_id /* not root state */) {
                 bpf_printk("Flow integrity violation: invalid transition from "
                            "%d to %d", *state_id, *next_state_id);
+                bpf_send_signal_thread(SIGKILL);
                 return 1;
             } else {
                 bpf_printk("Flow integrity warning: invalid transition from %d "
