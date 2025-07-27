@@ -18,6 +18,8 @@ const volatile bool is_child_process = 0;
 
 const volatile bool is_stacking = false;
 
+__u64 tracee_task_count = 0;
+
 /*
  * Store the identifier of the child process to trace
 */
@@ -142,12 +144,19 @@ static u32 *add_stacking_tracee(struct task_struct *task,
 */
 static u32 *add_tracee(struct task_struct *task, struct task_struct *parent,
                        u32 *state_id) {
+    u32 *ret = NULL;
 
     if (!is_stacking) {
-        return add_seccomp_tracee(task, state_id);
+        ret = add_seccomp_tracee(task, state_id);
+    } else {
+        ret = add_stacking_tracee(task, parent);
     }
 
-    return add_stacking_tracee(task, parent);
+    if (ret) {
+        __sync_fetch_and_add(&tracee_task_count, 1);
+    }
+
+    return ret;
 }
 
 /*
@@ -215,6 +224,15 @@ int BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
  *
  * See: https://docs.ebpf.io/linux/map-type/BPF_MAP_TYPE_TASK_STORAGE/
 */
+SEC("tp_btf/sched_process_exit")
+int BPF_PROG(tracepoint__sched__sched_process_exit, struct task_struct *task) {
+    u32 *state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    if (state_id /* is tracee */) {
+        __sync_fetch_and_add(&tracee_task_count, -1);
+    }
+
+    return 0;
+}
 
 static __always_inline bool valid_uid(uid_t uid) {
     return uid != INVALID_UID;

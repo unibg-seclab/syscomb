@@ -283,10 +283,6 @@ static void sig_int(int signo) {
     exiting = 1;
 }
 
-static void sig_chld(int signo) {
-    exiting = 1;
-}
-
 int main(int argc, char **argv) {
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     static const struct argp argp = {
@@ -449,8 +445,7 @@ int main(int argc, char **argv) {
 
     // Parent process
 
-    if (signal(SIGINT, sig_int) == SIG_ERR || (filtering_criteria == 'c' &&
-            signal(SIGCHLD, sig_chld) == SIG_ERR)) {
+    if (signal(SIGINT, sig_int) == SIG_ERR) {
         err = errno;
         fprintf(stderr, "failed to set signal handler: %s\n", strerror(err));
         goto cleanup;
@@ -462,6 +457,13 @@ int main(int argc, char **argv) {
 
     while (!exiting) {
         nanosleep(&sleep_duration, NULL);
+
+        // Terminate tracing when all tracee tasks are terminated
+        if (!skel->bss->tracee_task_count) {
+            goto output;
+        }
+
+        // Terminate tracing when we reach the target duration
         if (env.duration && time(NULL) > time_end) {
             if (filtering_criteria == 'c') {
                 // Terminate child process

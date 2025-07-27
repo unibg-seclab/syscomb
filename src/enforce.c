@@ -37,6 +37,7 @@ static const char argp_program_doc[] =
     "";
 
 static const struct argp_option opts[] = {
+    // TODO: After ensuring coverage of all syscalls use errno action by default
     { "action", 'a', "ACTION", 0, "Action: audit, kill-process, kill-thread (default), errno" },
     { "error", 'e', "ERROR", 0, "Error code to return (default: EPERM)" },
     { "keep-root-perm", 'k', NULL, 0, "Keep root permissions" },
@@ -208,10 +209,6 @@ static void sig_int(int signo) {
     exiting = 1;
 }
 
-static void sig_chld(int signo) {
-    exiting = 1;
-}
-
 int main(int argc, char **argv) {
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     static const struct argp argp = {
@@ -294,8 +291,19 @@ int main(int argc, char **argv) {
     );
     if (!skel->links.inherit_state_info) {
         err = errno;
-        fprintf(stderr, "failed to attach program enforcing syscall filters: %s\n",
-                strerror(err));
+        fprintf(stderr, "failed to attach program handling syscall filters "
+                "inheritance: %s\n", strerror(err));
+        goto cleanup;
+    }
+
+    // Attach program handling termination of the tracee task
+    skel->links.decrease_tracee_task_count = bpf_program__attach_trace(
+        skel->progs.decrease_tracee_task_count
+    );
+    if (!skel->links.decrease_tracee_task_count) {
+        err = errno;
+        fprintf(stderr, "failed to attach program handling tracee task "
+                "termination: %s\n", strerror(err));
         goto cleanup;
     }
 
@@ -403,11 +411,8 @@ int main(int argc, char **argv) {
         }
     }
 
-    // TODO: Make it simpler by waiting the child process termination
-
     // Parent process
-    if (signal(SIGINT, sig_int) == SIG_ERR || (filtering_criteria == 'c' &&
-            signal(SIGCHLD, sig_chld) == SIG_ERR)) {
+    if (signal(SIGINT, sig_int) == SIG_ERR) {
         err = errno;
         fprintf(stderr, "failed to set signal handler: %s\n", strerror(err));
         goto cleanup;
@@ -415,6 +420,11 @@ int main(int argc, char **argv) {
 
     while (!exiting) {
         nanosleep(&sleep_duration, NULL);
+
+        // Terminate tracing when all tracee tasks are terminated
+        if (!skel->bss->tracee_task_count) {
+            goto cleanup;
+        }
     }
 
 cleanup:
