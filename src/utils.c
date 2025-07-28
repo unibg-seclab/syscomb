@@ -151,7 +151,6 @@ int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
                                char **paths, char **syms, size_t *offsets) {
     char *saveptr, *sym, *offset;
     int err;
-    size_t n;
 
     // Split binary paths and symbols
     for (int i = 0; i < cnt; i++) {
@@ -176,15 +175,10 @@ int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
 
         offset = strchr(sym, '+');
         if (offset) {
-            n = offset - sym + 1;
-            syms[i] = malloc(n);
-            strncpy(syms[i], sym, n - 1 /* '\0' */);
-            syms[i][n - 1] = '\0';
+            syms[i] = strndup(sym, offset - sym);
             offsets[i] = strtol(offset, NULL, 16);
         } else {
-            n = strlen(sym) + 1;
-            syms[i] = malloc(n);
-            strcpy(syms[i], sym);
+            syms[i] = strdup(sym);
             offsets[i] = 0;
         }
 

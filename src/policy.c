@@ -84,8 +84,7 @@ int init_empty_states(struct bpf_map *state_map, uint32_t num) {
     uint32_t state_id;
     int err;
 
-    memset(empty_state.syscalls, 0, NOF_SYSCALLS);
-    memset(empty_state.next, 0, MAX_STATES);
+    memset(&empty_state, 0, sizeof(empty_state));
 
     for (state_id = 0; state_id < num; state_id++) {
         err = bpf_map__update_elem(state_map, &state_id, sizeof(state_id),
@@ -484,8 +483,7 @@ struct app_policy *import_policy(char *filepath) {
     }
 
     // Init app policy struct
-    app_policy = malloc(sizeof(*app_policy));
-    memset(app_policy, 0 , sizeof(*app_policy));
+    app_policy = calloc(1, sizeof(*app_policy));
 
     binary = cJSON_GetObjectItemCaseSensitive(policy, "binary" /* OPTIONAL*/);
     if (binary) {
@@ -495,8 +493,7 @@ struct app_policy *import_policy(char *filepath) {
         }
 
         // TODO: When specified use it to match the executed binary
-        app_policy->bin = malloc(strlen(binary->valuestring) + 1);
-        strcpy(app_policy->bin, binary->valuestring);
+        app_policy->bin = strdup(binary->valuestring);
     }
 
     mode_node = cJSON_GetObjectItemCaseSensitive(policy, "mode");
@@ -525,18 +522,13 @@ struct app_policy *import_policy(char *filepath) {
     app_policy->nof_states = nof_states;
 
     // Init bitmap-like array to keep track of available state ids
-    ids = malloc(sizeof(*ids) * nof_states);
-    memset(ids, 0, sizeof(*ids) * nof_states);
+    ids = calloc(nof_states, sizeof(*ids));
 
     // Init app policy struct fields
-    app_policy->paths = malloc(sizeof(*app_policy->paths) * (nof_states - 1));
-    memset(app_policy->paths, 0, sizeof(*app_policy->paths) * (nof_states - 1));
-    app_policy->syms = malloc(sizeof(*app_policy->syms) * (nof_states - 1));
-    memset(app_policy->syms, 0, sizeof(*app_policy->syms) * (nof_states - 1));
-    app_policy->offsets = malloc(sizeof(*app_policy->offsets) * (nof_states - 1));
-    memset(app_policy->offsets, 0, sizeof(*app_policy->offsets) * (nof_states - 1));
-    app_policy->states = malloc(sizeof(*app_policy->states) * nof_states);
-    memset(app_policy->states, 0, sizeof(*app_policy->states) * nof_states);
+    app_policy->paths = calloc(nof_states - 1, sizeof(*app_policy->paths));
+    app_policy->syms = calloc(nof_states - 1, sizeof(*app_policy->syms));
+    app_policy->offsets = calloc(nof_states - 1, sizeof(*app_policy->offsets));
+    app_policy->states = calloc(nof_states, sizeof(*app_policy->states));
 
     cJSON_ArrayForEach(state, states) {
         id = cJSON_GetObjectItemCaseSensitive(state, "id");
@@ -573,8 +565,7 @@ struct app_policy *import_policy(char *filepath) {
                         id->valueint);
                 goto cleanup;
             }
-            app_policy->paths[id->valueint - 1] = malloc(strlen(path->valuestring) + 1);
-            strcpy(app_policy->paths[id->valueint - 1], path->valuestring);
+            app_policy->paths[id->valueint - 1] = strdup(path->valuestring);
 
             symbol = cJSON_GetObjectItemCaseSensitive(probe, "symbol");
             if (!cJSON_IsString(symbol)) {
@@ -582,8 +573,7 @@ struct app_policy *import_policy(char *filepath) {
                         id->valueint);
                 goto cleanup;
             }
-            app_policy->syms[id->valueint - 1] = malloc(strlen(symbol->valuestring) + 1);
-            strcpy(app_policy->syms[id->valueint - 1], symbol->valuestring);
+            app_policy->syms[id->valueint - 1] = strdup(symbol->valuestring);
 
             offset = cJSON_GetObjectItemCaseSensitive(probe, "offset" /* OPTIONAL*/);
             if (offset) {
