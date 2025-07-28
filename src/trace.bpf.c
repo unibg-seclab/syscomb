@@ -46,13 +46,22 @@ struct {
 } tracee_map SEC(".maps");
 
 /*
+ * Keep information about the application state and the number of consecutive
+ * times we entered it due to recursive calls
+ * This is an attempt to avoid consuming the entire stack with recursive state
+ * transitions functions
+*/
+struct stack_item {
+    u32 state_id;
+    u32 count;
+};
+
+/*
  * Wrapper structure necessary to inform the verifier about the use of an array
  * to hold the stack of the application state identifiers
 */
 struct stack {
-    // TODO: Avoid consuming the stack with recursive state transitioning
-    // functions by keeping a counter of their consecutive invocations
-    u32 state_ids[MAX_STACK_DEPTH];
+    struct stack_item items[MAX_STACK_DEPTH];
 };
 
 /*
@@ -97,19 +106,28 @@ static u32 *add_stacking_tracee(struct task_struct *task,
                                 struct task_struct *parent) {
     u32 zero = 0;
     u32 *stack_head, *parent_stack_head;
-    struct stack *stack, *parent_stack, tmp;
+    struct stack *stack, *parent_stack;
 
     if (!parent) {
         // New tracee
         // Init stack with root state
         stack_head = bpf_task_storage_get(&tracee_map, task, &zero,
                                           BPF_LOCAL_STORAGE_GET_F_CREATE);
-        tmp.state_ids[0] = 0;
-        stack = bpf_task_storage_get(&stack_map, task, &tmp,
+
+        // To avoid issues with the BPF stack limits we let the
+        // bpf_task_storage_get helper create a zero initalized stack
+        // Then we update it with the state_id and count information
+
+        stack = bpf_task_storage_get(&stack_map, task, NULL,
                                      BPF_LOCAL_STORAGE_GET_F_CREATE);
         if (!stack_head || !stack) {
             return NULL;
         }
+
+        stack->items[0] = (struct stack_item){
+            .state_id = 0 /* root state */,
+            .count = 1
+        };
 
         return stack_head;
     }
@@ -351,13 +369,27 @@ static int push(struct task_struct *task, u32 *head, u32 state_id) {
         return 1;
     }
 
-    if (!head || *head >= MAX_STACK_DEPTH - 1) {
-        bpf_printk("Error inserting application state into the stack");
+    if (!head || *head >= MAX_STACK_DEPTH) {
+        bpf_printk("Error reading application state from overfull stack");
         return 1;
     }
 
-    stack->state_ids[*head + 1] = state_id;
-    (*head)++;
+    if (stack->items[*head].state_id != state_id) {
+        if (*head >= MAX_STACK_DEPTH - 1) {
+            bpf_printk("Error inserting application state into the stack");
+            return 1;
+        }
+
+        // Push new state on top of the stack
+        stack->items[*head + 1] = (struct stack_item){
+            .state_id = state_id,
+            .count = 1
+        };
+        (*head)++;
+    } else {
+        // Increment the count of consecutive calls into the current state
+        stack->items[*head].count++;
+    }
 
     return 0;
 }
@@ -365,7 +397,7 @@ static int push(struct task_struct *task, u32 *head, u32 state_id) {
 /*
  * Peek state on top of the current task stack
 */
-static u32 *peek(struct task_struct *task, u32 head) {
+static struct stack_item *peek(struct task_struct *task, u32 head) {
     struct stack *stack;
 
     // Retrieve stack
@@ -380,7 +412,7 @@ static u32 *peek(struct task_struct *task, u32 head) {
         return NULL;
     }
 
-    return &stack->state_ids[head];
+    return &stack->items[head];
 }
 
 /*
@@ -395,20 +427,22 @@ SEC("uprobe.multi")
 // SEC("uprobe")
 int trigger_enter_state_transition(struct pt_regs *ctx) {
     struct task_struct *task = bpf_get_current_task_btf();
-    u32 *head, *state_id, next_state_id;
+    struct stack_item *item;
+    u32 *head, state_id, next_state_id;
     int err;
 
     head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (head /* is tracee */) {
-        state_id = peek(task, *head);
-        if (!state_id) {
+        item = peek(task, *head);
+        if (!item) {
             bpf_printk("Error peeking state on top of the stack");
             return 1;
         }
 
+        state_id = item->state_id;
         next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
 
-        err = register_transition(*state_id, next_state_id);
+        err = register_transition(state_id, next_state_id);
         if (err) {
             bpf_printk("Error registering application state transition");
             return 1;
@@ -471,18 +505,21 @@ SEC("uretprobe.multi")
 // SEC("uretprobe")
 int trigger_exit_state_transition(struct pt_regs *ctx) {
     struct task_struct *task = bpf_get_current_task_btf();
-    u32 *head, *state_id, *next_state_id, *success;
+    struct stack_item *item;
+    u32 *head, state_id, next_state_id, *success;
     int err;
 
     head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (head /* is tracee */) {
-        state_id = peek(task, *head);
-        if (!state_id) {
+        item = peek(task, *head);
+        if (!item) {
             bpf_printk("Error peeking state on top of the stack");
             return 1;
         }
 
-        if (*state_id == 0 /* root state */) {
+        state_id = item->state_id;
+
+        if (state_id == 0 /* root state */) {
             if (is_child_process) {
                 // When tracing a child process the application state stack is
                 // complete. So, popping the root state is a critical error
@@ -499,29 +536,37 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
             }
         }
 
-        if (*state_id && *state_id != bpf_get_attach_cookie(ctx) + 1) {
+        if (state_id && state_id != bpf_get_attach_cookie(ctx) + 1) {
             bpf_printk("Flow integrity error: application state mismatch");
             return 1;
         }
 
-        // Pop state from the stack if and only if flow integrity check
-        // are passed
-        (*head)--;
+        // If and only if flow integrity checks are passed, we make changes to
+        // the stack
 
-        next_state_id = peek(task, *head);
-        if (!next_state_id) {
+        // Decrement the count of consecutive calls into the current state
+        // If the count reaches 0, we pop the state from the stack
+        item->count--;
+        if (!item->count) {
+            (*head)--;
+        }
+
+        item = peek(task, *head);
+        if (!item) {
             bpf_printk("Error peeking state on top of the stack");
             return 1;
         }
 
-        err = register_transition(*state_id, *next_state_id);
+        next_state_id = item->state_id;
+
+        err = register_transition(state_id, next_state_id);
         if (err) {
             bpf_printk("Error registering application state transition");
             return 1;
         }
 
 #ifdef DEBUG
-        bpf_printk("Exiting %d (going back to %d)", *state_id, *next_state_id);
+        bpf_printk("Exiting %d (going back to %d)", state_id, next_state_id);
 #endif /* DEBUG */
 
         return 0;
@@ -552,6 +597,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
 
 static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
     struct task_struct *task = bpf_get_current_task_btf();
+    struct stack_item *item;
     u32 *state_id = NULL, *head, *success, root_state_id = 0;
     struct app_state *state;
 
@@ -562,7 +608,8 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
         head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
         if (head) {
             // Get application state from the top of the stack
-            state_id = peek(task, *head);
+            item = peek(task, *head);
+            state_id = item ? &item->state_id : NULL;
         }
     }
 
