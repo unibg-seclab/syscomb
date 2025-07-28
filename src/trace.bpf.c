@@ -376,7 +376,8 @@ static int push(struct task_struct *task, u32 *head, u32 state_id) {
 
     if (stack->items[*head].state_id != state_id) {
         if (*head >= MAX_STACK_DEPTH - 1) {
-            bpf_printk("Error inserting application state into the stack");
+            bpf_printk("Error inserting application state into the stack: the "
+                       "stack is full");
             return 1;
         }
 
