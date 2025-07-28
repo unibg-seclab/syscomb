@@ -24,6 +24,7 @@ const volatile int action = 0;
 const volatile int error_code = 0;
 const volatile int mode = 0;
 
+bool is_attached = false;
 __u64 tracee_task_count = 0;
 
 /*
@@ -161,6 +162,7 @@ static __always_inline u32 *add_tracee(struct task_struct *task,
     }
 
     if (ret) {
+        is_attached = true;
         __sync_fetch_and_add(&tracee_task_count, 1);
     }
 

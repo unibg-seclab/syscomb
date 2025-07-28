@@ -14,10 +14,11 @@
 const volatile pid_t targ_pid = 0;
 const volatile pid_t targ_tgid = 0;
 const volatile uid_t targ_uid = INVALID_UID;
-const volatile bool is_child_process = 0;
+const volatile bool is_child_process = false;
 
 const volatile bool is_stacking = false;
 
+bool is_attached = false;
 __u64 tracee_task_count = 0;
 
 /*
@@ -153,6 +154,7 @@ static u32 *add_tracee(struct task_struct *task, struct task_struct *parent,
     }
 
     if (ret) {
+        is_attached = true;
         __sync_fetch_and_add(&tracee_task_count, 1);
     }
 

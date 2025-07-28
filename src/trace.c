@@ -458,8 +458,9 @@ int main(int argc, char **argv) {
     while (!exiting) {
         nanosleep(&sleep_duration, NULL);
 
-        // Terminate tracing when all tracee tasks are terminated
-        if (!skel->bss->tracee_task_count) {
+        // Terminate tracing when we attached to the target task and all tracee
+        // tasks are terminated
+        if (skel->bss->is_attached && !skel->bss->tracee_task_count) {
             goto output;
         }
 
