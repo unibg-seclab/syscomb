@@ -229,6 +229,11 @@ int main(int argc, char **argv) {
         goto cleanup;
 
     policy = import_policy(env.profiles_path);
+    if (!policy) {
+        fprintf(stderr, "Failed to import policy from %s\n", env.profiles_path);
+        err = -1;
+        goto cleanup;
+    }
 
     libbpf_set_print(libbpf_print_fn);
 
