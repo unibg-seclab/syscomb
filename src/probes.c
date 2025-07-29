@@ -489,11 +489,10 @@ int attach_kprobes(struct bpf_program *prog_enforce,
     int err = 0;
     size_t len;
 
-    // NOTE: Order of the architectures matters. Indeed, when functions are
-    // reachable by both architectures, we keep the syscall number associated
-    // with the x86_64 architecture
-    const char *arch[] = {"i386", "x86_64"};
-    const char *filenames[] = {"syscalls_32.h", "syscalls_64.h"};
+    // NOTE: At the moment we only support the tracing and enforcement of
+    // syscall filters on the x86_64 architecture
+    const char *arch[] = { /* "i386", */ "x86_64"};
+    const char *filenames[] = { /* "syscalls_32.h", */ "syscalls_64.h"};
 
     func_to_syscall = hashmap_create();
     if (!func_to_syscall) {
@@ -508,8 +507,8 @@ int attach_kprobes(struct bpf_program *prog_enforce,
         goto cleanup;
     }
 
-    // Parse syscalls headers for both i386 and x86_64 architectures
-    for (int i = 0; i < 2; i++) {
+    // Parse syscalls headers for the x86_64 architecture
+    for (int i = 0; i < sizeof(arch) / sizeof(*arch); i++) {
         len = strlen(PATH_PREFIX) + strlen(kernel.release) + strlen(SUBDIR) +
               strlen(filenames[i]) + 3 /* slashes and null terminator */;
         char header[len];

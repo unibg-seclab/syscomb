@@ -9,11 +9,11 @@
 #include "config.h"
 #include "policy.h"
 
-/* From include/uapi/asm-generic/errno-base.h */
-#define EPERM 1 /* Operation not permitted */
-
 /* From include/uapi/asm-generic/signal.h */
 #define SIGKILL 9
+
+/* From arch/x86/include/asm/thread_info.h */
+#define TS_COMPAT 0x0002 /* 32bit syscall active (64BIT) */
 
 const volatile pid_t targ_pid = 0;
 const volatile pid_t targ_tgid = 0;
@@ -661,6 +661,7 @@ void BPF_PROG(generic_syscall_filter, struct pt_regs *regs,
               long syscall_id) {
     __u8 *syscalls;
     int err;
+    struct task_struct *task;
 
     err = get_current_syscall_bitmap(&syscalls);
     if (err) {
@@ -668,8 +669,14 @@ void BPF_PROG(generic_syscall_filter, struct pt_regs *regs,
     }
 
     if (syscalls) {
-        if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS && !syscalls[syscall_id]) {
-            bpf_printk("Syscall filter violation: syscall %d", syscall_id);
+        // This is what seccomp does to distinguish 32-bit syscalls belonging to
+        // the i386 ABI from syscalls belonging to the x86_64 and x32 ABIs
+        // (see: arch/x86/include/asm/syscall.h#L167)
+        task = bpf_get_current_task_btf();
+        if (task->thread_info.status & TS_COMPAT) {
+            // i386 ABI
+            bpf_printk("Syscalls belonging to the i386 architecture are not "
+                       "allowed");
 
             switch(action) {
             case LOG:
@@ -680,6 +687,27 @@ void BPF_PROG(generic_syscall_filter, struct pt_regs *regs,
             case KILL_THREAD:
                 bpf_send_signal_thread(SIGKILL);
                 break;
+            }
+        } else {
+            // x86_64 or x32 ABI
+            if (syscall_id >= NOF_SYSCALLS) {
+                bpf_printk("Error during syscall filter evaluation: invocation "
+                           "of generic syscall filtering with invalid syscall "
+                           "number: %ld", syscall_id);
+            } else if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS
+                           && !syscalls[syscall_id]) {
+                bpf_printk("Syscall filter violation: syscall %d", syscall_id);
+
+                switch(action) {
+                case LOG:
+                    break;
+                case KILL_PROCESS:
+                    bpf_send_signal(SIGKILL);
+                    break;
+                case KILL_THREAD:
+                    bpf_send_signal_thread(SIGKILL);
+                    break;
+                }
             }
         }
     }
@@ -694,6 +722,7 @@ int override_syscall_filter(struct pt_regs *ctx) {
     u8 *syscalls = NULL;
     int err;
     u64 syscall_id;
+    struct task_struct *task;
 
     err = get_current_syscall_bitmap(&syscalls);
     if (err) {
@@ -703,15 +732,29 @@ int override_syscall_filter(struct pt_regs *ctx) {
     if (syscalls) {
         syscall_id = bpf_get_attach_cookie(ctx);
 
-        if (syscall_id >= NOF_SYSCALLS) {
-            bpf_printk("Error during syscall filter evaluation: invocation of "
-                       "error injection function with invalid syscall number");
-            return 1;
-        }
-
-        if (!syscalls[syscall_id]) {
-            bpf_printk("Syscall filter violation: syscall %d", syscall_id);
+        // This is what seccomp does to distinguish 32-bit syscalls belonging to
+        // the i386 ABI from syscalls belonging to the x86_64 and x32 ABIs
+        // (see: arch/x86/include/asm/syscall.h#L167)
+        task = bpf_get_current_task_btf();
+        if (task->thread_info.status & TS_COMPAT) {
+            // i386 ABI
+            bpf_printk("Syscalls belonging to the i386 architecture are not "
+                       "allowed");
             bpf_override_return(ctx, -error_code);
+        } else {
+            // x86_64 or x32 ABI
+
+            if (syscall_id >= NOF_SYSCALLS) {
+                bpf_printk("Error during syscall filter evaluation: invocation "
+                           "of error injection function with invalid syscall "
+                           "number: %ld", syscall_id);
+                return 1;
+            }
+
+            if (!syscalls[syscall_id]) {
+                bpf_printk("Syscall filter violation: syscall %d", syscall_id);
+                bpf_override_return(ctx, -error_code);
+            }
         }
     }
 

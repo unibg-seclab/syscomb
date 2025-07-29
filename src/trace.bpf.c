@@ -9,7 +9,8 @@
 #include "config.h"
 #include "policy.h"
 
-#define ENOENT 2
+/* From arch/x86/include/asm/thread_info.h */
+#define TS_COMPAT 0x0002 /* 32bit syscall active (64BIT) */
 
 const volatile pid_t targ_pid = 0;
 const volatile pid_t targ_tgid = 0;
@@ -633,21 +634,34 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
 }
 
 SEC("tp_btf/sys_enter")
-int BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
+void BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
              long syscall_id) {
     u8 *syscalls;
-    int err = get_current_syscall_bitmap(&syscalls);
+    int err;
+    struct task_struct *task;
+
+    err = get_current_syscall_bitmap(&syscalls);
     if (err) {
-        return 1;
+        return;
     }
 
     if (syscalls) {
-        if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS) {
-            syscalls[syscall_id] = true;
+        // This is what seccomp does to distinguish 32-bit syscalls belonging to
+        // the i386 ABI from syscalls belonging to the x86_64 and x32 ABIs
+        // (see: arch/x86/include/asm/syscall.h#L167)
+        task = bpf_get_current_task_btf();
+        if (task->thread_info.status & TS_COMPAT) {
+            bpf_printk("Syscalls belonging to the i386 architecture are not "
+                       "traced");
+        } else {
+            if (syscall_id >= NOF_SYSCALLS) {
+                bpf_printk("Error during syscall filter generation: invalid "
+                           "syscall number: %ld", syscall_id);
+            } else if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS) {
+                syscalls[syscall_id] = true;
+            }
         }
     }
-
-    return 0;
 }
 
 char LICENSE[] SEC("license") = "GPL";
