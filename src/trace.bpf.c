@@ -18,18 +18,18 @@ const volatile bool is_child_process = false;
 
 const volatile bool is_stacking = false;
 
-bool is_attached = false;
-__u64 tracee_task_count = 0;
+/*
+ * Identifier of the child process to trace
+*/
+__u64 target_task_id = 0;
 
 /*
- * Store the identifier of the child process to trace
+ * These are used to determine when to stop tracing
+ * If we have attached the tracer to the target task and there are no
+ * tracee tasks left, we can stop tracing
 */
-struct {
-    __uint(type, BPF_MAP_TYPE_ARRAY);
-    __type(key, int);
-    __type(value, u64);
-    __uint(max_entries, 1);
-} target_task_map SEC(".maps");
+bool is_attached = false;
+__u64 tracee_task_count = 0;
 
 /*
  * Keep track of the tasks to trace.
@@ -184,22 +184,14 @@ static u32 *add_tracee(struct task_struct *task, struct task_struct *parent,
 */
 SEC("uprobe")
 int enable_child_process_tracing() {
-    u32 zero = 0;
-    u64 *target_task_id;
     struct task_struct *task;
     u64 task_id;
     u32 *success;
     
-    target_task_id = bpf_map_lookup_elem(&target_task_map, &zero);
-    if (!target_task_id) {
-        bpf_printk("Error retrieving target task identifier");
-        return 1;
-    }
-
-    if (*target_task_id) {
+    if (target_task_id) {
         task = bpf_get_current_task_btf();
         task_id = ((u64)task->tgid << 32) + task->pid;
-        if (*target_task_id == task_id) {
+        if (target_task_id == task_id) {
             // Mark current task as a tracee
             success = add_tracee(task, NULL, NULL);
             if (!success) {
@@ -210,7 +202,7 @@ int enable_child_process_tracing() {
             // Clean target task to avoid tracing other tasks with the same
             // task identifier when the tracee exits (very unlikely, but still
             // possible)
-            *target_task_id = 0;
+            target_task_id = 0;
         }
     }
     return 0;

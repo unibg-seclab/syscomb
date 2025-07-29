@@ -298,8 +298,6 @@ int main(int argc, char **argv) {
     char *bin = NULL;
     struct app_policy *policy = NULL;
     uid_t original_uid, original_gid;
-    uint32_t zero = 0;
-    uint64_t target_task_id;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
@@ -422,14 +420,7 @@ int main(int argc, char **argv) {
             }
 
             // Enable tracing
-            target_task_id = ((uint64_t)getpid() << 32) + syscall(SYS_gettid);
-            err = bpf_map__update_elem(skel->maps.target_task_map, &zero, sizeof(zero),
-                                       &target_task_id, sizeof(target_task_id), 0);
-            if (err) {
-                fprintf(stderr, "failed to enable enforcement: %s\n",
-                        strerror(-err));
-                return err;
-            }
+            skel->bss->target_task_id = ((uint64_t)getpid() << 32) + syscall(SYS_gettid);
 
             // Run command
             err = execvp(argv[env.command_starting_idx],
