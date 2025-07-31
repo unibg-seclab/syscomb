@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+
+pushd bind9/bin/tests
+make test
+popd

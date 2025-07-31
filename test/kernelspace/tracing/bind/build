@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+pushd bind9
+
+patch -Np1 -r - < ../patch
+
+autoreconf -fi
+./configure
+make -j$(nproc)
+
+popd

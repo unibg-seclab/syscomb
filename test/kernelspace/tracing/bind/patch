@@ -1,0 +1,30 @@
+diff --git a/bin/tests/system/Makefile.am b/bin/tests/system/Makefile.am
+index 4dcb940220..a3fdf32f10 100644
+--- a/bin/tests/system/Makefile.am
++++ b/bin/tests/system/Makefile.am
+@@ -25,7 +25,7 @@ LDADD +=			\
+ 
+ if HAVE_PERL
+ if HAVE_PYTHON
+-if HAVE_PYTEST
++# if HAVE_PYTEST
+ 
+ noinst_PROGRAMS =		\
+ 	feature-test		\
+@@ -190,11 +190,11 @@ TESTS =				\
+ 	zero			\
+ 	zonechecks
+ 
+-else !HAVE_PYTEST
+-check:
+-	echo pytest is not available, no tests were ran
+-	exit 1
+-endif !HAVE_PYTEST
++# else !HAVE_PYTEST
++# check:
++# 	echo pytest is not available, no tests were ran
++# 	exit 1
++# endif !HAVE_PYTEST
+ else !HAVE_PYTHON
+ check:
+ 	echo Python is not available, no tests were ran

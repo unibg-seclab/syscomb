@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+
+
+projroot="$(git rev-parse --show-toplevel)"
+
+trace="$projroot/tracing/kernelspace/trace"
+# redis="/home/michele/git/code/redis/src/redis-server"
+redis="$projroot/test/kernelspace/tracing/redis/redis-source/src/redis-server"
+
+# Main loop is obtained from SysPart
+$trace -s $redis:main -s $redis:aeMain+0x30 $@
+
+# These are the main loops found by SysPart (and the one chosen)
+# 
+# -> aeMain	99250 (aeMain+0x30)
+#    aeMain	55c50 (aeMain+0xfffffffffffbca30)
+#    bioProcessBackgroundJobs	19959f (bioProcessBackgroundJobs+0xcf)
+#    bioProcessBackgroundJobs	126169 (bioProcessBackgroundJobs+0xfffffffffff8cc99)
+#    bioProcessBackgroundJobs	19959f (bioProcessBackgroundJobs+0xcf)
+#    bioProcessBackgroundJobs	126169 (bioProcessBackgroundJobs+0xfffffffffff8cc99)
+#    bioProcessBackgroundJobs	19959f (bioProcessBackgroundJobs+0xcf)
+#    bioProcessBackgroundJobs	126169 (bioProcessBackgroundJobs+0xfffffffffff8cc99)
+#    background_thread_entry	2a3b40 
+#    fuzzyfunc-0x308c0	3095a 
+#    background_thread_entry	2a3560 
+#    fuzzyfunc-0x30640	307e0  

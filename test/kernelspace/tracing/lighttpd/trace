@@ -2,7 +2,12 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-bin="$projroot/tracing/kernelspace/syscalls"
+bin="$projroot/tracing/kernelspace/trace"
+lighttpd="$(which lighttpd)"
 
-# Main loop is obtained from SysPart
-$bin -s lighttpd:main $@
+$bin -s $lighttpd:main $@
+ 
+# These are the main loops found by SysPart (and the one chosen)
+# 
+# -> main	2048b 
+#    main	2048b 

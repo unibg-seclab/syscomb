@@ -2,24 +2,42 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-bin="$projroot/tracing/kernelspace/syscalls"
+trace="$projroot/tracing/kernelspace/trace"
+memcached="$projroot/test/kernelspace/tracing/memcached/memcached-source/memcached-debug"
 
-# NOTE: _start works, SysPartArtifact fails to find a significant main loop
-# This happens directly in the static analysis phase, it only finds fuzzy-funcs
-# So, when the dynamic phase comes around, it doesn't have anything to latch onto
-# 
-$bin -s $projroot/test/kernelspace/tracing/memcached/memcached-source/memcached-debug:worker_libevent $@
+$trace -s $memcached:_start -s libevent.so:event_base_loop $@
 
-# After running some more tests on a debug version of memchaced (which is the
-# one that gets run by the test suite), there are various so-called "main loops"
+# These are the main loops found by SysPart (and the one chosen)
 # 
-# bev_group_random_element_	1a0c0 (bev_group_random_element_+0x30)
-# logger_thread	30d50 (logger_thread+0x40)
-# worker_libevent	2b801 
-# worker_libevent	2b801 
-# worker_libevent	2b801 
-# worker_libevent	2b801 
-# assoc_maintenance_thread	2a2f3 (assoc_maintenance_thread+0x33)
-# item_crawler_thread	32728 (item_crawler_thread+0x88)
-# lru_maintainer_thread	28969 (lru_maintainer_thread+0xe9)
-# slab_rebalance_thread	34c7d 
+#    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
+#    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
+# -> event_base_loop	23f69 
+#    event_base_loop	23f69 
+#    event_base_loop	23f69 
+#    logger_thread	30d50 (logger_thread+0x40)
+#    logger_thread	30d50 (logger_thread+0x40)
+#    logger_thread	30d50 (logger_thread+0x40)
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    assoc_maintenance_thread	2a2f3 (assoc_maintenance_thread+0x33)
+#    assoc_maintenance_thread	2a2f3 (assoc_maintenance_thread+0x33)
+#    assoc_maintenance_thread	2a2f3 (assoc_maintenance_thread+0x33)
+#    item_crawler_thread	32728 (item_crawler_thread+0x88)
+#    item_crawler_thread	32728 (item_crawler_thread+0x88)
+#    item_crawler_thread	32728 (item_crawler_thread+0x88)
+#    lru_maintainer_thread	28969 (lru_maintainer_thread+0xe9)
+#    lru_maintainer_thread	28969 (lru_maintainer_thread+0xe9)
+#    lru_maintainer_thread	28969 (lru_maintainer_thread+0xe9)
+#    slab_rebalance_thread	34c7d 
+#    slab_rebalance_thread	34c7d 
+#    slab_rebalance_thread	34c7d 

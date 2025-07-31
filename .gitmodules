@@ -31,3 +31,9 @@
 [submodule "third_party/syscall_intercept"]
 	path = third_party/syscall_intercept
 	url = https://github.com/pmem/syscall_intercept.git
+[submodule "test/kernelspace/tracing/redis/redis-source"]
+	path = test/kernelspace/tracing/redis/redis-source
+	url = https://github.com/redis/redis.git
+[submodule "test/kernelspace/tracing/bind/bind9"]
+	path = test/kernelspace/tracing/bind/bind9
+	url = https://gitlab.isc.org/isc-projects/bind9.git

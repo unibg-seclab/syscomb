@@ -2,7 +2,25 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-bin="$projroot/tracing/kernelspace/syscalls"
+trace="$projroot/tracing/kernelspace/trace"
+httpd=$projroot/test/kernelspace/tracing/apache/httpd/_out/bin/httpd
 
-# Main loop is obtained from SysPart
-$bin -s $projroot/test/kernelspace/tracing/apache/httpd/_out/bin/httpd:child_main $@
+$trace -s $httpd:main -s $httpd:child_main+0x4c4 $@
+
+# These are the main loops found by SysPart (and the one chosen)
+# 
+#    ap_walk_config	76d98 (ap_walk_config+0x7a)
+#    ap_run_mpm	463cc (ap_run_mpm+0x82)
+# -> child_main	a96c0 (child_main+0x4c4)
+#    child_main	a96c0 (child_main+0x4c4)
+#    child_main	a96c0 (child_main+0x4c4)
+#    ap_walk_config	66820 (ap_walk_config+0xfffffffffffefb02)
+#    ap_run_mpm	2f875 (ap_run_mpm+0xfffffffffffe952b)
+#    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
+#    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
+#    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
+#    ap_walk_config	66820 (ap_walk_config+0xfffffffffffefb02)
+#    ap_run_mpm	2f875 (ap_run_mpm+0xfffffffffffe952b)
+#    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
+#    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
+#    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)

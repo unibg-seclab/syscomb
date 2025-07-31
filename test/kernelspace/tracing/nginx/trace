@@ -2,7 +2,19 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-bin="$projroot/tracing/kernelspace/syscalls"
+trace="$projroot/tracing/kernelspace/trace"
+nginx="$(which nginx)"
 
-# Main loop is obtained from SysPart
-$bin -s nginx:ngx_master_process_cycle $@
+$trace -s $nginx:main -s $nginx:ngx_master_process_cycle $@
+
+# These are the main loops found by SysPart (and the one chosen)
+# 
+#    ngx_conf_include	30ccf 
+# -> ngx_master_process_cycle	48290 
+#    fuzzyfunc-0x49550	495fd (fuzzyfunc-0x49550+0xad)
+#    ngx_conf_include	30ccf 
+#    ngx_master_process_cycle	48290 
+#    fuzzyfunc-0x49550	495fd (fuzzyfunc-0x49550+0xad)
+#    ngx_conf_include	30ccf 
+#    ngx_master_process_cycle	48290 
+#    fuzzyfunc-0x49550	495fd (fuzzyfunc-0x49550+0xad)

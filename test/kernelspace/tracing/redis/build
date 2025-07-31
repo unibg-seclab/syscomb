@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
 
-pushd valkey
+pushd redis-source
 make BUILD_TLS=yes -j$(nproc)
 popd
