@@ -34,7 +34,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
     struct blaze_inspector *inspector = NULL;
     char **curr_syms = NULL;
     uint64_t *cookies = NULL, *curr_offsets = NULL, idx;
-    size_t curr_cnt;
+    size_t curr_cnt, actual_cnt;
     struct blaze_inspect_elf_src src;
     const struct blaze_sym_info *const *syms_info = NULL;
 
@@ -126,15 +126,27 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             goto cleanup;
         }
 
+        actual_cnt = 0;
         for (int j = 0; j < curr_cnt; j++) {
             idx = cookies[j];
-            curr_offsets[j] = syms_info[j]->file_offset + offsets[idx];
+
+            if (!syms_info[j]->file_offset) {
+                // Skip if symbol is not found
+                fprintf(stderr, "unknown symbol %s:%s+0x%lx\n", paths[i],
+                        curr_syms[j], offsets[idx]);
+                err = EINVAL;
+                goto cleanup;
+            }
+
+            curr_offsets[actual_cnt] = syms_info[j]->file_offset + offsets[idx];
+            cookies[actual_cnt] = idx;
+            actual_cnt++;
         }
 
         LIBBPF_OPTS(bpf_uprobe_multi_opts, opts,
             .offsets = (const uint64_t*)curr_offsets,
             .cookies = (const long long unsigned int *)cookies,
-            .cnt = curr_cnt,
+            .cnt = actual_cnt,
             .retprobe = is_retprobe,
         );
 
