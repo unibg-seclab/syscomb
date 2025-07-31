@@ -748,6 +748,7 @@ int override_syscall_filter(struct pt_regs *ctx) {
                 bpf_printk("Error during syscall filter evaluation: invocation "
                            "of error injection function with invalid syscall "
                            "number: %ld", syscall_id);
+                bpf_override_return(ctx, -error_code);
                 return 1;
             }
 
