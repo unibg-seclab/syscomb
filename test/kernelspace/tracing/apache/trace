@@ -5,7 +5,9 @@ projroot="$(git rev-parse --show-toplevel)"
 trace="$projroot/tracing/kernelspace/trace"
 httpd=$projroot/test/kernelspace/tracing/apache/httpd/_out/bin/httpd
 
-$trace -s $httpd:main -s $httpd:child_main+0x4c4 $@
+# For some reason, child_main+0x4c4 only has 12 syscalls, and that seems
+# sus, so I kept the whole function
+$trace -s $httpd:main -s $httpd:child_main $@
 
 # These are the main loops found by SysPart (and the one chosen)
 # 
