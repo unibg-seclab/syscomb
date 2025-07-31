@@ -221,9 +221,8 @@ int attach_trace_uprobes(struct trace_bpf* skel, pid_t pid,
     char *syms[cnt];
     size_t offsets[cnt];
 
-    for (int i = 0; i < cnt; i++) {
-        paths[i] = NULL;
-    }
+    memset(paths, 0, sizeof(paths));
+    memset(syms, 0, sizeof(syms));
 
     // Split binary paths, symbols, and offsets
     err = get_paths_syms_and_offsets(attachment_points, cnt, paths, syms,
