@@ -9,4 +9,4 @@ named="$projroot/test/kernelspace/tracing/bind/bind9/bin/named/.libs/named"
 # How did I choose this? Looked at the code, identified the call to a function
 # (isc_loopmgr_run seemed the main run) and then calculated the offset from <main>
 # from the disassembled binary
-$trace -s $named:main -s $named:main+0xf13 $@
+$trace -s $named:main -s $named:main -s $named:main+0xf13 $@

@@ -5,9 +5,9 @@ projroot="$(git rev-parse --show-toplevel)"
 trace="$projroot/tracing/kernelspace/trace"
 httpd=$projroot/test/kernelspace/tracing/apache/httpd/_out/bin/httpd
 
-# For some reason, child_main+0x4c4 only has 12 syscalls, and that seems
-# sus, so I kept the whole function
-$trace -s $httpd:main -s $httpd:child_main $@
+# For some reason, child_main+0x4c4 only has 12 syscalls, and that seems sus
+# If we trace all of child_main, we get 74 (more reasonable)
+$trace -s $httpd:main -s $httpd:child_main -s $httpd:child_main+0x4c4 $@
 
 # These are the main loops found by SysPart (and the one chosen)
 # 
@@ -26,3 +26,10 @@ $trace -s $httpd:main -s $httpd:child_main $@
 #    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
 #    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
 #    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
+#
+# The second number is the address, so I just went into the binary and calculated
+# the offset:
+#
+#    child_main is a91fc
+#    a96c0 - a91fc = 4c4
+# 

@@ -5,7 +5,7 @@ projroot="$(git rev-parse --show-toplevel)"
 trace="$projroot/tracing/kernelspace/trace"
 memcached="$projroot/test/kernelspace/tracing/memcached/memcached-source/memcached-debug"
 
-$trace -s $memcached:_start -s libevent.so:event_base_loop $@
+$trace -s $memcached:_start -s libevent.so:event_base_loop -s libevent.so:event_base_loop+0xb9 $@
 
 # These are the main loops found by SysPart (and the one chosen)
 # 
@@ -41,3 +41,10 @@ $trace -s $memcached:_start -s libevent.so:event_base_loop $@
 #    slab_rebalance_thread	34c7d 
 #    slab_rebalance_thread	34c7d 
 #    slab_rebalance_thread	34c7d 
+#
+# The second number is the address, so I just went into the binary and calculated
+# the offset:
+#
+#    event_base_loop is 23eb0
+#    23f69 - 23eb0 = b9
+# 

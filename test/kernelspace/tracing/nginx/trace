@@ -5,7 +5,7 @@ projroot="$(git rev-parse --show-toplevel)"
 trace="$projroot/tracing/kernelspace/trace"
 nginx="$(which nginx)"
 
-$trace -s $nginx:main -s $nginx:ngx_master_process_cycle $@
+$trace -s $nginx:main -s $nginx:ngx_master_process_cycle -s $nginx:ngx_master_process_cycle+0x1f0 $@
 
 # These are the main loops found by SysPart (and the one chosen)
 # 
@@ -18,3 +18,10 @@ $trace -s $nginx:main -s $nginx:ngx_master_process_cycle $@
 #    ngx_conf_include	30ccf 
 #    ngx_master_process_cycle	48290 
 #    fuzzyfunc-0x49550	495fd (fuzzyfunc-0x49550+0xad)
+#
+# The second number is the address, so I just went into the binary and calculated
+# the offset:
+#
+#    ngx_master_process_cycle is 480a0
+#    48290 - 480a0 = 1f0
+# 

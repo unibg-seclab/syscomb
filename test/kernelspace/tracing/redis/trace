@@ -4,11 +4,11 @@
 projroot="$(git rev-parse --show-toplevel)"
 
 trace="$projroot/tracing/kernelspace/trace"
-# redis="/home/michele/git/code/redis/src/redis-server"
-redis="$projroot/test/kernelspace/tracing/redis/redis-source/src/redis-server"
+redis="/home/michele/git/code/redis/src/redis-server"
+# redis="$projroot/test/kernelspace/tracing/redis/redis-source/src/redis-server"
 
 # Main loop is obtained from SysPart
-$trace -s $redis:main -s $redis:aeMain+0x30 $@
+$trace -s $redis:main -s $redis:aeMain -s $redis:aeMain+0x30 $@
 
 # These are the main loops found by SysPart (and the one chosen)
 # 
@@ -24,3 +24,10 @@ $trace -s $redis:main -s $redis:aeMain+0x30 $@
 #    fuzzyfunc-0x308c0	3095a 
 #    background_thread_entry	2a3560 
 #    fuzzyfunc-0x30640	307e0  
+#
+# The second number is the address, so I just went into the binary and calculated
+# the offset:
+#
+#    aeMain is 99220
+#    99250 - 99220 = 30
+# 

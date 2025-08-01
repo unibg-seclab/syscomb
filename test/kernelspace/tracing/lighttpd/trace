@@ -5,9 +5,16 @@ projroot="$(git rev-parse --show-toplevel)"
 bin="$projroot/tracing/kernelspace/trace"
 lighttpd="$(which lighttpd)"
 
-$bin -s $lighttpd:main $@
+$bin -s $lighttpd:main -s $lighttpd:main+0x2d $@
  
 # These are the main loops found by SysPart (and the one chosen)
 # 
 # -> main	2048b 
 #    main	2048b 
+#
+# The second number is the address, so I just went into the binary and calculated
+# the offset:
+#
+#    main is 2045e
+#    2048b - 2045e = 2d
+# 
