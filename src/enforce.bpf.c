@@ -682,6 +682,9 @@ void BPF_PROG(generic_syscall_filter, struct pt_regs *regs,
             case LOG:
                 break;
             case KILL_PROCESS:
+                // NOTE: Despite what the eBPF documentation says, the SIGKILL
+                // signal sent with this helper kills all the threads of the
+                // process (see kernel/signal.c#L963)
                 bpf_send_signal(SIGKILL);
                 break;
             case KILL_THREAD:
@@ -702,6 +705,9 @@ void BPF_PROG(generic_syscall_filter, struct pt_regs *regs,
                 case LOG:
                     break;
                 case KILL_PROCESS:
+                    // NOTE: Despite what the eBPF documentation says, the
+                    // SIGKILL signal sent with this helper kills all the
+                    // threads of the process (see kernel/signal.c#L963)
                     bpf_send_signal(SIGKILL);
                     break;
                 case KILL_THREAD:
