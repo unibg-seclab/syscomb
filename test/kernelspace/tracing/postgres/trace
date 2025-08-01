@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+
+projroot="$(git rev-parse --show-toplevel)"
+
+trace="$projroot/tracing/kernelspace/trace"
+postgres="$(which postgres)"
+
+# Found manually, it's the closest I could get to recognize for the
+# server loop and available in the binary
+$trace -s $postgres:main -s $postgres:PostmasterMain $@

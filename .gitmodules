@@ -37,3 +37,6 @@
 [submodule "test/kernelspace/tracing/bind/bind9"]
 	path = test/kernelspace/tracing/bind/bind9
 	url = https://gitlab.isc.org/isc-projects/bind9.git
+[submodule "test/kernelspace/tracing/postgres/postgres-source"]
+	path = test/kernelspace/tracing/postgres/postgres-source
+	url = https://github.com/postgres/postgres.git
