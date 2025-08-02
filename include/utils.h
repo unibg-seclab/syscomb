@@ -20,6 +20,12 @@ char *get_absolute_binary_path(char *path);
 bool is_hex_string(char *str);
 
 /*
+ * Parse hex encoded offset to integer value. Returns 0 if the string is a valid
+ * integer
+*/
+int parse_offset(const char *str, size_t *result);
+
+/*
  * Get binary paths, symbols, and offsets from the attachment points
 */
 int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,

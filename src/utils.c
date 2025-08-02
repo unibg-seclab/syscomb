@@ -164,6 +164,19 @@ bool is_hex_string(char *str) {
     return true;
 }
 
+int parse_offset(const char *str, size_t *result) {
+    char *endptr;
+
+    errno = 0;
+    *result = strtol(str, &endptr, 16);
+
+    if (errno || endptr == str || *endptr != '\0') {
+        return EINVAL;
+    }
+
+    return 0;
+}
+
 int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
                                char **paths, char **syms, size_t *offsets) {
     char *saveptr, *sym, *offset;
@@ -193,19 +206,15 @@ int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
         if (is_hex_string(sym)) {
             // address
             syms[i] = NULL;
-            errno = 0;
-            offsets[i] = strtol(sym, NULL, 16);
-            if (errno || offsets[i] <= 0) {
+            if (parse_offset(sym, &offsets[i])) {
                 fprintf(stderr, "Invalid address %s\n", sym);
                 return EINVAL;
             }
         } else if ((offset = strchr(sym, '+'))) {
             // func+offset
             syms[i] = strndup(sym, offset - sym);
-            errno = 0;
-            offsets[i] = strtol(offset + 1, NULL, 16);
-            if (errno || offsets[i] <= 0) {
-                fprintf(stderr, "Invalid offset %s\n", offset + 1);
+            if (parse_offset(offset + 1, &offsets[i])) {
+                fprintf(stderr, "Invalid address %s\n", offset + 1);
                 return EINVAL;
             }
         } else {

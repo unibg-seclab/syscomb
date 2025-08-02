@@ -569,7 +569,7 @@ struct app_policy *import_policy(char *filepath) {
 
             if ((addr = cJSON_GetObjectItemCaseSensitive(probe, "address"))) {
                 // Handle address probes
-                if (!cJSON_IsNumber(addr)) {
+                if (!cJSON_IsString(addr)) {
                     fprintf(stderr, "invalid address in probe of state %d\n",
                             id->valueint);
                     goto cleanup;
@@ -581,12 +581,16 @@ struct app_policy *import_policy(char *filepath) {
                     goto cleanup;
                 }
 
-                app_policy->offsets[id->valueint - 1] = addr->valueint;
+                if (parse_offset(addr->valuestring,
+                                 &app_policy->offsets[id->valueint - 1])) {
+                    fprintf(stderr, "invalid address %s\n", addr->valuestring);
+                    goto cleanup;
+                }
             } else {
                 // Handle func[+offset] probes
                 symbol = cJSON_GetObjectItemCaseSensitive(probe, "symbol");
                 if (!cJSON_IsString(symbol)) {
-                    fprintf(stderr, "missing symbol in probe of state %d\n",
+                    fprintf(stderr, "invalid symbol in probe of state %d\n",
                             id->valueint);
                     goto cleanup;
                 }
@@ -594,19 +598,25 @@ struct app_policy *import_policy(char *filepath) {
 
                 offset = cJSON_GetObjectItemCaseSensitive(probe, "offset" /* OPTIONAL*/);
                 if (offset) {
-                    if (!cJSON_IsNumber(offset)) {
+                    if (!cJSON_IsString(offset)) {
                         fprintf(stderr, "invalid offset in probe of state %d\n",
                                 id->valueint);
                         goto cleanup;
                     }
 
-                    if (mode == STACKING && offset->valueint) {
+                    if (parse_offset(offset->valuestring,
+                                     &app_policy->offsets[id->valueint - 1])) {
+                        fprintf(stderr, "invalid offset %s\n",
+                                offset->valuestring);
+                        goto cleanup;
+                    }
+
+                    if (mode == STACKING &&
+                            app_policy->offsets[id->valueint - 1]) {
                         fprintf(stderr, "the use of offset in stacking mode is "
                                 "unsupported\n");
                         goto cleanup;
                     }
-
-                    app_policy->offsets[id->valueint - 1] = offset->valueint;
                 }
             }
         }
@@ -679,6 +689,7 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
     cJSON *policy = NULL, *states, *state, *probe, *syscalls, *syscall;
     cJSON *next, *next_state;
     uint32_t arch, state_id, next_state_id, syscall_num;
+    char hex[23];
 
     // Retrieve current architecture token
     arch = seccomp_arch_native();
@@ -726,8 +737,8 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
 
             if (!syms[state_id - 1]) {
                 // Handle address probes
-                if (!cJSON_AddNumberToObject(probe, "address",
-                                             offsets[state_id - 1])) {
+                snprintf(hex, sizeof(hex), "0x%lx", offsets[state_id - 1]);
+                if (!cJSON_AddStringToObject(probe, "address", hex)) {
                     goto cleanup;
                 }
             } else {
@@ -737,10 +748,11 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
                     goto cleanup;
                 }
 
-                if (offsets[state_id - 1] &&
-                        !cJSON_AddNumberToObject(probe, "offset",
-                                                 offsets[state_id - 1])) {
-                    goto cleanup;
+                if (offsets[state_id - 1]) {
+                    snprintf(hex, sizeof(hex), "0x%lx", offsets[state_id - 1]);
+                    if (!cJSON_AddStringToObject(probe, "offset", hex)) {
+                        goto cleanup;
+                    }
                 }
             }
         }
