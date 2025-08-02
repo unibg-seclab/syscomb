@@ -15,6 +15,11 @@
 char *get_absolute_binary_path(char *path);
 
 /*
+ * Check if the string is a hex number
+*/
+bool is_hex_string(char *str);
+
+/*
  * Get binary paths, symbols, and offsets from the attachment points
 */
 int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,

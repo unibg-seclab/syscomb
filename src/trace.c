@@ -29,6 +29,8 @@ static const char argp_program_doc[] =
     "\v"
     "Examples:\n\n"
     "trace                                 # trace all syscalls\n"
+    "trace -s /path/to/bin:address         # trace all syscalls and generate policy\n"
+    "                                      # for addresses\n"
     "trace -s /path/to/bin:func[+offset]   # trace all syscalls and generate policy\n"
     "                                      # for symbols\n"
     "trace -d 10                           # trace for 10 seconds only\n"
@@ -77,6 +79,19 @@ static struct env {
     bool keep_root;
     int command_starting_idx;
 } env = { .uid = INVALID_UID };
+
+bool exists_address(char **attachment_points, size_t cnt) {
+    char *addr;
+
+    for (int i = 0; i < cnt; i++) {
+        addr = strchr(attachment_points[i], ':') + 1;
+        if (is_hex_string(addr)) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 bool exists_offset(char **attachment_points, size_t cnt) {
     char *sym, *offset;
@@ -194,9 +209,10 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
         filtering_criteria = 'c';
         break;
     case ARGP_KEY_END:
-        if (env.mode == STACKING && exists_offset(env.syms, env.num_syms)) {
-            argp_failure(state, 1, 0,
-                         "the use of offset in stacking mode is unsupported");
+        if (env.mode == STACKING && (exists_address(env.syms, env.num_syms) ||
+                exists_offset(env.syms, env.num_syms))) {
+            argp_failure(state, 1, 0, "the use of address/func+offset in "
+                         "stacking mode is unsupported");
             return ARGP_ERR_UNKNOWN;
         }
         break;

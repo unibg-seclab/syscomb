@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
+#include <ctype.h>
 #include <elf.h>
 #include <errno.h>
 #include <pwd.h>
@@ -147,6 +148,22 @@ char *get_absolute_binary_path(char *bin) {
     return fullpath;
 }
 
+bool is_hex_string(char *str) {
+    if (!str) return false;
+
+    if (strlen(str) >= 3 && str[0] == '0' && (str[1] == 'x' || str[1] == 'X')) {
+        // Skip "0x" or "0X" prefix
+        str += 2;
+    }
+
+    while (*str) {
+        if (!isxdigit(*str)) return false;
+        str++;
+    }
+
+    return true;
+}
+
 int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
                                char **paths, char **syms, size_t *offsets) {
     char *saveptr, *sym, *offset;
@@ -169,15 +186,30 @@ int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
 
         sym = strtok_r(NULL, "", &saveptr);
         if (!sym) {
-            fprintf(stderr, "Empty symbol\n");
+            fprintf(stderr, "Invalid empty symbol\n");
             return EINVAL;
         }
 
-        offset = strchr(sym, '+');
-        if (offset) {
+        if (is_hex_string(sym)) {
+            // address
+            syms[i] = NULL;
+            errno = 0;
+            offsets[i] = strtol(sym, NULL, 16);
+            if (errno || offsets[i] <= 0) {
+                fprintf(stderr, "Invalid address %s\n", sym);
+                return EINVAL;
+            }
+        } else if ((offset = strchr(sym, '+'))) {
+            // func+offset
             syms[i] = strndup(sym, offset - sym);
-            offsets[i] = strtol(offset, NULL, 16);
+            errno = 0;
+            offsets[i] = strtol(offset + 1, NULL, 16);
+            if (errno || offsets[i] <= 0) {
+                fprintf(stderr, "Invalid offset %s\n", offset + 1);
+                return EINVAL;
+            }
         } else {
+            // func
             syms[i] = strdup(sym);
             offsets[i] = 0;
         }

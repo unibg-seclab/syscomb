@@ -34,7 +34,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
     struct blaze_inspector *inspector = NULL;
     char **curr_syms = NULL;
     uint64_t *cookies = NULL, *curr_offsets = NULL, idx;
-    size_t curr_cnt, actual_cnt;
+    size_t curr_cnt, func_cnt;
     struct blaze_inspect_elf_src src;
     const struct blaze_sym_info *const *syms_info = NULL;
 
@@ -101,52 +101,66 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             goto cleanup;
         }
 
-        // Initialize ELF source
-        src = (struct blaze_inspect_elf_src){
-            .type_size = sizeof(src),
-            .path = paths[i],
-            .debug_syms = true
-        };
-
+        func_cnt = 0;
         for (int j = 0; j < curr_cnt; j++) {
             idx = cookies[j];
-            curr_syms[j] = syms[idx];
-        }
-
-        // Retrieve symbols with blazesym
-        // Blazesym considers both .symtab and .dynsym sections
-        // Moreover with debug_syms set it falls back to debug information
-        // installed in the /usr/lib/debug and /lib/debug directories
-        syms_info = blaze_inspect_syms_elf(inspector, &src,
-                                           (const char *const *)curr_syms,
-                                           curr_cnt);
-        if (!syms_info) {
-            err = blaze_err_last();
-            fprintf(stderr, "failed inspect symbols: %s\n", blaze_err_str(err));
-            goto cleanup;
-        }
-
-        actual_cnt = 0;
-        for (int j = 0; j < curr_cnt; j++) {
-            idx = cookies[j];
-
-            if (!syms_info[j]->file_offset) {
-                // Skip if symbol is not found
-                fprintf(stderr, "unknown symbol %s:%s+0x%lx\n", paths[i],
-                        curr_syms[j], offsets[idx]);
-                err = EINVAL;
-                goto cleanup;
+            if (!syms[idx] && offsets[idx]) {
+                // Skip address
+                continue;
             }
 
-            curr_offsets[actual_cnt] = syms_info[j]->file_offset + offsets[idx];
-            cookies[actual_cnt] = idx;
-            actual_cnt++;
+            curr_syms[func_cnt] = syms[idx];
+            func_cnt++;
+        }
+
+        if (func_cnt) {
+            // Initialize ELF source
+            src = (struct blaze_inspect_elf_src){
+                .type_size = sizeof(src),
+                .path = paths[i],
+                .debug_syms = true
+            };
+
+            // Retrieve symbols with blazesym
+            // Blazesym considers both .symtab and .dynsym sections
+            // Moreover with debug_syms set it falls back to debug information
+            // installed in the /usr/lib/debug and /lib/debug directories
+            syms_info = blaze_inspect_syms_elf(inspector, &src,
+                                            (const char *const *)curr_syms,
+                                            func_cnt);
+            if (!syms_info) {
+                err = blaze_err_last();
+                fprintf(stderr, "failed inspect symbols: %s\n",
+                        blaze_err_str(err));
+                goto cleanup;
+            }
+        }
+
+        func_cnt = 0;
+        for (int j = 0; j < curr_cnt; j++) {
+            idx = cookies[j];
+
+            if (!syms[idx] && offsets[idx]) {
+                // Handle address
+                curr_offsets[j] = offsets[idx];
+            } else {
+                // Handle func[+offset]
+                if (!syms_info[func_cnt]->file_offset) {
+                    fprintf(stderr, "unknown symbol %s:%s+0x%lx\n", paths[i],
+                            curr_syms[func_cnt], offsets[idx]);
+                    err = EINVAL;
+                    goto cleanup;
+                }
+
+                curr_offsets[j] = syms_info[func_cnt]->file_offset + offsets[idx];
+                func_cnt++;
+            }
         }
 
         LIBBPF_OPTS(bpf_uprobe_multi_opts, opts,
             .offsets = (const uint64_t*)curr_offsets,
             .cookies = (const long long unsigned int *)cookies,
-            .cnt = actual_cnt,
+            .cnt = curr_cnt,
             .retprobe = is_retprobe,
         );
 

@@ -438,8 +438,8 @@ struct app_policy *import_policy(char *filepath) {
     uint64_t fsize;
     char *json = NULL;
     size_t n;
-    cJSON *policy = NULL, *binary, *mode_node, *states, *state, *id;
-    cJSON *probe, *path, *symbol, *offset, *syscalls, *syscall, *nexts, *next;
+    cJSON *policy = NULL, *binary, *mode_node, *states, *state, *id, *probe;
+    cJSON *path, *addr, *symbol, *offset, *syscalls, *syscall, *nexts, *next;
     uint32_t nof_states, syscall_num;
     bool *ids = NULL;
     struct app_policy *app_policy = NULL, *ret = NULL;
@@ -567,29 +567,47 @@ struct app_policy *import_policy(char *filepath) {
             }
             app_policy->paths[id->valueint - 1] = strdup(path->valuestring);
 
-            symbol = cJSON_GetObjectItemCaseSensitive(probe, "symbol");
-            if (!cJSON_IsString(symbol)) {
-                fprintf(stderr, "missing symbol in probe of state %d\n",
-                        id->valueint);
-                goto cleanup;
-            }
-            app_policy->syms[id->valueint - 1] = strdup(symbol->valuestring);
-
-            offset = cJSON_GetObjectItemCaseSensitive(probe, "offset" /* OPTIONAL*/);
-            if (offset) {
-                if (!cJSON_IsNumber(offset)) {
-                    fprintf(stderr, "invalid offset in probe of state %d\n",
+            if ((addr = cJSON_GetObjectItemCaseSensitive(probe, "address"))) {
+                // Handle address probes
+                if (!cJSON_IsNumber(addr)) {
+                    fprintf(stderr, "invalid address in probe of state %d\n",
                             id->valueint);
                     goto cleanup;
                 }
 
-                if (mode == STACKING && offset->valueint) {
-                    fprintf(stderr, "the use of offset in stacking mode is "
+                if (mode == STACKING) {
+                    fprintf(stderr, "the use of address in stacking mode is "
                             "unsupported\n");
                     goto cleanup;
                 }
 
-                app_policy->offsets[id->valueint - 1] = offset->valueint;
+                app_policy->offsets[id->valueint - 1] = addr->valueint;
+            } else {
+                // Handle func[+offset] probes
+                symbol = cJSON_GetObjectItemCaseSensitive(probe, "symbol");
+                if (!cJSON_IsString(symbol)) {
+                    fprintf(stderr, "missing symbol in probe of state %d\n",
+                            id->valueint);
+                    goto cleanup;
+                }
+                app_policy->syms[id->valueint - 1] = strdup(symbol->valuestring);
+
+                offset = cJSON_GetObjectItemCaseSensitive(probe, "offset" /* OPTIONAL*/);
+                if (offset) {
+                    if (!cJSON_IsNumber(offset)) {
+                        fprintf(stderr, "invalid offset in probe of state %d\n",
+                                id->valueint);
+                        goto cleanup;
+                    }
+
+                    if (mode == STACKING && offset->valueint) {
+                        fprintf(stderr, "the use of offset in stacking mode is "
+                                "unsupported\n");
+                        goto cleanup;
+                    }
+
+                    app_policy->offsets[id->valueint - 1] = offset->valueint;
+                }
             }
         }
 
@@ -706,13 +724,24 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
                 goto cleanup;
             }
 
-            if (!cJSON_AddStringToObject(probe, "symbol", syms[state_id - 1])) {
-                goto cleanup;
-            }
+            if (!syms[state_id - 1]) {
+                // Handle address probes
+                if (!cJSON_AddNumberToObject(probe, "address",
+                                             offsets[state_id - 1])) {
+                    goto cleanup;
+                }
+            } else {
+                // Handle func[+offset] probes
+                if (!cJSON_AddStringToObject(probe, "symbol",
+                                             syms[state_id - 1])) {
+                    goto cleanup;
+                }
 
-            if (!cJSON_AddNumberToObject(probe, "offset",
-                                         offsets[state_id - 1])) {
-                goto cleanup;
+                if (offsets[state_id - 1] &&
+                        !cJSON_AddNumberToObject(probe, "offset",
+                                                 offsets[state_id - 1])) {
+                    goto cleanup;
+                }
             }
         }
 
