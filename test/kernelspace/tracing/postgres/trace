@@ -7,4 +7,12 @@ postgres="$(which postgres)"
 
 # Found manually, it's the closest I could get to recognize for the
 # server loop and available in the binary
-$trace -s $postgres:main -s $postgres:PostmasterMain $@
+$trace -s $postgres:main -s $postgres:PostmasterMain -s $postgres:PostmasterMain+0xd2e $@
+
+# This is the closest address I was able to find to the actual ServerLoop.
+# Even with debug symbols enabled, the ServerLoop symbol gets lost, I suspect
+# it has to do something with it being static in the code?
+#
+# Address:        4b118e
+# PostmasterMain: 4b0460
+# Delta:          0xd2e
