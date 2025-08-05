@@ -13,6 +13,8 @@ echo -e "[*] Checkout $1 branch"
 git -C ${ZPOLINE_PATH} switch $1
 
 echo -e '\n[*] Build zpoline libraries'
+make clean  -C ${ZPOLINE_PATH}
+make clean -C ${ZPOLINE_PATH}/apps/basic
 make -C ${ZPOLINE_PATH}
 make -C ${ZPOLINE_PATH}/apps/basic
 
