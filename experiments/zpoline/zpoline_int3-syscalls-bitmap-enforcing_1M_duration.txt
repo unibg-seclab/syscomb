@@ -3,10 +3,12 @@ Your branch is up to date with 'origin/int3-syscalls-bitmap-enforce'.
 
 [*] Build zpoline libraries
 make: Entering directory '/home/mabbadini/git/syscalls/third_party/zpoline'
-make: Nothing to be done for 'all'.
+gcc -O3 -pipe -g -rdynamic -Werror -Wall -Wunused-function -Wextra -shared -fPIC -DMODE_INT3 -DSUPPLEMENTAL__REWRITTEN_ADDR_CHECK   -c -o main.o main.c
+gcc -O3 -pipe -g -rdynamic -Werror -Wall -Wunused-function -Wextra -shared -fPIC -DMODE_INT3 -DSUPPLEMENTAL__REWRITTEN_ADDR_CHECK -o libzpoline.so main.o -lopcodes -ldl
 make: Leaving directory '/home/mabbadini/git/syscalls/third_party/zpoline'
 make: Entering directory '/home/mabbadini/git/syscalls/third_party/zpoline/apps/basic'
-make: Nothing to be done for 'all'.
+gcc -O3 -pipe -Werror -Wall -Wunused-function -Wextra -shared -fPIC   -c -o main.o main.c
+gcc -O3 -pipe -Werror -Wall -Wunused-function -Wextra -shared -fPIC -o libzphook_basic.so main.o 
 make: Leaving directory '/home/mabbadini/git/syscalls/third_party/zpoline/apps/basic'
 
 [*] Run benchmark binary with int3/sud/zpoline tracing
@@ -1000002,8 +1000004,8 @@ output from __hook_init: we can do some init work here
 [ZPOLINE] getpid() syscall blocked!
 [ZPOLINE] getpid() syscall blocked!
 [ZPOLINE] getpid() syscall blocked!
-[ZPOLINE] getTotal test duration: 2863221394 
-Single getpid duration: 2863 
+[ZPOLINE] getTotal test duration: 2822751985 
+Single getpid duration: 2822 
 pid() syscall blocked!
 [ZPOLINE] getpid() syscall blocked!
 [ZPOLINE] getpid() syscall blocked!

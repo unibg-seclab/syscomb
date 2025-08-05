@@ -1,5 +1,5 @@
 [*] Checkout zpoline-syscalls-bitmap-enforce branch
-Branch 'zpoline-syscalls-bitmap-enforce' set up to track remote branch 'zpoline-syscalls-bitmap-enforce' from 'origin'.
+Your branch is up to date with 'origin/zpoline-syscalls-bitmap-enforce'.
 
 [*] Build zpoline libraries
 make: Entering directory '/home/mabbadini/git/syscalls/third_party/zpoline'
@@ -1000004,7 +1000004,7 @@ output from __hook_init: we can do some init work here
 [ZPOLINE] getpid() syscall blocked!
 [ZPOLINE] getpid() syscall blocked!
 [ZPOLINE] getpid() syscall blocked!
-[ZPOLINE] getTotal test duration: 80666357 
+[ZPOLINE] getTotal test duration: 80540030 
 Single getpid duration: 80 
 pid() syscall blocked!
 [ZPOLINE] getpid() syscall blocked!
