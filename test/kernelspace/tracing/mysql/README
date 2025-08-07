@@ -7,3 +7,8 @@ I have found is given by
 
 which is called immediately before a certain `connection_event_loop` (again,
 the symbols just disappear in the binary)
+
+Another more precise point for the mainloop (compiled with debug symbols)
+
+b9f929:	call e34e80 <_ZNK22Mysqld_socket_listener47check_and_spawn_admin_connection_handler_threadEv>
+
