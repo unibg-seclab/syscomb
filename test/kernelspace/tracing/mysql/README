@@ -1,0 +1,9 @@
+Again, SysPart crashes when searching the main loop
+
+Given the arch compilation output, the closest point to the main loop
+I have found is given by
+
+00000000008d8b30 <_ZNK22Mysqld_socket_listener47check_and_spawn_admin_connection_handler_threadEv>
+
+which is called immediately before a certain `connection_event_loop` (again,
+the symbols just disappear in the binary)
