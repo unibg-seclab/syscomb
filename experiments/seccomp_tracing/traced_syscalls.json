@@ -1,0 +1,31 @@
+{
+    "total_filtered_syscalls": 15,
+    "total_unique_syscalls": 5,
+    "syscall_summary": [
+        {
+            "name": "getpid",
+            "number": 39,
+            "blocked_count": 10
+        },
+        {
+            "name": "clock_gettime",
+            "number": 228,
+            "blocked_count": 2
+        },
+        {
+            "name": "newfstatat",
+            "number": 262,
+            "blocked_count": 1
+        },
+        {
+            "name": "write",
+            "number": 1,
+            "blocked_count": 1
+        },
+        {
+            "name": "exit_group",
+            "number": 231,
+            "blocked_count": 1
+        }
+    ]
+}

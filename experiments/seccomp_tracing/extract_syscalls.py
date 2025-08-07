@@ -1,74 +1,106 @@
 import re
 import subprocess
 from collections import Counter
+import os
+import glob
+import json
 
-def get_audit_log_path():
+def get_audit_log_files():
     """
-    Attempts to determine the path to the audit log file.
+    Finds all audit log files, including rotated ones.
+    Returns a list of file paths.
     """
-    try:
-        # Use ausearch to find the log path, it's more reliable
-        result = subprocess.run(['sudo', 'ausearch', '-i', '-ts', 'today', '--raw'], capture_output=True, text=True, check=True)
-        # The log path is often in the first line of ausearch's output
-        first_line = result.stdout.split('\n')[0]
-        match = re.search(r'file=(\S+)', first_line)
-        if match:
-            return match.group(1)
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        # If ausearch fails, use the default path
-        return '/var/log/audit/audit.log'
+    log_dir = '/var/log/audit'
+    log_files = []
 
-    return '/var/log/audit/audit.log'
-
-def find_seccomp_denied_syscalls(log_path):
-    """
-    Parses the audit log file to find syscalls blocked by seccomp.
-    """
-    print(f"Analyzing log file: {log_path}...")
+    if not os.path.isdir(log_dir):
+        print(f"Error: The directory '{log_dir}' was not found.")
+        return log_files
     
-    # Regex to find AVC lines that contain seccomp and a syscall number
-    # It looks for a pattern like: "type=AVC ... auid=... comm=... syscall=..."
-    # Seccomp-enabled means the seccomp profile is active.
-    # The AVC event type indicates a denial.
-    seccomp_pattern = re.compile(r'type=AVC.*seccomp.*syscall=(\d+)')
+    log_files = glob.glob(os.path.join(log_dir, 'audit.log*'))
+
+    if not log_files:
+        print(f"No audit log files found in '{log_dir}'.")
     
-    blocked_syscalls = []
+    log_files.sort(reverse=True)
+    
+    return log_files
 
-    try:
-        with open(log_path, 'r') as log_file:
-            for line in log_file:
-                match = seccomp_pattern.search(line)
-                if match:
-                    syscall_number = int(match.group(1))
-                    blocked_syscalls.append(syscall_number)
-    except FileNotFoundError:
-        print(f"Error: The log file '{log_path}' was not found.")
-        return
-
-    if not blocked_syscalls:
-        print("No seccomp-denied syscalls found in the log.")
-        return
-
-    # Map syscall numbers to their names
+def get_syscall_names():
+    """
+    Retrieves a dictionary mapping syscall numbers to their names using 'ausyscall'.
+    """
     syscall_names = {}
     try:
-        # Get syscall names using 'ausyscall'
         result = subprocess.run(['ausyscall', '--dump'], capture_output=True, text=True, check=True)
         for line in result.stdout.split('\n'):
             parts = line.strip().split()
             if len(parts) >= 2 and parts[0].isdigit():
                 syscall_names[int(parts[0])] = parts[1]
     except (subprocess.CalledProcessError, FileNotFoundError):
-        print("Warning: ausyscall is not available. Only syscall numbers will be shown.")
+        print("Warning: 'ausyscall' is not available. Only syscall numbers will be shown in the output.")
     
-    # Count the occurrences of each blocked syscall
-    syscall_counts = Counter(blocked_syscalls)
+    return syscall_names
+
+def analyze_seccomp_logs(log_files, output_filename="traced_syscalls.json"):
+    """
+    Parses a list of audit log files, finds syscalls filtered by seccomp,
+    and saves the results to a JSON file.
+    """
+    if not log_files:
+        print("No log files to analyze.")
+        return
+
+    print("Analyzing the following log files:")
+    for f in log_files:
+        print(f"- {f}")
     
-    print("\n--- Summary of seccomp-denied syscalls ---")
+    seccomp_pattern = re.compile(r'type=SECCOMP.*syscall=(\d+)')
+    all_filtered_syscalls = []
+
+    for log_path in log_files:
+        try:
+            with open(log_path, 'r', errors='ignore') as log_file:
+                for line in log_file:
+                    match = seccomp_pattern.search(line)
+                    if match:
+                        syscall_number = int(match.group(1))
+                        all_filtered_syscalls.append(syscall_number)
+        except FileNotFoundError:
+            print(f"Error: The log file '{log_path}' was not found. Skipping.")
+        except PermissionError:
+            print(f"Error: Permission denied for '{log_path}'. Please run the script with 'sudo'. Skipping.")
+        except Exception as e:
+            print(f"An unexpected error occurred while reading '{log_path}': {e}. Skipping.")
+
+    if not all_filtered_syscalls:
+        print("No syscalls filtered by SECCOMP found across all log files.")
+        return
+
+    syscall_names = get_syscall_names()
+    syscall_counts = Counter(all_filtered_syscalls)
+    
+    output_data = {
+        "total_filtered_syscalls": len(all_filtered_syscalls),
+        "total_unique_syscalls": len(syscall_counts),
+        "syscall_summary": []
+    }
+    
     for syscall_number, count in syscall_counts.most_common():
         syscall_name = syscall_names.get(syscall_number, f"syscall_{syscall_number}")
-        print(f"Syscall: {syscall_name} ({syscall_number}) - blocked {count} time(s)")
+        output_data["syscall_summary"].append({
+            "name": syscall_name,
+            "number": syscall_number,
+            "blocked_count": count
+        })
+        
+    try:
+        with open(output_filename, 'w') as json_file:
+            json.dump(output_data, json_file, indent=4)
+        print(f"\nReport successfully saved to '{output_filename}'.")
+    except IOError as e:
+        print(f"Error writing JSON file: {e}")
 
 if __name__ == "__main__":
-    log_file_path = get_audit_log_path()
-    find_seccomp_denied_syscalls(log_file_path)
+    log_file_list = get_audit_log_files()
+    analyze_seccomp_logs(log_file_list)
