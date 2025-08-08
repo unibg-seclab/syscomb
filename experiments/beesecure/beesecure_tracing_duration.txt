@@ -1,0 +1,7 @@
+Total test duration: 329156726 
+Single getpid duration: 329 
+Tracing...
+Binary: /home/mabbadini/git/syscalls/benchmark/benchmark
+Mode: seccomp
+Syscall profiles:
+0: write brk getpid clock_gettime exit_group newfstatat getrandom 
