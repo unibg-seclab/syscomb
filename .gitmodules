@@ -40,3 +40,6 @@
 [submodule "test/kernelspace/tracing/postgres/postgres-source"]
 	path = test/kernelspace/tracing/postgres/postgres-source
 	url = https://github.com/postgres/postgres.git
+[submodule "test/kernelspace/tracing/mysql/mysql-server"]
+	path = test/kernelspace/tracing/mysql/mysql-server
+	url = https://github.com/mysql/mysql-server.git

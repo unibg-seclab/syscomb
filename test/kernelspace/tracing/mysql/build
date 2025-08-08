@@ -1,0 +1,55 @@
+#!/bin/sh
+
+cd mysql-server
+rm -rf out-build
+mkdir out-build
+cd out-build
+
+cmake ".." \
+  -DCMAKE_AR=/usr/bin/gcc-ar \
+  -DCMAKE_RANLIB=/usr/bin/gcc-ranlib \
+  -DBUILD_CONFIG=mysql_release \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_INSTALL_PREFIX=/usr \
+  -DSYSCONFDIR=/etc/mysql \
+  -DMYSQL_DATADIR=/var/lib/mysql \
+  -DMYSQL_UNIX_ADDR=/run/mysqld/mysqld.sock \
+  -DENABLED_LOCAL_INFILE=ON \
+  -DINSTALL_INFODIR=share/mysql/docs \
+  -DINSTALL_MANDIR=share/man \
+  -DINSTALL_PLUGINDIR=lib/mysql/plugin \
+  -DINSTALL_SCRIPTDIR=bin \
+  -DINSTALL_INCLUDEDIR=include/mysql \
+  -DINSTALL_DOCREADMEDIR=share/mysql \
+  -DINSTALL_SUPPORTFILESDIR=share/mysql \
+  -DINSTALL_MYSQLSHAREDIR=share/mysql \
+  -DINSTALL_DOCDIR=share/mysql/docs \
+  -DINSTALL_SHAREDIR=share/mysql \
+  -DROUTER_INSTALL_CONFIGDIR=../etc/mysqlrouter \
+  -DROUTER_INSTALL_DATADIR=/var/lib/mysqlrouter \
+  -DROUTER_INSTALL_RUNTIMEDIR=/run \
+  -DROUTER_INSTALL_LOGDIR=/var/log/mysqlrouter \
+  -DWITH_SYSTEM_LIBS=ON \
+  -DWITH_FIDO=system \
+  -DWITH_SSL=system \
+  -DWITH_LIBWRAP=OFF \
+  -DWITH_LTO=ON \
+  -DWITH_JEMALLOC=ON \
+  -DWITH_READLINE=ON \
+  -DWITH_SYSTEMD=yes \
+  -DWITH_PROTOBUF=bundled \
+  -DWITH_UNIT_TESTS=OFF \
+  -DPLUGIN_EXAMPLE=NO \
+  -DWITHOUT_EXAMPLE_STORAGE_ENGINE=ON \
+  -DPLUGIN_FEDERATED=NO \
+  -DWITHOUT_FEDERATED_STORAGE_ENGINE=ON \
+  -DPLUGIN_FEEDBACK=NO \
+  -DCMAKE_C_FLAGS="${CFLAGS}" \
+  -DCMAKE_C_LINK_FLAGS="${LDFLAGS}" \
+  -DCMAKE_CXX_FLAGS="${CXXFLAGS} -DU_DEFINE_FALSE_AND_TRUE=1" \
+  -DCMAKE_CXX_LINK_FLAGS="${LDFLAGS}" \
+  -DDEFAULT_CHARSET=utf8mb4 \
+  -DDEFAULT_COLLATION=utf8mb4_unicode_ci \
+  -DWITH_BOOST="../boost"
+
+make -j$(nproc)

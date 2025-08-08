@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+
+cd mysql-server/out-build/mysql-test
+
+./mtr --parallel=10 --mem --force --max-test-fail=0
