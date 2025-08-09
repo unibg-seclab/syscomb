@@ -1,6 +1,6 @@
 $(call allow-override,CC,$(CROSS_COMPILE)cc)
 
-APPS = bitmap.so bitmap_enforce_allow.so bitmap_enforce_deny.so
+APPS = bitmap.so bitmap_enforce.so
 
 .PHONY: all
 all: $(APPS)

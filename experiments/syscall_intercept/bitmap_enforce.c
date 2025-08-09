@@ -31,6 +31,8 @@ hook(long syscall_number,
 	if(syscalls[syscall_number] == 1) {
 		// Pass syscall to the kernel
 		return 1;
+	} else {
+		return -EPERM;
 	}
 
 	//if (syscall_number == 231) {
@@ -49,7 +51,11 @@ static __attribute__((constructor)) void
 init(void)
 {
 	syscalls = malloc(NOF_SYSCALLS);
-	syscalls = memset(syscalls, 1, NOF_SYSCALLS); // Allow all
+	syscalls = memset(syscalls, 0, NOF_SYSCALLS); // Deny all
+	syscalls[1] = 1; 	// allow
+	syscalls[39] = 1; 	// allow
+	syscalls[231] = 1;	// allow
+	syscalls[262] = 1;	// allow
 
 	// Set up the callback function
 	intercept_hook_point = hook;

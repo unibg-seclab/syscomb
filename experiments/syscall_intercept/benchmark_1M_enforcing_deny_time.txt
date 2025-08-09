@@ -1,2 +1,0 @@
-Total test duration: 22725093 
-Single getpid duration: 22 
