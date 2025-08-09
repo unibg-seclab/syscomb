@@ -2,7 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-#getpid: 1
+getpid: 1
 mmap: arg2 in ~PROT_EXEC || arg2 in ~PROT_WRITE
 pread64: 1
 mprotect: arg2 in ~PROT_EXEC || arg2 in ~PROT_WRITE
