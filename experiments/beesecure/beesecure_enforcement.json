@@ -1,1 +1,0 @@
-{"binary":"/home/mabbadini/git/syscalls/benchmark/benchmark","mode":"seccomp","states":[{"id":0,"syscalls":["write","brk","clock_gettime","exit_group","newfstatat","getrandom"]}]}

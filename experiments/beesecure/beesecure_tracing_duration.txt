@@ -1,5 +1,5 @@
-Total test duration: 340231442 
-Single getpid duration: 340 
+Total test duration: 341962739 
+Single getpid duration: 341 
 Tracing...
 Binary: /home/mabbadini/git/syscalls/benchmark/benchmark
 Mode: seccomp
