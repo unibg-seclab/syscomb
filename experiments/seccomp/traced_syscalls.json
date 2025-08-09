@@ -1,16 +1,16 @@
 {
-    "total_filtered_syscalls": 15,
+    "total_filtered_syscalls": 126742,
     "total_unique_syscalls": 5,
     "syscall_summary": [
         {
             "name": "getpid",
             "number": 39,
-            "blocked_count": 10
+            "blocked_count": 126738
         },
         {
             "name": "clock_gettime",
             "number": 228,
-            "blocked_count": 2
+            "blocked_count": 1
         },
         {
             "name": "newfstatat",
