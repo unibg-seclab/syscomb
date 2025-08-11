@@ -6,14 +6,9 @@ nginx="$(which nginx)"
 
 sudo systemctl stop nginx
 
-echo -e "=== [TRACING] ==="
 echo -e "=== Nginx vanilla ===\n\n"
 
 sudo $nginx
-wrk -t12 -c400 -d30s "http://localhost:80/index.html"
+wrk -t12 -c400 -d30s "http://localhost:80/index.html" > bench_baseline.txt
 sudo killall -q nginx
 
-echo -e "\n=== Nginx with BeeSecure ===\n\n"
-
-#wrk -t12 -c400 -d30s "http://localhost:80/index.html"
-#sudo killall -q nginx
