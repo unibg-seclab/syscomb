@@ -3,12 +3,12 @@ Again, SysPart crashes when searching the main loop
 Given the arch compilation output, the closest point to the main loop
 I have found is given by
 
-0000000000e34e80 <_ZNK22Mysqld_socket_listener47check_and_spawn_admin_connection_handler_threadEv>
+0000000000e36250 <_ZNK22Mysqld_socket_listener47check_and_spawn_admin_connection_handler_threadEv>
 
 which is called immediately before a certain `connection_event_loop` (again,
 the symbols just disappear in the binary)
 
-Another more precise point for the mainloop (compiled with debug symbols)
+Another more precise point for the mainloop
 
-b9f929:	call e34e80 <_ZNK22Mysqld_socket_listener47check_and_spawn_admin_connection_handler_threadEv>
+bab31b:	e8 30 af 28 00       	call   e36250 <_ZNK22Mysqld_socket_listener47check_and_spawn_admin_connection_handler_threadEv>
 

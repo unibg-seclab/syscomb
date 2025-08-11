@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+
+projroot="$(git rev-parse --show-toplevel)"
+
+trace="$projroot/tracing/kernelspace/trace"
+mysql="$projroot/test/kernelspace/tracing/mysql/mysql-server/out-build/bin/mysqld"
+
+$trace -s $mysql:main -s $mysql:e36250 -s $mysql:bab31b $@
