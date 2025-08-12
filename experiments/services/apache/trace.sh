@@ -2,6 +2,6 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 trace="$projroot/tracing/kernelspace/trace"
-nginx="$(which nginx)"
+apachectl="$(which apachectl)"
 
-sudo $trace -o profile.json -k -- $nginx -g 'daemon off;'
+sudo $trace -o profile.json -k -- $apachectl -D FOREGROUND
