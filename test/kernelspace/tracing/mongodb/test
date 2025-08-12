@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+
+
+WORKLOADS="a b c d e f"
+YCSB="ycsb-0.17.0"
+MONGO_URL="mongodb://127.0.0.1:27017"
+
+mkdir -p logs
+
+# We really have to completely clean the db and the logs
+# otherwise mongodb complains between tests
+#
+# Also, I have tried local configuration files to use different db path,
+# nothing to be done
+
+for workload in $WORKLOADS; do
+  echo $workload
+  sudo rm -rf /var/{lib,log}/mongodb
+  sudo mkdir -p /var/{lib,log}/mongodb
+  sudo chown -R mongodb:mongodb /var/{lib,log}/mongodb/
+
+  sudo mongod --config /etc/mongodb.conf &
+  sleep 5s
+  ./$YCSB/bin/ycsb.sh load mongodb -P ./$YCSB/workloads/workload$workload -p "mongodb.url=$MONGO_URL"
+  ./$YCSB/bin/ycsb.sh run  mongodb -P ./$YCSB/workloads/workload$workload -p "mongodb.url=$MONGO_URL"
+  sudo killall mongod
+  sleep 5s
+done
+

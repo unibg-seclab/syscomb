@@ -9,10 +9,13 @@ Similarly to PostgreSQL, I have found the main loop of mongod manually, but
 the symbol disappears in the binary.
 
 It is the function initAndListen in mongod_main.cpp.
-By combing the objdump (which is gigantic btw) I have found the address
-     4743de9
+By combing the objdump of the mongodb-bin packaged one (which is gigantic btw) I
+have found the address
+     4750fe9
 which should be as close as possible to the actual function, while
 mongod_main (which becomes _ZN5mongo11mongod_mainEiPPc@@Base in the binary)
 is at address
-     4742380
-hence our loop should be at mongod_main+0x1a69
+     474f580
+hence our loop should be at mongod_main+0x1a69.
+
+Look at the PKGBUILD to see how it is installed (it downloads a deb).
