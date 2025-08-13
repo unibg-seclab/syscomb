@@ -1,0 +1,3 @@
+#!/bin/bash
+
+~/ycsb-0.17.0/bin/ycsb run mongodb -s -P ~/ycsb-0.17.0/workloads/workloada
