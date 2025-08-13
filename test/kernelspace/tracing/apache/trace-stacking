@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+
+projroot="$(git rev-parse --show-toplevel)"
+
+trace="$projroot/tracing/kernelspace/trace"
+httpd=$projroot/test/kernelspace/tracing/apache/httpd/_out/bin/httpd
+
+# Looking at the code, child_main is close enough to a main loop
+# It starts the necessary threads, does a bit of setup but nothing outstanding
+# See the `trace` script for the functions found
+$trace -m stacking -s $httpd:main -s $httpd:child_main $@
+ 
