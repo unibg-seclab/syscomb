@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 
-pushd bind9/bin/tests
-make test
+# pushd bind9/bin/tests
+# make test
+# popd
+
+sudo bin/tests/system/ifconfig.sh up
+
+pushd bind9
+pytest bin/tests/system
 popd
+
+sudo bin/tests/system/ifconfig.sh down
