@@ -2,9 +2,24 @@
 
 tracingroot="$(git rev-parse --show-toplevel)/test/kernelspace/tracing"
 
-pushd "$tracingroot/lighttpd/lighttpd1.4"
-./autogen.sh
-./configure -C --prefix=/usr --with-attr --with-brotli --with-dbi --with-krb5 --with-ldap --with-lua --with-maxminddb --with-mysql --with-openssl --with-pcre2 --with-webdav-props --with-webdav-locks
+pushd "$tracingroot/lighttpd/"
+# ./autogen.sh
+# ./configure -C --prefix=/usr --with-attr --with-brotli --with-dbi --with-krb5 --with-ldap --with-lua --with-maxminddb --with-mysql --with-openssl --with-pcre2 --with-webdav-props --with-webdav-locks
 # make -j24
+
+arch-meson lighttpd1.4 out-build \
+	  -D with_xattr=true \
+	  -D with_brotli=enabled \
+	  -D with_dbi=enabled \
+	  -D with_krb5=enabled \
+	  -D with_ldap=enabled \
+	  -D with_lua=true \
+	  -D with_maxminddb=enabled \
+	  -D with_mysql=enabled \
+	  -D with_openssl=true \
+	  -D with_pcre2=true \
+	  -D with_webdav_props=enabled \
+	  -D with_webdav_locks=enabled
+meson compile -C out-build
 
 popd

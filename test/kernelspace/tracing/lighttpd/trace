@@ -3,14 +3,23 @@
 projroot="$(git rev-parse --show-toplevel)"
 
 bin="$projroot/tracing/kernelspace/trace"
-lighttpd="$(which lighttpd)"
+lighttpd="$projroot/test/kernelspace/tracing/lighttpd/out-build/src/lighttpd"
 
-$bin -s $lighttpd:main -s $lighttpd:main+0x2d $@
+$bin -s $lighttpd:main -s $lighttpd:54ac6 $@
+
+# This is clearly the main loop, but the symbol is "private" so we use the address
+# 54ac6 <server_main_loop>:
+#
+# This is the call site
+#   54dbd:	e8 c3 dd ff ff       	call   52b85 <server_main_setup>
  
-# These are the main loops found by SysPart (and the one chosen)
+# These are the main loops found by SysPart on the global lighttpd binary
 # 
-# -> main	2048b 
-#    main	2048b 
+#    main	2048b (main+0xfffffffffffcb729)
+#    main	2048b (main+0xfffffffffffcb729)
+#    plugins_load	22add (plugins_load+0xfffffffffffef11e)
+# -> main	54d84 (main+0x22)
+# The other main is clearly wrong
 #
 # The second number is the address, so I just went into the binary and calculated
 # the offset:
