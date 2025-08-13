@@ -5,4 +5,4 @@ projroot="$(git rev-parse --show-toplevel)"
 trace="$projroot/tracing/kernelspace/trace"
 mysql="$projroot/test/kernelspace/tracing/mysql/mysql-server/out-build/bin/mysqld"
 
-$trace -s $mysql:main -s $mysql:e36250 -s $mysql:bab31b $@
+$trace -s $mysql:main -s $mysql:_ZN26Connection_handler_manager22process_new_connectionEP12Channel_info $@
