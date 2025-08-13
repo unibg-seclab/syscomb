@@ -1,1 +1,1 @@
-{"binary":"/usr/bin/mongod","mode":"seccomp","states":[{"id":0,"syscalls":[]}]}
+{"binary":"/usr/bin/mongod","mode":"stacking","states":[{"id":0,"syscalls":[],"next":[]}]}
