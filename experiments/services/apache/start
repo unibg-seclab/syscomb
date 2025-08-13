@@ -1,2 +1,3 @@
+ sudo -E bash -c 'source /etc/apache2/envvars && /usr/sbin/apache2 -D FOREGROUND'
  sudo -E bash -c 'source /etc/apache2/envvars && ../../../tracing/kernelspace/trace -m stacking -k -o profile_s.json -- /usr/sbin/apache2 -D FOREGROUND'
  sudo -E bash -c 'source /etc/apache2/envvars && ../../../enforcement/kernelspace/enforce -k profile_s.json -- /usr/sbin/apache2 -D FOREGROUND'
