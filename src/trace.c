@@ -211,9 +211,13 @@ static error_t parse_arg(int key, char *arg, struct argp_state *state) {
     case ARGP_KEY_END:
         if (env.mode == STACKING && (exists_address(env.syms, env.num_syms) ||
                 exists_offset(env.syms, env.num_syms))) {
-            argp_failure(state, 1, 0, "the use of address/func+offset in "
-                         "stacking mode is unsupported");
-            return ARGP_ERR_UNKNOWN;
+            // argp_failure(state, 1, 0, "the use of address/func+offset in "
+            //              "stacking mode is unsupported");
+            // return ARGP_ERR_UNKNOWN;
+            printf("WARNING: the use of address or func+offset in stacking mode is "
+                 "unsupported\n");
+            printf("         make sure the address you provided is a function\n");
+            printf("         otherwise the program will break\n");
         }
         break;
     default:
