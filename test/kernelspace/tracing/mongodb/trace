@@ -5,4 +5,10 @@ projroot="$(git rev-parse --show-toplevel)"
 trace="$projroot/tracing/kernelspace/trace"
 mongod="$(which mongod)"
 
-$trace -s $mongod:main -s $mongod:474f580 -s $mongod:4750fe9 $@
+# For some reason, mongo's binary has some offset into their addresses
+# but if we use the symbols and let our tool deduce the address it works
+# 
+# 474f580  =  _ZN5mongo11mongod_mainEiPPc@@Base
+# 85bdbe0  =  _ZN5mongo9transport15ServiceExecutor10startupAllEPNS_14ServiceContextE@@Base
+# 4777320  =  _ZN5mongo20startAllocatorThreadEv@@Base
+$trace -s $mongod:main -s $mongod:_ZN5mongo11mongod_mainEiPPc -s $mongod:_ZN5mongo9transport15ServiceExecutor10startupAllEPNS_14ServiceContextE $@

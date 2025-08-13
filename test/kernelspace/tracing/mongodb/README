@@ -18,4 +18,7 @@ is at address
      474f580
 hence our loop should be at mongod_main+0x1a69.
 
+Another possible address found by Matthew
+	85bdbe0 <_ZN5mongo9transport15ServiceExecutor10startupAllEPNS_14ServiceContextE@@Base>
+
 Look at the PKGBUILD to see how it is installed (it downloads a deb).
