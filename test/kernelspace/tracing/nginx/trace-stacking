@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+
+projroot="$(git rev-parse --show-toplevel)"
+
+trace="$projroot/tracing/kernelspace/trace"
+nginx="$(which nginx)"
+
+# For nginx, ngx_master_process_cycle is close enough to the actual cycle
+# In particular, there is also ngx_start_worker_process called from this function,
+# but the function itself also keeps a ever-running loop, as it seems
+# it handles termination, binary replacement and other necessary features
+$trace -m stacking -s $nginx:main -s $nginx:ngx_master_process_cycle $@
