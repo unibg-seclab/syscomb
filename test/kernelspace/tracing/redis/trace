@@ -4,11 +4,11 @@
 projroot="$(git rev-parse --show-toplevel)"
 
 trace="$projroot/tracing/kernelspace/trace"
-redis="/home/michele/git/code/redis/src/redis-server"
-# redis="$projroot/test/kernelspace/tracing/redis/redis-source/src/redis-server"
+# redis="/home/michele/git/code/redis/src/redis-server"
+redis="$projroot/test/kernelspace/tracing/redis/redis-source/src/redis-server"
 
 # Main loop is obtained from SysPart
-$trace -s $redis:main -s $redis:aeMain -s $redis:aeMain+0x30 $@
+$trace -s $redis:main -s $redis:aeMain $@
 
 # These are the main loops found by SysPart (and the one chosen)
 # 
@@ -31,3 +31,16 @@ $trace -s $redis:main -s $redis:aeMain -s $redis:aeMain+0x30 $@
 #    aeMain is 99220
 #    99250 - 99220 = 30
 # 
+#
+# Moreover, this is the code
+# void aeMain(aeEventLoop *eventLoop) {
+#     eventLoop->stop = 0;
+#     while (!eventLoop->stop) {
+#         aeProcessEvents(eventLoop, AE_ALL_EVENTS|
+#                                    AE_CALL_BEFORE_SLEEP|
+#                                    AE_CALL_AFTER_SLEEP);
+#     }
+# }
+#
+# So aeMain can be considered literally the main loop
+
