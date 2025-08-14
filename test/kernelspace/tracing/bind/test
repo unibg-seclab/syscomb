@@ -4,10 +4,10 @@
 # make test
 # popd
 
-sudo bin/tests/system/ifconfig.sh up
-
 pushd bind9
-pytest bin/tests/system
-popd
 
+sudo bin/tests/system/ifconfig.sh up
+pytest bin/tests/system
 sudo bin/tests/system/ifconfig.sh down
+
+popd
