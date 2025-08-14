@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+
+projroot="$(git rev-parse --show-toplevel)"
+
+trace="$projroot/tracing/kernelspace/trace"
+memcached="$projroot/test/kernelspace/tracing/memcached/memcached-source/memcached-debug"
+
+# event_base_loop is close enough as a function
+# Moreover, with seccomp there is already no syscall difference in those 0xb9
+# instructions
+$trace -m stacking -s $memcached:_start -s libevent.so:event_base_loop $@
+
+# These are the main loops found by SysPart (and the one chosen)
+# 
+#    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
+#    fuzzyfunc-0x403f0	40470 (fuzzyfunc-0x403f0+0x80)
+# -> event_base_loop	23f69 
+#    event_base_loop	23f69 
+#    event_base_loop	23f69 
+#    logger_thread	30d50 (logger_thread+0x40)
+#    logger_thread	30d50 (logger_thread+0x40)
+#    logger_thread	30d50 (logger_thread+0x40)
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    worker_libevent	2b801 
+#    assoc_maintenance_thread	2a2f3 (assoc_maintenance_thread+0x33)
+#    assoc_maintenance_thread	2a2f3 (assoc_maintenance_thread+0x33)
+#    assoc_maintenance_thread	2a2f3 (assoc_maintenance_thread+0x33)
+#    item_crawler_thread	32728 (item_crawler_thread+0x88)
+#    item_crawler_thread	32728 (item_crawler_thread+0x88)
+#    item_crawler_thread	32728 (item_crawler_thread+0x88)
+#    lru_maintainer_thread	28969 (lru_maintainer_thread+0xe9)
+#    lru_maintainer_thread	28969 (lru_maintainer_thread+0xe9)
+#    lru_maintainer_thread	28969 (lru_maintainer_thread+0xe9)
+#    slab_rebalance_thread	34c7d 
+#    slab_rebalance_thread	34c7d 
+#    slab_rebalance_thread	34c7d 
+#
+# The second number is the address, so I just went into the binary and calculated
+# the offset:
+#
+#    event_base_loop is 23eb0
+#    23f69 - 23eb0 = b9
+# 
