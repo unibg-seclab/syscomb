@@ -2,7 +2,7 @@
 
 if command -v makepkg > /dev/null && ! command -v mongod > /dev/null; then
   pushd mongodb-bin
-  makepkg -sfi
+  makepkg -sfi --config makepkg.conf
   popd
 fi
 
