@@ -19,12 +19,3 @@ mongod="$(which mongod)"
 # which is the first instruction of _initAndListen
 # After the last call
 $trace -s $mongod:main -s $mongod:_ZN5mongo11mongod_mainEiPPc -s $mongod:_ZN5mongo6Client10initThreadENS_10StringDataEPNS_7ServiceESt10shared_ptrINS_9transport7SessionEE $@
-
-# I have found that the same trick as with postgres works in out favour, i.e.,
-# if we disable symbol stripping in makepkg we have more symbols in the binary,
-# among which _ZTSZN5mongo12_GLOBAL__N_114_initAndListenEPNS_14ServiceContextEiEUlPNS_16OperationContextEE_
-# which should be the `_initAndListen` function, as there is no other fucntion which
-# refernces _initAndListen in the binary
-# $trace -s $mongod:main -s $mongod:_ZTSZN5mongo12_GLOBAL__N_114_initAndListenEPNS_14ServiceContextEiEUlPNS_16OperationContextEE_ $@
-# The symbol neveer gets reached though
-# $trace -s $mongod:main -s $mongod:2f7f4c0 $@

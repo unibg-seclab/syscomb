@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+
+projroot="$(git rev-parse --show-toplevel)"
+
+trace="$projroot/tracing/kernelspace/trace"
+mongod="$(which mongod)"
+
+# Unfortunately, in stacking mode the most precise function we have is the
+# mongod_main
+#
+# initAndListen should be the actual "main loop", which in mongo seems to be
+# comprised of a lot of different threads, every single one running some
+# part of the server.
+# But, in the provided binary, this function gets merged into mongod_main,
+# so we do not have a single FUNCTION address to attach the stacking mode to.
+# For now, we are doomed to use the closest wrapping function, i.e., mongod_main,
+# if we want to have a single main loop.
+$trace -m stacking -s $mongod:main -s $mongod:_ZN5mongo11mongod_mainEiPPc $@
