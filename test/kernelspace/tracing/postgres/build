@@ -1,41 +1,12 @@
 #!/usr/bin/env bash
 
-echo "Use an existing installation of postgres"
-echo "This script will only configure the tests in the source code"
-echo "If you are missing dependencies, refer to the Arch's PKGBUILD for postgres"
-echo "Also, create a user with the same name as you ($(whoami))"
+# Here I follow the arch compilation, which you can find in
+# postgres-archbuild/PKGBUILD
+#
+# Replicating this is just a matter of running the same commands
+# Note that I have a custom makepkg.conf that doesn't strips symbols
+# For other systems, it is enough to follow the traditional manual installation
+# with se same options as the PKGBUILD configure (i.e., the usual ./configre, make world, make install)
 
-# Fix static libs
-CFLAGS+=" -ffat-lto-objects"
-
-pushd postgres-source
-
-./configure \
-    --prefix=/usr \
-    --sysconfdir=/etc \
-    --mandir=/usr/share/man \
-    --datadir=/usr/share/postgresql \
-    --disable-rpath \
-    --enable-nls \
-    --enable-tap-tests \
-    --with-gssapi \
-    --with-icu \
-    --with-ldap \
-    --with-libxml \
-    --with-libxslt \
-    --with-llvm \
-    --with-lz4 \
-    --with-openssl \
-    --with-pam \
-    --with-perl \
-    --with-python \
-    --with-readline \
-    --with-system-tzdata=/usr/share/zoneinfo \
-    --with-systemd \
-    --with-tcl \
-    --with-uuid=e2fs \
-    --with-zstd
-
-# make world
-
-popd
+cd postgres-archbuild
+makepkg -f --config makepkg.conf

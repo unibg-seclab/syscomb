@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+
+cd postgres-archbuild
+makepkg --config makepkg.conf -i

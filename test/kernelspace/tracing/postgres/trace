@@ -5,14 +5,24 @@ projroot="$(git rev-parse --show-toplevel)"
 trace="$projroot/tracing/kernelspace/trace"
 postgres="$(which postgres)"
 
+# postgres="$projroot/test/kernelspace/tracing/postgres/postgres-source/tmp_install/usr/bin/postgres"
+
 # Found manually, it's the closest I could get to recognize for the
 # server loop and available in the binary
-$trace -s $postgres:main -s $postgres:PostmasterMain -s $postgres:PostmasterMain+0xd2e $@
+# $trace -s $postgres:main -s $postgres:PostmasterMain -s $postgres:PostmasterMain+0xd2e $@
 
+# This is even better, we have to compile manually postgres but it's not that
+# hard, and we have the perfect main loop as a function
+# If we want to use a stripped version, then the other command should work
+# relatively well
+$trace -s $postgres:main -s $postgres:ServerLoop.isra.0 $@
+
+# This is based on a stripped version of postgresl
+# 
 # This is the closest address I was able to find to the actual ServerLoop.
 # Even with debug symbols enabled, the ServerLoop symbol gets lost, I suspect
 # it has to do something with it being static in the code?
 #
-# Address:        4b118e
-# PostmasterMain: 4b0460
+# Address:        4b21a0
+# PostmasterMain: 4b2ece
 # Delta:          0xd2e
