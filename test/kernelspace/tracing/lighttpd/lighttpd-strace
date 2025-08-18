@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+
+SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
+
+file="$(mktemp --tmpdir=/tmp syscalls.lighttpd.XXXXXX)"
+# echo "strace -c -f -o $file -- $SCRIPT_DIR/out-build/src/lighttpd $@"
+strace -c -f -o $file -- $SCRIPT_DIR/out-build/src/lighttpd "$@"
+
+# $SCRIPT_DIR/out-build/src/lighttpd "$@"

@@ -11,7 +11,7 @@ $bin -s $lighttpd:main -s $lighttpd:54ac6 $@
 # 54ac6 <server_main_loop>:
 #
 # This is the call site
-#   54dbd:	e8 c3 dd ff ff       	call   52b85 <server_main_setup>
+#    54dd6:	e8 eb fc ff ff       	call   54ac6 <server_main_loop>
  
 # These are the main loops found by SysPart on the global lighttpd binary
 # 

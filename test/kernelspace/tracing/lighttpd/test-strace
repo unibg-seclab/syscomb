@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+
+#!/usr/bin/env bash
+
+tracingroot="$(git rev-parse --show-toplevel)/test/kernelspace/tracing"
+
+cd "$tracingroot/lighttpd/lighttpd1.4"
+make TRACEME=strace LIGHTTPD_EXE_PATH="$tracingroot/lighttpd/out-build/src/lighttpd" check
+
+cat "tests/strace" | cut -d' ' -f3 | cut -d'(' -f1 | sort | uniq > ../output-strace.txt
