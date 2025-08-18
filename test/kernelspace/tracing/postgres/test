@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
-echo "Starting server"
-sudo systemctl start postgresql
+# echo "Starting server"
+# sudo systemctl start postgresql
 
 pushd postgres-source
 make installcheck-world -j$(nproc)
 popd
 
-echo "Stopping server"
-sudo systemctl stop postgresql
+# echo "Stopping server"
+# sudo systemctl stop postgresql
