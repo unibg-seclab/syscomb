@@ -1,5 +1,5 @@
-For some reason the valkey tests refuse to run if
-the valkey source is in a submodule.
+For some reason the redis tests refuse to run if
+the redis source is in a submodule.
 If cloned normally elsewhere, everything works.
 
 I have no idea and tbf I am not in the mood to run around because of the n-th
