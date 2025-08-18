@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+
+tracingroot="$(git rev-parse --show-toplevel)/test/kernelspace/tracing"
+
+cd "$tracingroot/nginx/nginx-tests"
+TEST_NGINX_BINARY=$tracingroot/nginx/nginx-strace TEST_NGINX_MODULES=/usr/lib/nginx/modules prove -j24 .
+
+cd ..
+
+extract_sysnames () {
+  grep -v '(-|total|% time)' | rev | cut -d' ' -f1 | rev | sort | uniq
+}
+
+tmp="$(mktemp)"
+for file in /tmp/syscalls.*; do
+  cat $file >> $tmp
+  rm $file
+done
+
+# For some reason I have to do it here too
+cat $tmp | extract_sysnames | grep -v '-' > output-strace.txt
+rm $tmp
