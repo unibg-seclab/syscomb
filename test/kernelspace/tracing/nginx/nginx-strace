@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 
-file="$(mktemp syscalls.XXXXXX)"
+file="$(mktemp --tmpdir=/tmp syscalls.nginx.XXXXXX)"
 strace -c -o /tmp/$file -f -- $(which nginx) $@

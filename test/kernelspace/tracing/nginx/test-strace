@@ -8,15 +8,14 @@ TEST_NGINX_BINARY=$tracingroot/nginx/nginx-strace TEST_NGINX_MODULES=/usr/lib/ng
 cd ..
 
 extract_sysnames () {
-  grep -v '(-|total|% time)' | rev | cut -d' ' -f1 | rev | sort | uniq
+  grep -v '-' | grep -v 'total' | grep -v '% time' | rev | cut -d' ' -f1 | rev | sort | uniq
 }
 
 tmp="$(mktemp)"
-for file in /tmp/syscalls.*; do
+for file in /tmp/syscalls.nginx.*; do
   cat $file >> $tmp
   rm $file
 done
 
-# For some reason I have to do it here too
-cat $tmp | extract_sysnames | grep -v '-' > output-strace.txt
+cat $tmp | extract_sysnames > output-strace.txt
 rm $tmp

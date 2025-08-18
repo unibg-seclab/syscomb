@@ -1,6 +1,9 @@
+arch_prctl
+rseq
+set_tid_address
+execve
 accept4
 access
-arch_prctl
 bind
 brk
 chmod
@@ -14,7 +17,6 @@ epoll_create
 epoll_ctl
 epoll_wait
 eventfd2
-execve
 fcntl
 fstat
 futex
@@ -52,7 +54,6 @@ recvfrom
 recvmsg
 rename
 rmdir
-rseq
 rt_sigaction
 rt_sigprocmask
 rt_sigreturn
@@ -60,14 +61,11 @@ rt_sigsuspend
 sendmsg
 sendto
 set_robust_list
-set_tid_address
 setsockopt
 shutdown
 socket
 socketpair
 statfs
-syscall
-total
 uname
 unlink
 utimensat

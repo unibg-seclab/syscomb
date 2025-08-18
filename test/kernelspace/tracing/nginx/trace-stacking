@@ -9,4 +9,4 @@ nginx="$(which nginx)"
 # In particular, there is also ngx_start_worker_process called from this function,
 # but the function itself also keeps a ever-running loop, as it seems
 # it handles termination, binary replacement and other necessary features
-$trace -m stacking -s $nginx:main -s $nginx:ngx_master_process_cycle $@
+$trace -m stacking -s $nginx:_start -s $nginx:ngx_master_process_cycle $@
