@@ -5,7 +5,7 @@ projroot="$(git rev-parse --show-toplevel)"
 trace="$projroot/tracing/kernelspace/trace"
 nginx="$(which nginx)"
 
-$trace -s $nginx:_start -s $nginx:ngx_master_process_cycle -s $nginx:ngx_master_process_cycle+0x1f0 $@
+$trace -s $nginx:main -s $nginx:ngx_master_process_cycle -s $nginx:ngx_master_process_cycle+0x1f0 "$@"
 
 # These are the main loops found by SysPart (and the one chosen)
 # 

@@ -1,0 +1,1 @@
+{"binary":"/usr/bin/nginx","mode":"stacking","states":[{"id":0,"syscalls":["read","write","close","fstat","lseek","brk","getpid","getppid","gettid","futex","exit_group","openat"],"next":[]},{"id":1,"probe":{"path":"/usr/bin/nginx","symbol":"_start"},"syscalls":[],"next":[]},{"id":2,"probe":{"path":"/usr/bin/nginx","symbol":"ngx_master_process_cycle"},"syscalls":[],"next":[]}]}
