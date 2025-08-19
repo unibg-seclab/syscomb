@@ -1,0 +1,3 @@
+#!/bin/sh
+
+wrk -c 10 -d 10s 'http://localhost:80'

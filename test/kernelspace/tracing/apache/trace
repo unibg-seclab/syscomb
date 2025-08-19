@@ -7,7 +7,7 @@ httpd=$projroot/test/kernelspace/tracing/apache/httpd/_out/bin/httpd
 
 # For some reason, child_main+0x4c4 only has 12 syscalls, and that seems sus
 # If we trace all of child_main, we get 74 (more reasonable)
-$trace -s $httpd:main -s $httpd:child_main -s $httpd:child_main+0x4c4 $@
+$trace -s $httpd:main -s $httpd:child_main -s $httpd:child_main+0x4c4 "$@"
 
 # These are the main loops found by SysPart (and the one chosen)
 # 
