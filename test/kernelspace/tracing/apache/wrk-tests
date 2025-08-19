@@ -1,0 +1,44 @@
+#!/bin/sh
+
+runwrk () {
+  wrk -c 10 -d 10s 'http://localhost:80'
+}
+
+cleanup () {
+  cat $1 | grep -v '-' | grep -v 'total' | grep -v '% time' | rev | cut -d' ' -f1 | rev | sort
+}
+
+projroot="$(git rev-parse --show-toplevel)"
+trace="$projroot/tracing/kernelspace/trace"
+httpd=$projroot/test/kernelspace/tracing/apache/httpd/_out/bin/httpd
+
+# Strace
+
+touch tmp
+sudo strace -c -f -o tmp -- $httpd &
+runwrk
+sudo killall httpd
+cleanup tmp > output-wrk-strace.txt
+rm tmp
+
+# Trace seccomp
+
+sudo $trace \
+  -m seccomp
+  -k -o output-wrk.json \
+  -s $httpd:main \
+  -s $httpd:child_main \
+  -s $httpd:child_main+0x4c4A -- $httpd &
+runwrk
+sudo killall nginx
+
+# Trace stacking
+
+sudo $trace \
+  -m stacking
+  -k -o output-wrk.json \
+  -s $httpd:main \
+  -s $httpd:child_main -- $httpd &
+
+runwrk
+sudo killall nginx
