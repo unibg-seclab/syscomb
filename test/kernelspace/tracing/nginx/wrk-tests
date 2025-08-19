@@ -25,9 +25,9 @@ rm tmp
 sudo $trace \
   -m seccomp
   -k -o output-wrk.json \
-  -s $nginx:main \
-  -s $nginx:ngx_master_process_cycle \
-  -s $nginx:ngx_master_process_cycle+0x1f0 -- nginx &
+  -s nginx:main \
+  -s nginx:ngx_master_process_cycle \
+  -s nginx:ngx_master_process_cycle+0x1f0 -- nginx &
 
 runwrk
 sudo killall nginx
@@ -37,8 +37,8 @@ sudo killall nginx
 sudo $trace \
   -m stacking \
   -k -o output-wrk.json \
-  -s $nginx:main \
-  -s $nginx:ngx_master_process_cycle -- nginx &
+  -s nginx:main \
+  -s nginx:ngx_master_process_cycle -- nginx &
 
 runwrk
 sudo killall nginx
