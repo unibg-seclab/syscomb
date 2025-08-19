@@ -6,6 +6,7 @@ brk
 clone
 close
 connect
+dup2
 epoll_create
 epoll_create1
 epoll_ctl
@@ -54,12 +55,14 @@ set_tid_address
 setgid
 setgroups
 setitimer
+setsid
 setsockopt
 setuid
 socket
 socketpair
 timerfd_create
 timerfd_settime
+umask
 uname
 unlink
 wait4

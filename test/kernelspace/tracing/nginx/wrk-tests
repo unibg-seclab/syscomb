@@ -1,0 +1,44 @@
+#!/bin/sh
+
+runwrk () {
+  wrk -c 10 -d 10s 'http://localhost:80'
+}
+
+cleanup () {
+  cat $1 | grep -v '-' | grep -v 'total' | grep -v '% time' | rev | cut -d' ' -f1 | rev | sort
+}
+
+projroot="$(git rev-parse --show-toplevel)"
+trace="$projroot/tracing/kernelspace/trace"
+
+# Strace
+
+touch tmp
+sudo strace -c -f -o tmp -- nginx &
+runwrk
+sudo killall nginx
+cleanup tmp > output-wrk-strace.txt
+rm tmp
+
+# Trace seccomp
+
+sudo $trace \
+  -m seccomp
+  -k -o output-wrk.json \
+  -s $nginx:main \
+  -s $nginx:ngx_master_process_cycle \
+  -s $nginx:ngx_master_process_cycle+0x1f0 -- nginx &
+
+runwrk
+sudo killall nginx
+
+# Trace stacking
+
+sudo $trace \
+  -m stacking \
+  -k -o output-wrk.json \
+  -s $nginx:main \
+  -s $nginx:ngx_master_process_cycle -- nginx &
+
+runwrk
+sudo killall nginx
