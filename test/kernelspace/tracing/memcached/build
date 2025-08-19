@@ -14,6 +14,7 @@ sed -e 's/^##safer##//g' -i scripts/*.service
   --enable-sasl \
   --enable-seccomp
 
+make clean
 make -j$(nproc)
 
 popd
