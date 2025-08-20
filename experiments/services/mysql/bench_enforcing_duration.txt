@@ -1,0 +1,44 @@
+sysbench 1.0.20 (using system LuaJIT 2.1.0-beta3)
+
+Running the test with following options:
+Number of threads: 16
+Report intermediate results every 10 second(s)
+Initializing random number generator from current time
+
+
+Initializing worker threads...
+
+Threads started!
+
+[ 10s ] thds: 16 tps: 521.67 qps: 10480.58 (r/w/o: 7341.16/2093.38/1046.04) lat (ms,95%): 65.65 err/s: 1.10 reconn/s: 0.00
+[ 20s ] thds: 16 tps: 509.12 qps: 10197.29 (r/w/o: 7140.34/2037.80/1019.15) lat (ms,95%): 68.05 err/s: 0.90 reconn/s: 0.00
+[ 30s ] thds: 16 tps: 479.60 qps: 9598.20 (r/w/o: 6720.00/1918.60/959.60) lat (ms,95%): 75.82 err/s: 0.40 reconn/s: 0.00
+[ 40s ] thds: 16 tps: 500.30 qps: 10013.31 (r/w/o: 7011.51/2000.60/1001.20) lat (ms,95%): 70.55 err/s: 0.60 reconn/s: 0.00
+[ 50s ] thds: 16 tps: 495.70 qps: 9929.70 (r/w/o: 6952.10/1985.40/992.20) lat (ms,95%): 71.83 err/s: 0.80 reconn/s: 0.00
+[ 60s ] thds: 16 tps: 501.80 qps: 10048.11 (r/w/o: 7035.00/2008.80/1004.30) lat (ms,95%): 69.29 err/s: 0.70 reconn/s: 0.00
+SQL statistics:
+    queries performed:
+        read:                            422016
+        write:                           120468
+        other:                           60243
+        total:                           602727
+    transactions:                        30099  (501.25 per sec.)
+    queries:                             602727 (10037.52 per sec.)
+    ignored errors:                      45     (0.75 per sec.)
+    reconnects:                          0      (0.00 per sec.)
+
+General statistics:
+    total time:                          60.0457s
+    total number of events:              30099
+
+Latency (ms):
+         min:                                    9.11
+         avg:                                   31.90
+         max:                                  183.35
+         95th percentile:                       69.29
+         sum:                               960254.05
+
+Threads fairness:
+    events (avg/stddev):           1881.1875/22.20
+    execution time (avg/stddev):   60.0159/0.01
+
