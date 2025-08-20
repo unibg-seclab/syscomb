@@ -45,7 +45,7 @@ static const struct argp_option opts[] = {
     { "duration", 'd', "DURATION", 0, "Duration to trace"},
     { "keep-root-perm", 'k', NULL, 0, "Keep root permissions" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
-    { "mode", 'm', "MODE", 0, "Mode: seccomp (default), seccomp-with-flow, stacking" },
+    { "mode", 'm', "MODE", 0, "Mode: seccomp (default), stacking" },
     { "output", 'o', "FILE", 0, "Write syscall filters and flows to file" },
     { "pid", 'p', "PID", 0, "Process ID to trace" },
     { "reduce", 'r', NULL, 0, "Minimize the number of states" },

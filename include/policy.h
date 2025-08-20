@@ -19,18 +19,14 @@ enum action { LOG, KILL_PROCESS, KILL_THREAD, ERRNO };
 
 /*
  * Modes of operation supported by the tracer:
- * - seccomp: syscall filters follow a sequential order such that by moving
- *   foreward we can never reach a state with more permissions that the previous
- *   one
- * - seccomp-with-flow: generalization of the seccomp mode supporting any
- *   topological order of states (requires enforcing control-flow to
- *   ensure we can never reach a state with more permissions that the previous
- *   one)
+ * - seccomp: syscall filters follow a control-flow graph such that by moving
+ *   from one state to another we can never reach a state with more permissions
+ *   than the previous one
  * - stacking: each syscall filter has its own set of syscalls and the
  *   transition between states is regulated by control-flow information (there
  *   is no ordering between syscall filters)
 */
-enum mode { SECCOMP, SECCOMP_WITH_FLOW, STACKING };
+enum mode { SECCOMP, STACKING };
 
 /*
  * Bitmap-like arrays encoding the syscall profile and the next possible

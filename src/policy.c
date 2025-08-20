@@ -49,7 +49,7 @@ const char *ERROR_NAMES[] = {
     "EHWPOISON", NULL
 };
 
-const char *MODE_NAMES[] = { "seccomp", "seccomp-with-flow", "stacking", NULL };
+const char *MODE_NAMES[] = { "seccomp", "stacking", NULL };
 
 int find(const char *strs[], char *str) {
     int i = 0;
@@ -269,36 +269,82 @@ void backpropagation(uint8_t *prev, uint8_t *curr) {
 }
 
 /*
- * Naive backpropagation of syscall profiles
+ * Depth-first search (DFS) algorithm to traverse the state graph
+ * and collect the states in reverse topological order
 */
-void naive_backpropagation(struct app_state *states, uint32_t num) {
-    for (uint32_t state_id = num - 1; state_id > 0; state_id--) {
-        backpropagation(states[state_id - 1].syscalls,
-                        states[state_id].syscalls);
-    }
+void dfs(uint32_t v, uint32_t n, bool adj[n][n], bool *visited,
+         uint32_t *output, uint32_t *output_size) {
+    visited[v] = true;
+    for (uint32_t i = 0; i < n; i++)
+        if (adj[v][i] && !visited[i])
+            dfs(i, n, adj, visited, output, output_size);
+    output[(*output_size)++] = v;
 }
 
 /*
  * Flow-based backpropagation of syscall profiles
 */
 void flow_based_backpropagation(struct app_state *states, uint32_t num) {
-    uint32_t state_id, prev_state_id;
+    uint32_t state_id, next_state_id, tmp;
+    bool adj[num][num], visited[num];
+    uint32_t stack[num], stack_size = 0, component[num], component_size;
+    uint32_t roots[num];
+    uint8_t syscalls[NOF_SYSCALLS];
 
-    // Flow-based backpropagation of syscall profiles
-    for (state_id = num - 1; state_id > 0; state_id--) {
-        for (prev_state_id = 0; prev_state_id < num; prev_state_id++) {
-            if (states[prev_state_id].next[state_id]) {
-                backpropagation(states[prev_state_id].syscalls,
-                                states[state_id].syscalls);
-            }
+    // Initialize the reversed adjacency list of the state graph
+    for (state_id = 0; state_id < num; state_id++)
+        for (next_state_id = 0; next_state_id < num; next_state_id++)
+            adj[next_state_id][state_id] = states[state_id].next[next_state_id];
+
+    // Find strongly connected components using Kosaraju's algorithm
+
+    // First series of depth first searches
+    memset(visited, false, sizeof(visited));
+    for (state_id = 0; state_id < num; state_id++)
+        if (!visited[state_id])
+            dfs(state_id, num, adj, visited, stack, &stack_size);
+
+    // Initialize the adjacency list of the state graph
+    for (state_id = 0; state_id < num; state_id++)
+        for (next_state_id = 0; next_state_id < state_id; next_state_id++) {
+            tmp = adj[state_id][next_state_id];
+            adj[state_id][next_state_id] = adj[next_state_id][state_id];
+            adj[next_state_id][state_id] = tmp;
         }
-    }
 
-    // Ensure the root state inherits all syscalls
-    // Indeed, if we are tracing an existing task we might not start
-    // from the root state
-    for (state_id = num - 1; state_id > 0; state_id--) {
-        backpropagation(states[0].syscalls, states[state_id].syscalls);
+    // Second series of depth first searches on the reversed graph thus
+    // producing the strongly connected components in reverse topological order
+    memset(visited, false, sizeof(visited));
+    memset(roots, 0, sizeof(visited));
+    while (stack_size > 0) {
+        state_id = stack[--stack_size];
+        if (!visited[state_id]) {
+            component_size = 0;
+            dfs(state_id, num, adj, visited, component,
+                &component_size);
+
+            // Identify states belonging to the same strongly connected
+            // component
+            for (uint32_t i = 0; i < component_size; i++)
+                roots[component[i]] = component[0];
+
+            // Merge syscall profiles of states belonging to the same
+            // connected component
+            memset(syscalls, 0, sizeof(syscalls));
+            for (uint32_t i = 0; i < component_size; i++)
+                backpropagation(syscalls, states[component[i]].syscalls);
+
+            // Set syscall profiles of states belonging to the same connected
+            // component to the merged syscall profile
+            for (uint32_t i = 0; i < component_size; i++)
+                memcpy(states[component[i]].syscalls, syscalls, NOF_SYSCALLS);
+
+            // Backpropagate the merged syscall profile to all previous states
+            for (uint32_t i = 0; i < component_size; i++)
+                for (state_id = 0; state_id < num; state_id++)
+                    if (adj[state_id][component[i]] && roots[state_id] != component[0])
+                        backpropagation(states[state_id].syscalls, syscalls);
+        }
     }
 }
 
@@ -366,12 +412,8 @@ struct app_policy *get_policy(char *bin, enum mode mode,
                  to_reduce);
 
     // Update syscall profiles with the use of backpropagation
-    if (mode == SECCOMP || mode == SECCOMP_WITH_FLOW) {
-        if (mode == SECCOMP) {
-            naive_backpropagation(policy->states, policy->nof_states);
-        } else {
-            flow_based_backpropagation(policy->states, policy->nof_states);
-        }
+    if (mode == SECCOMP) {
+        flow_based_backpropagation(policy->states, policy->nof_states);
     }
 
     // Warn about the existance of unnecessary states and, if required,
@@ -384,7 +426,6 @@ struct app_policy *get_policy(char *bin, enum mode mode,
 }
 
 void print_policy(struct app_policy *policy) {
-    enum mode mode = policy->mode;
     struct app_state *states = policy->states;
     uint32_t num = policy->nof_states;
     uint32_t arch, state_id, syscall_num, next_state_id;
@@ -416,19 +457,17 @@ void print_policy(struct app_policy *policy) {
         printf("\n");
     }
 
-    if (mode == SECCOMP_WITH_FLOW || mode == STACKING) {
-        // Print control-flow integrity information when necessary for integrity
-        // check during enforcement
-        printf("Flows:\n");
-        for (state_id = 0; state_id < num; state_id++) {
-            printf("%d: ", state_id);
-            for (next_state_id = 0; next_state_id < num; next_state_id++) {
-                if (states[state_id].next[next_state_id]) {
-                    printf("%d ", next_state_id);
-                }
+    // Print control-flow integrity information when necessary for integrity
+    // check during enforcement
+    printf("Flows:\n");
+    for (state_id = 0; state_id < num; state_id++) {
+        printf("%d: ", state_id);
+        for (next_state_id = 0; next_state_id < num; next_state_id++) {
+            if (states[state_id].next[next_state_id]) {
+                printf("%d ", next_state_id);
             }
-            printf("\n");
         }
+        printf("\n");
     }
 }
 
@@ -783,23 +822,21 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
             }
         }
 
-        if (mode == SECCOMP_WITH_FLOW || mode == STACKING) {
-            // Export control-flow integrity information when necessary for
-            // integrity check during enforcement
-            next = cJSON_AddArrayToObject(state, "next");
-            if (!next) {
-                goto cleanup;
-            }
+        // Export control-flow integrity information when necessary for
+        // integrity check during enforcement
+        next = cJSON_AddArrayToObject(state, "next");
+        if (!next) {
+            goto cleanup;
+        }
 
-            for (next_state_id = 0; next_state_id < nof_states; next_state_id++) {
-                if (app_states[state_id].next[next_state_id]) {
-                    next_state = cJSON_CreateNumber(next_state_id);
-                    if (!next_state) {
-                        goto cleanup;
-                    }
-
-                    cJSON_AddItemToArray(next, next_state);
+        for (next_state_id = 0; next_state_id < nof_states; next_state_id++) {
+            if (app_states[state_id].next[next_state_id]) {
+                next_state = cJSON_CreateNumber(next_state_id);
+                if (!next_state) {
+                    goto cleanup;
                 }
+
+                cJSON_AddItemToArray(next, next_state);
             }
         }
     }

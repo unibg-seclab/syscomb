@@ -173,7 +173,7 @@ static __always_inline u32 *add_tracee(struct task_struct *task,
                                        u32 *state_id) {
     u32 *ret = NULL;
 
-    if (mode == SECCOMP || mode == SECCOMP_WITH_FLOW) {
+    if (mode == SECCOMP) {
         ret = add_seccomp_tracee(task, state_id);
     } else {
         ret = add_stacking_tracee(task, parent);
@@ -301,13 +301,12 @@ static int is_valid_transition(u32 from, u32 to) {
 }
 
 /*
- * Generic trigger representing a one-way application state transition (i.e.,
- * the need to store syscalls in a separate filter).
+ * Generic trigger representing a one-way application state transition.
  *
- * By allowing the application state to only move foreward (i.e., from lower
- * to higher state identifiers) we can then replicate the expected behavior of
- * seccomp. Specifically, we can enforce syscall filters that go from broader
- * to stricter never allowing to acquire privileges by moving to the next filter
+ * By keeping track of the application state transitions we can then replicate
+ * the expected behavior of seccomp. Specifically, we can enforce syscall
+ * filters that go from broader to stricter never allowing to acquire privileges
+ * by moving to the next filter
 */
 SEC("uprobe.multi")
 // SEC("uprobe")
@@ -320,27 +319,24 @@ int trigger_state_transition(struct pt_regs *ctx) {
     if (state_id /* is tracee */) {
         next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
 
-        if (next_state_id > *state_id) {
 #ifdef DEBUG
-            bpf_printk("Transitioning application state from %d to %d",
-                       *state_id, next_state_id);
+        bpf_printk("Transitioning application state from %d to %d",
+                   *state_id, next_state_id);
 #endif /* DEBUG */
 
-            if (mode == SECCOMP_WITH_FLOW &&
-                    !is_valid_transition(*state_id, next_state_id)) {
-                if (is_child_process || *state_id /* not root state */) {
-                    bpf_printk("Flow integrity violation: invalid transition "
-                               "from %d to %d", *state_id, next_state_id);
-                    bpf_send_signal_thread(SIGKILL);
-                    return 1;
-                } else {
-                    bpf_printk("Flow integrity warning: invalid transition "
-                               "from 0 to %d", next_state_id);
-                }
+        if (!is_valid_transition(*state_id, next_state_id)) {
+            if (is_child_process || *state_id /* not root state */) {
+                bpf_printk("Flow integrity violation: invalid transition "
+                           "from %d to %d", *state_id, next_state_id);
+                bpf_send_signal_thread(SIGKILL);
+                return 1;
+            } else {
+                bpf_printk("Flow integrity warning: invalid transition "
+                           "from 0 to %d", next_state_id);
             }
-
-            *state_id = next_state_id;
         }
+
+        *state_id = next_state_id;
 
         return 0;
     }
@@ -614,7 +610,7 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
     u32 *state_id = NULL, *head, *success, root_state_id = 0;
     struct app_state *state;
 
-    if (mode == SECCOMP || mode == SECCOMP_WITH_FLOW) {
+    if (mode == SECCOMP) {
         // Get application state from the tracee map
         state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     } else {

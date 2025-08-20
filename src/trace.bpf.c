@@ -296,13 +296,12 @@ static int register_transition(u32 from, u32 to) {
 }
 
 /*
- * Generic trigger representing a one-way application state transition (i.e.,
- * the need to store syscalls in a separate filter).
+ * Generic trigger representing a one-way application state transition.
  *
- * By allowing the application state to only move foreward (i.e., from lower
- * to higher state identifiers) we can then replicate the expected behavior of
- * seccomp. Specifically, we can generate syscall filters that go from broader
- * to stricter never allowing to acquire privileges by moving to the next filter
+ * By keeping track of the application state transitions we can then replicate
+ * the expected behavior of seccomp. Specifically, we can enforce syscall
+ * filters that go from broader to stricter never allowing to acquire privileges
+ * by moving to the next filter
 */
 SEC("uprobe.multi")
 // SEC("uprobe")
@@ -315,20 +314,18 @@ int trigger_state_transition(struct pt_regs *ctx) {
     if (state_id /* is tracee */) {
         next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
 
-        if (next_state_id > *state_id) {
 #ifdef DEBUG
-            bpf_printk("Transitioning application state from %d to %d",
-                       *state_id, next_state_id);
+        bpf_printk("Transitioning application state from %d to %d",
+                    *state_id, next_state_id);
 #endif /* DEBUG */
 
-            err = register_transition(*state_id, next_state_id);
-            if (err) {
-                bpf_printk("Error registering application state transition");
-                return 1;
-            }
-
-            *state_id = next_state_id;
+        err = register_transition(*state_id, next_state_id);
+        if (err) {
+            bpf_printk("Error registering application state transition");
+            return 1;
         }
+
+        *state_id = next_state_id;
 
         return 0;
     }
@@ -635,7 +632,7 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
 
 SEC("tp_btf/sys_enter")
 void BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
-             long syscall_id) {
+              long syscall_id) {
     u8 *syscalls;
     int err;
     struct task_struct *task;
