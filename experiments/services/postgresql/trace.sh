@@ -2,6 +2,7 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 trace="$projroot/tracing/kernelspace/trace"
-redis="$(which redis-server)"
+postgres="/usr/lib/postgresql/17/bin/postgres"
 
-sudo $trace -m stacking -o profile_s.json -- $redis
+#sudo $trace -o profile.json -k -- sudo -u postgres $postgres -D /etc/postgresql/17/main
+sudo $trace -m stacking -o profile_s.json -k -- sudo -u postgres $postgres -D /etc/postgresql/17/main
