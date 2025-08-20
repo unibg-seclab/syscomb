@@ -277,26 +277,33 @@ cleanup:
     return err;
 }
 
+/*
+ * Send signal to the child process and wait for it to exit.
+ * This is necessary to ensure no loss of syscall events.
+*/
+static void kill_and_wait() {
+    // Forward signal to the child process
+    int err = kill(pid, SIGTERM);
+    if (err) {
+        err = errno;
+        fprintf(stderr, "failed to terminate child process: %s\n",
+                strerror(err));
+    }
+
+    // Wait for the child process to exit to ensure no loss of syscall
+    // events
+    err = waitpid(pid, NULL, 0);
+    if (err < 0) {
+        err = errno;
+        fprintf(stderr, "failed to wait for child process termination: %s\n",
+                strerror(err));
+    }
+}
+
 static void sig_int(int signo) {
-    int err;
-
     if (filtering_criteria == 'c') {
-        // Forward signal to the child process
-        err = kill(pid, SIGTERM);
-        if (err) {
-            err = errno;
-            fprintf(stderr, "failed to terminate child process: %s\n",
-                    strerror(err));
-        }
-
-        // Wait for the child process to exit to ensure no loss of syscall
-        // events
-        err = waitpid(pid, NULL, 0);
-        if (err < 0) {
-            err = errno;
-            fprintf(stderr, "failed to wait for child process termination: %s\n",
-                    strerror(err));
-        }
+        // Terminate child process
+        kill_and_wait();
     }
 
     exiting = 1;
@@ -478,12 +485,7 @@ int main(int argc, char **argv) {
         if (env.duration && time(NULL) > time_end) {
             if (filtering_criteria == 'c') {
                 // Terminate child process
-                err = kill(pid, SIGTERM);
-                if (err) {
-                    err = errno;
-                    fprintf(stderr, "failed to terminate child process: %s\n",
-                            strerror(err));
-                }
+                kill_and_wait();
             }
 
             goto output;
