@@ -38,7 +38,7 @@ static const char argp_program_doc[] =
 
 static const struct argp_option opts[] = {
     // TODO: After ensuring coverage of all syscalls use errno action by default
-    { "action", 'a', "ACTION", 0, "Action: audit, kill-process, kill-thread (default), errno" },
+    { "action", 'a', "ACTION", 0, "Action: log, kill-process, kill-thread, errno (default)" },
     { "error", 'e', "ERROR", 0, "Error code to return (default: EPERM)" },
     { "keep-root-perm", 'k', NULL, 0, "Keep root permissions" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
@@ -68,7 +68,7 @@ static struct env {
     int error_code;
     char *profiles_path;
     bool verbose;
-} env = { .uid = INVALID_UID, .action = KILL_THREAD };
+} env = { .uid = INVALID_UID, .action = ERRNO };
 
 static error_t parse_arg(int key, char *arg, struct argp_state *state) {
     int action;
@@ -336,20 +336,20 @@ int main(int argc, char **argv) {
 
     switch (env.action) {
         case LOG:
-        case KILL_PROCESS:
-        case KILL_THREAD:
-            // Attach generic syscall filter program to the sys_enter tracepoint
+            // Attach logging syscall filter program to the sys_enter tracepoint
             // This is significantly more efficient than using kprobes
-            skel->links.generic_syscall_filter = bpf_program__attach_trace(
-                skel->progs.generic_syscall_filter
+            skel->links.audit_syscall_filter = bpf_program__attach_trace(
+                skel->progs.audit_syscall_filter
             );
-            if (!skel->links.generic_syscall_filter) {
+            if (!skel->links.audit_syscall_filter) {
                 err = errno;
                 fprintf(stderr, "failed to attach program enforcing syscall filters: %s\n",
                         strerror(err));
                 goto cleanup;
             }
             break;
+        case KILL_PROCESS:
+        case KILL_THREAD:
         case ERRNO:
             // Attach enforce program to error injection functions with proper
             // cookie settings, ensuring the right mapping between error injection

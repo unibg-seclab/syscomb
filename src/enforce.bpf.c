@@ -657,8 +657,7 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
  * We attach this program to the syscall entry tracepoint only when necessary
 */
 SEC("tp_btf/sys_enter")
-void BPF_PROG(generic_syscall_filter, struct pt_regs *regs,
-              long syscall_id) {
+void BPF_PROG(audit_syscall_filter, struct pt_regs *regs, long syscall_id) {
     __u8 *syscalls;
     int err;
     struct task_struct *task;
@@ -677,20 +676,6 @@ void BPF_PROG(generic_syscall_filter, struct pt_regs *regs,
             // i386 ABI
             bpf_printk("Syscalls belonging to the i386 architecture are not "
                        "allowed");
-
-            switch(action) {
-            case LOG:
-                break;
-            case KILL_PROCESS:
-                // NOTE: Despite what the eBPF documentation says, the SIGKILL
-                // signal sent with this helper kills all the threads of the
-                // process (see kernel/signal.c#L963)
-                bpf_send_signal(SIGKILL);
-                break;
-            case KILL_THREAD:
-                bpf_send_signal_thread(SIGKILL);
-                break;
-            }
         } else {
             // x86_64 or x32 ABI
             if (syscall_id >= NOF_SYSCALLS) {
@@ -700,27 +685,36 @@ void BPF_PROG(generic_syscall_filter, struct pt_regs *regs,
             } else if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS
                            && !syscalls[syscall_id]) {
                 bpf_printk("Syscall filter violation: syscall %d", syscall_id);
-
-                switch(action) {
-                case LOG:
-                    break;
-                case KILL_PROCESS:
-                    // NOTE: Despite what the eBPF documentation says, the
-                    // SIGKILL signal sent with this helper kills all the
-                    // threads of the process (see kernel/signal.c#L963)
-                    bpf_send_signal(SIGKILL);
-                    break;
-                case KILL_THREAD:
-                    bpf_send_signal_thread(SIGKILL);
-                    break;
-                }
             }
         }
     }
 }
 
 /*
- * Enforce syscall filters with override action
+ * Apply the enforcement action according to the current configuration
+ *
+ * We always execute the override return function to ensure the code of
+ * the system call is never being executed
+ * (see https://www.elastic.co/security-labs/signaling-from-within-how-ebpf-interacts-with-signals)
+*/
+static __always_inline void apply_enforce_action(struct pt_regs *ctx) {
+    switch (action) {
+    case KILL_PROCESS:
+        // NOTE: Despite what the eBPF documentation says, the
+        // SIGKILL signal sent with this helper kills all the
+        // threads of the process (see kernel/signal.c#L963)
+        bpf_send_signal(SIGKILL);
+        break;
+    case KILL_THREAD:
+        bpf_send_signal_thread(SIGKILL);
+        break;
+    }
+
+    bpf_override_return(ctx, -error_code);
+}
+
+/*
+ * Enforce syscall filters with kill-process, kill-thread, and errno actions
  * We attach this program to error injection functions only when necessary
 */
 SEC("kprobe.multi")
@@ -746,7 +740,7 @@ int override_syscall_filter(struct pt_regs *ctx) {
             // i386 ABI
             bpf_printk("Syscalls belonging to the i386 architecture are not "
                        "allowed");
-            bpf_override_return(ctx, -error_code);
+            apply_enforce_action(ctx);
         } else {
             // x86_64 or x32 ABI
 
@@ -754,13 +748,13 @@ int override_syscall_filter(struct pt_regs *ctx) {
                 bpf_printk("Error during syscall filter evaluation: invocation "
                            "of error injection function with invalid syscall "
                            "number: %ld", syscall_id);
-                bpf_override_return(ctx, -error_code);
+                apply_enforce_action(ctx);
                 return 1;
             }
 
             if (!syscalls[syscall_id]) {
                 bpf_printk("Syscall filter violation: syscall %d", syscall_id);
-                bpf_override_return(ctx, -error_code);
+                apply_enforce_action(ctx);
             }
         }
     }
