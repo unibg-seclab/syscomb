@@ -13,6 +13,7 @@ epoll_ctl
 epoll_wait
 eventfd2
 execve
+exit_group
 fcntl
 fstat
 futex

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+
+projroot="$(git rev-parse --show-toplevel)"
+
+trace="$projroot/tracing/kernelspace/trace"
+
+  # State 0 is the entry point
+if [[ "$1" = "" || "$1" = "seccomp" ]]; then
+  $trace -s libevent.so:event_base_loop -s libevent.so:event_base_loop+0xb9 -o output-ycsb.json -- memcached
+elif [[ "$1" = "stacking" ]]; then
+  $trace -s libevent.so:event_base_loop -o output-ycsb-stacking.json -- memcached
+fi
+
