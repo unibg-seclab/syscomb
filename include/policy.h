@@ -22,11 +22,13 @@ enum action { LOG, KILL_PROCESS, KILL_THREAD, ERRNO };
  * - seccomp: syscall filters follow a control-flow graph such that by moving
  *   from one state to another we can never reach a state with more permissions
  *   than the previous one
- * - stacking: each syscall filter has its own set of syscalls and the
- *   transition between states is regulated by control-flow information (there
- *   is no ordering between syscall filters)
+ * - phasing: each syscall filter has its own set of syscalls and the transition
+ *   between states is regulated by control-flow information
+ * - stacking: syscall filters are activated upon function entry and deactivated
+ *   upon function exit, and the transition between states is regulated by
+ *   control-flow information
 */
-enum mode { SECCOMP, STACKING };
+enum mode { SECCOMP, PHASING, STACKING };
 
 /*
  * Bitmap-like arrays encoding the syscall profile and the next possible

@@ -173,7 +173,7 @@ static __always_inline u32 *add_tracee(struct task_struct *task,
                                        u32 *state_id) {
     u32 *ret = NULL;
 
-    if (mode == SECCOMP) {
+    if (mode == SECCOMP || mode == PHASING) {
         ret = add_seccomp_tracee(task, state_id);
     } else {
         ret = add_stacking_tracee(task, parent);
@@ -610,7 +610,7 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
     u32 *state_id = NULL, *head, *success, root_state_id = 0;
     struct app_state *state;
 
-    if (mode == SECCOMP) {
+    if (mode == SECCOMP || mode == PHASING) {
         // Get application state from the tracee map
         state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     } else {

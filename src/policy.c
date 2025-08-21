@@ -49,7 +49,7 @@ const char *ERROR_NAMES[] = {
     "EHWPOISON", NULL
 };
 
-const char *MODE_NAMES[] = { "seccomp", "stacking", NULL };
+const char *MODE_NAMES[] = { "seccomp", "phasing", "stacking", NULL };
 
 int find(const char *strs[], char *str) {
     int i = 0;
