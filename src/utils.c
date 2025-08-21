@@ -376,7 +376,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
     // https://stackoverflow.com/questions/71366471/calculate-the-entry-point-of-an-elf-file-as-a-physical-address-offset-from-0#71367851
 
     switch (ei_class) {
-    case 1 /* 32-bit arch */:
+    case ELFCLASS32 /* 32-bit arch */:
         // Step 3: Read all the Ehdr and get the e_entry
         if (!fread(&ehdr32, sizeof(ehdr32), 1, file)) {
             err = ferror(file);
@@ -399,7 +399,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
         }
 
         break;
-    case 2 /* 64-bit arch */:
+    case ELFCLASS64 /* 64-bit arch */:
         // Step 3: Read all the Ehdr and get the e_entry
         if (!fread(&ehdr64, sizeof(ehdr64), 1, file)) {
             err = ferror(file);
