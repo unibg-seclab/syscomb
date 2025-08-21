@@ -9,6 +9,7 @@ epoll_create
 epoll_ctl
 epoll_wait
 execve
+exit_group
 fadvise64
 fcntl
 fdatasync
