@@ -17,8 +17,6 @@
 #include "config.h"
 #include "utils.h"
 
-#define BUFFER_SIZE sizeof(Elf64_Ehdr)
-
 const char *TO_RESTORE[] = {"LOGNAME", "USER"};
 const char *TO_REMOVE[] = {
     "MAIL", "SUDO_COMMAND", "SUDO_GID", "SUDO_USER", "SUDO_UID"
@@ -326,47 +324,116 @@ int resume_env_variables() {
 }
 
 int get_elf_entry_point(char *path, uint64_t *ep) {
-    FILE* file;
-    uint8_t buffer[BUFFER_SIZE];
-    size_t n;
+    FILE* file = NULL;
     int err = 0;
+
+    Elf64_Ehdr ehdr64;
+    Elf64_Phdr phdr64;
+
+    Elf32_Ehdr ehdr32;
+    Elf32_Phdr phdr32;
 
     file = fopen(path, "r");
     if (!file) {
         err = errno;
         fprintf(stderr, "failed to open %s: %s\n", path, strerror(err));
-        return err;
+        goto cleanup;
     }
 
-    n = fread(buffer, sizeof(buffer), 1, file);
-    if (!n) {
+    // Step 1: Check if it is a valid ELF and get the architecture
+
+    uint8_t elfmag[sizeof(ELFMAG)];
+    if (!fread(elfmag, sizeof(ELFMAG)-1, 1, file)) {
         err = ferror(file);
-        fprintf(stderr, "failed to read ELF header from %s: %s\n", path,
+        fprintf(stderr, "failed to read ELF file from %s: %s\n", path,
                 strerror(err));
-        return err;
+        goto cleanup;
     }
 
-    err = strncmp((char *)buffer, ELFMAG, sizeof(ELFMAG) - 1);
-    if (err) {
-        fprintf(stderr,
-                "failed to get ELF entry point: %s is not a valid ELF file\n",
-                path);
-        return EINVAL;
+    if (strncmp((char *)elfmag, ELFMAG, sizeof(ELFMAG) - 1)) {
+        fprintf(stderr, "%s is not a valid ELF file\n", path);
+        err = EINVAL;
+        goto cleanup;
     }
 
-    switch (buffer[EI_CLASS]) {
+    // Step 2: Understand if it's 32-bit or 64-bit and read the header
+
+    uint8_t ei_class;
+    if (!fread(&ei_class, sizeof(ei_class), 1, file)) {
+        err = ferror(file);
+        fprintf(stderr, "%s does not specify an architecture\n", path);
+        goto cleanup;
+    }
+
+    // Reset the pointer: we have to read the exact header size for the arch
+    // so that we put the file pointer just right to read the headers
+    rewind(file);
+
+    // Getting the ACTUAL entry point is a bit complicated, due to a possible
+    // difference between what it is written in the ELF's header and what
+    // actually gets mapped to memory at runtime.
+    // See the following for an explanation and the formula we used:
+    // https://stackoverflow.com/questions/71366471/calculate-the-entry-point-of-an-elf-file-as-a-physical-address-offset-from-0#71367851
+
+    switch (ei_class) {
     case 1 /* 32-bit arch */:
-        *ep = ((Elf32_Ehdr *)buffer)->e_entry;
+        // Step 3: Read all the Ehdr and get the e_entry
+        if (!fread(&ehdr32, sizeof(ehdr32), 1, file)) {
+            err = ferror(file);
+            fprintf(stderr, "could not read %s's ELF header", path);
+            goto cleanup;
+        }
+
+        // Step 4: Find the Program Header that "contains" the e_entry
+        for (unsigned short i = 0; i < ehdr32.e_phnum; i++) {
+            if (!fread(&phdr32, sizeof(phdr32), 1, file)) {
+                err = ferror(file);
+                fprintf(stderr, "could not read %s's program header", path);
+                goto cleanup;
+            }
+
+            if (ehdr32.e_entry >= phdr32.p_offset && ehdr32.e_entry < phdr32.p_offset + phdr32.p_filesz) {
+                *ep = ehdr32.e_entry - phdr32.p_vaddr + phdr32.p_offset;
+                break;
+            }
+        }
+
         break;
     case 2 /* 64-bit arch */:
-        *ep = ((Elf64_Ehdr *)buffer)->e_entry;
+        // Step 3: Read all the Ehdr and get the e_entry
+        if (!fread(&ehdr64, sizeof(ehdr64), 1, file)) {
+            err = ferror(file);
+            fprintf(stderr, "could not read %s's ELF header", path);
+            goto cleanup;
+        }
+
+        // Step 4: Find the Program Header that "contains" the e_entry
+        for (unsigned short i = 0; i < ehdr64.e_phnum; i++) {
+            if (!fread(&phdr64, sizeof(phdr64), 1, file)) {
+                err = ferror(file);
+                fprintf(stderr, "could not read %s's program header", path);
+                goto cleanup;
+            }
+
+            if (ehdr64.e_entry >= phdr64.p_offset && ehdr64.e_entry < phdr64.p_offset + phdr64.p_filesz) {
+                *ep = ehdr64.e_entry - phdr64.p_vaddr + phdr64.p_offset;
+                break;
+            }
+        }
+
         break;
     default:
         fprintf(stderr, "failed to get ELF entry point: unknown arch\n");
-        return EINVAL;
+        err = EINVAL;
+        goto cleanup;
     }
 
-    return 0;
+
+
+cleanup:
+    if (file)
+        fclose(file);
+    return err;
 }
 
 // TODO: Implement get_elf_info (class, entry point, machine)
