@@ -6,11 +6,4 @@ if command -v makepkg > /dev/null && ! command -v mongod > /dev/null; then
   popd
 fi
 
-YCSB_VER="0.17.0"
-YCSB="ycsb-$YCSB_VER"
-
-if [[ ! -f "$YCSB.tar.gz" ]]; then
-  rm -rf $YCSB
-  curl -O --location https://github.com/brianfrankcooper/YCSB/releases/download/$YCSB_VER/$YCSB.tar.gz
-  tar xfvz $YCSB.tar.gz
-fi
+../setup-ycsb
