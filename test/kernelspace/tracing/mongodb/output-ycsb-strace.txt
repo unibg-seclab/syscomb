@@ -14,6 +14,8 @@ epoll_ctl
 epoll_wait
 eventfd2
 execve
+exit
+exit_group
 fallocate
 fcntl
 fdatasync
@@ -37,7 +39,6 @@ listen
 lseek
 madvise
 mincore
-mkdir
 mmap
 mprotect
 munmap

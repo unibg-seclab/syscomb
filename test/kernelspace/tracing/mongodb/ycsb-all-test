@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+
+for l in a b c d e f; do
+  ./ycsb-0.17.0/bin/ycsb.sh load mongodb -P ./ycsb-0.17.0/workloads/workload$l -p "mongodb.url=mongodb://127.0.0.1:27017";
+  ./ycsb-0.17.0/bin/ycsb.sh run mongodb -P ./ycsb-0.17.0/workloads/workload$l -p "mongodb.url=mongodb://127.0.0.1:27017";
+  mongosh ycsb --eval 'db.dropDatabase()';
+done
