@@ -1,0 +1,17 @@
+{
+    "name": "postgres",
+    "results": {
+        "bench_baseline.txt": {
+            "latency_avg_ms": 3.366,
+            "latency_stddev_ms": 1.532
+        },
+        "bench_tracing_duration.txt": {
+            "latency_avg_ms": 3.379,
+            "latency_stddev_ms": 1.512
+        },
+        "bench_enforcing_duration.txt": {
+            "latency_avg_ms": 3.364,
+            "latency_stddev_ms": 1.486
+        }
+    }
+}
