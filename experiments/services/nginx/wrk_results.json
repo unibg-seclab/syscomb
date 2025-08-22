@@ -1,0 +1,20 @@
+{
+    "name": "nginx",
+    "results": {
+        "bench_baseline.txt": {
+            "latency_avg": "1.38 ms",
+            "latency_stddev": "1.31 ms",
+            "requests_per_sec": 299875.01
+        },
+        "bench_beesecure_tracing.txt": {
+            "latency_avg": "1.38 ms",
+            "latency_stddev": "1.32 ms",
+            "requests_per_sec": 299778.16
+        },
+        "bench_beesecure_enforcing.txt": {
+            "latency_avg": "1.4 ms",
+            "latency_stddev": "1.34 ms",
+            "requests_per_sec": 295423.83
+        }
+    }
+}

@@ -1,0 +1,20 @@
+{
+    "name": "apache",
+    "results": {
+        "bench_baseline.txt": {
+            "latency_avg": "10.28 ms",
+            "latency_stddev": "27.04 ms",
+            "requests_per_sec": 124211.43
+        },
+        "bench_beesecure_tracing.txt": {
+            "latency_avg": "10.39 ms",
+            "latency_stddev": "26.62 ms",
+            "requests_per_sec": 121664.61
+        },
+        "bench_beesecure_enforcing.txt": {
+            "latency_avg": "8.37 ms",
+            "latency_stddev": "21.13 ms",
+            "requests_per_sec": 123980.69
+        }
+    }
+}

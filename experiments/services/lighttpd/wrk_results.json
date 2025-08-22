@@ -1,0 +1,20 @@
+{
+    "name": "lighttpd",
+    "results": {
+        "bench_baseline.txt": {
+            "latency_avg": "20.81 ms",
+            "latency_stddev": "57.73 ms",
+            "requests_per_sec": 73863.96
+        },
+        "bench_beesecure_tracing.txt": {
+            "latency_avg": "22.49 ms",
+            "latency_stddev": "61.94 ms",
+            "requests_per_sec": 68692.86
+        },
+        "bench_beesecure_enforcing.txt": {
+            "latency_avg": "22.2 ms",
+            "latency_stddev": "61.8 ms",
+            "requests_per_sec": 68908.71
+        }
+    }
+}
