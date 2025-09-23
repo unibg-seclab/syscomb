@@ -6,3 +6,4 @@ loop-with-funcs
 subprocess
 subprocess-nanosleep-loop
 test.txt
+stack-app
