@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+
+for l in a b c d e f; do
+  ./ycsb-0.17.0/bin/ycsb.sh load redis -P ./ycsb-0.17.0/workloads/workload$l -p redis.host=localhost;
+  ./ycsb-0.17.0/bin/ycsb.sh run redis -P ./ycsb-0.17.0/workloads/workload$l -p redis.host=localhost;
+done
