@@ -440,7 +440,11 @@ void print_policy(struct app_policy *policy) {
     // Print syscall profiles
     printf("Syscall profiles:\n");
     for (state_id = 0; state_id < num; state_id++) {
-        printf("%d: ", state_id);
+	if (state_id != 0) {
+		printf("%s\t%d: ", *(policy->syms + state_id - 1), state_id);
+	} else {
+		printf("%d: ", state_id);
+	}
         for (syscall_num = 0; syscall_num < NOF_SYSCALLS; syscall_num++) {
             if (states[state_id].syscalls[syscall_num]) {
                 syscall_name = seccomp_syscall_resolve_num_arch(arch,
