@@ -50,6 +50,7 @@ pread64
 prlimit64
 pwrite64
 read
+readlinkat
 recvmsg
 rename
 rseq
