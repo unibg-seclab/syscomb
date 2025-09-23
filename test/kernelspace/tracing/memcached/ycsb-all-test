@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+
+for l in a b c d e f; do
+  ./ycsb-0.17.0/bin/ycsb.sh load memcached -P ./ycsb-0.17.0/workloads/workload$l -p "memcached.hosts=localhost";
+  ./ycsb-0.17.0/bin/ycsb.sh run memcached -P ./ycsb-0.17.0/workloads/workload$l -p "memcached.hosts=localhost";
+done

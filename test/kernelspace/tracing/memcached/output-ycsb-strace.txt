@@ -25,10 +25,12 @@ getrandom
 getsockname
 getuid
 listen
+lseek
 madvise
 mmap
 mprotect
 munmap
+newfstatat
 openat
 pipe2
 pread64
@@ -43,6 +45,9 @@ sendmsg
 sendto
 set_robust_list
 set_tid_address
+setgid
+setgroups
 setsockopt
+setuid
 socket
 write
