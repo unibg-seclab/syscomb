@@ -15,7 +15,7 @@ httpd=$projroot/test/kernelspace/tracing/apache/httpd/_out/bin/httpd
 # Strace
 
 touch tmp
-sudo strace -c -f -o tmp -- $httpd &
+sudo strace -f -o tmp -- $httpd &
 runwrk
 sudo killall httpd
 cleanup tmp > output-wrk-strace.txt

@@ -13,6 +13,7 @@ epoll_ctl
 epoll_pwait2
 epoll_wait
 execve
+exit_group
 fcntl
 fstat
 futex
@@ -25,6 +26,7 @@ getsockopt
 getuid
 listen
 lseek
+madvise
 mmap
 mprotect
 munmap

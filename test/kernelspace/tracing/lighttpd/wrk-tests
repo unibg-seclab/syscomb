@@ -15,7 +15,7 @@ lighttpd="$projroot/test/kernelspace/tracing/lighttpd/out-build/src/lighttpd"
 # Strace
 
 touch tmp
-sudo strace -c -f -o tmp -- $lighttpd -f /etc/lighttpd/lighttpd.conf &
+sudo strace -f -o tmp -- $lighttpd -f /etc/lighttpd/lighttpd.conf &
 runwrk
 sudo killall nginx
 cleanup tmp > output-wrk-strace.txt
