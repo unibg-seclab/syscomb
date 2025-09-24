@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+
+# This is needed apparently
+rm .mysql-data/undo_*
+
+CMD="./mysql-server/out-build/bin/mysqld --basedir=. --datadir=.mysql-data"
+if [[ "$1" = "" ]]; then
+  echo "Starting free server"
+  $CMD
+elif [[ "$1" = "strace" ]]; then
+  strace -f -o tmp -- $CMD
+elif [[ "$1" = "seccomp" ]]; then
+   sudo ./trace -o output-sysbench.json -m seccomp -- $CMD
+elif [[ "$1" = "stacking" ]]; then
+   sudo ./trace -o output-sysbench-stacking.json -m stacking -- $CMD
+fi

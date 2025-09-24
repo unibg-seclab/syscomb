@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+
+sysbench --db-driver=mysql oltp_read_write.lua prepare
+sysbench --db-driver=mysql oltp_read_write.lua run
+sysbench --db-driver=mysql oltp_read_write.lua cleanup

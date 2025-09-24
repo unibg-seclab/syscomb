@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+
+rm -rf .mysql-data
+sudo rm -rf /run/mysqld
+sudo mkdir -p /run/mysqld
+sudo chown -R $(whoami):$(whoami) /run/mysqld
+
+MYSQLD="./mysql-server/out-build/bin/mysqld --basedir=. --datadir=.mysql-data"
+($MYSQLD --initialize > .log) 2>&1 | tee -a .log
+password=$(cat .log | grep "temporary password" | rev | cut -d' ' -f1 | rev)
+echo "Keep this in mind: $password"
+echo "$password" > .mysql-password
+
+read -p "Start the server separately and press ENTER" </dev/tty
+
+MYSQL="./mysql-server/out-build/bin/mysql"
+echo "Enter the password from before"
+$MYSQL -u root -p --connect-expired-password -e "ALTER USER root@localhost IDENTIFIED BY '';"
+echo "Empty password"
+$MYSQL -u root -p -e "CREATE DATABASE sbtest;"

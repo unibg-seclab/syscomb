@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+
+SYSBENCH="sysbench --db-driver=mysql --mysql-port=3306 --mysql-user=root oltp_read_write.lua"
+$SYSBENCH prepare
+$SYSBENCH run
+$SYSBENCH cleanup
+
