@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+
+projroot="$(git rev-parse --show-toplevel)"
+
+export PGROOT=/var/lib/postgres
+trace="$projroot/tracing/kernelspace/trace"
+
+mode="$1"
+if [[ "$mode" = "" ]]; then
+  mode="seccomp"
+fi
+
+echo "$mode"
+
+# su postgres
+
+sudo -u postgres postgresql-check-db-dir $PGROOT/data
+
+sudo chown -R $(whoami):$(whoami) $PGROOT
+sudo chown -R $(whoami):$(whoami) /run/postgresql
+
+sudo $trace -s postgres:main -s postgres:ServerLoop.isra.0 -o output-ycsb-$mode.json -m $mode -- postgres -D $PGROOT/data
+
+sudo chown -R postgres:postgres $PGROOT
+sudo chown -R postgres:postgres /run/postgresql

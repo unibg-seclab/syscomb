@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+
+sudo mkdir -p /run/postgresql
+sudo chown postgres:postgres /run/postgresql
+
+read -p "Please start the server manually"
+
+sudo -u postgres psql -c "CREATE USER $(whoami) SUPERUSER PASSWORD NULL;"
+sudo -u postgres psql -c "CREATE DATABASE $(whoami);"
+
+psql -c "CREATE USER sbtest SUPERUSER PASSWORD NULL;"
+psql -c "CREATE DATABASE sbtest;"
+
+

@@ -2,11 +2,11 @@
 
 export PGROOT=/var/lib/postgres
 
-sudo mkdir -p /run/postgresql
-sudo chown postgres:postgres /run/postgresql
+touch tmp
+sudo chown postgres:postgres tmp
 
-# su postgres
+sudo -u postgres /usr/bin/postgresql-check-db-dir $PGROOT/data
+sudo -u postgres strace -f -o tmp -- /usr/bin/postgres -D $PGROOT/data
 
-sudo -g postgres -u postgres /usr/bin/postgresql-check-db-dir $PGROOT/data
-sudo -g postgres -u postgres strace -c -f -o /tmp/syscalls.postgres -- /usr/bin/postgres -D $PGROOT/data
+sudo chown $(whoami):$(whoami) tmp
 

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+
+SYSBENCH="sudo -u postgres sysbench --db-driver=pgsql oltp_read_write.lua"
+$SYSBENCH prepare
+$SYSBENCH run
+$SYSBENCH cleanup
