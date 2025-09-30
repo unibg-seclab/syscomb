@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+
+sudo strace -f -o tmp -- named -f -u named

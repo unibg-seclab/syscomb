@@ -12,5 +12,4 @@ named="$projroot/test/kernelspace/tracing/bind/bind9/bin/named/.libs/named"
 # $trace -s $named:main -s $named:main -s $named:main+0xf13 $@
 $trace -s $named:main -s $named:18fb0 $@
 #
-# This doesn't ever get reached?
-# $trace -s $named:main -s libisc.so:isc_loopmgr_run $@
+# $trace -s named:main -s libisc.so:isc_loopmgr_run $@
