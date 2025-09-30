@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+
+softwares="nginx apache lighttpd memcached redis bind"
+
+if [[ "$#" = "0" ]]; then
+  echo "Usage: count-cves SYSCALLNAME"
+  exit 1
+fi
+
+syscall="$1"
+
+printf "Seccomp mode, from main: "
+count=$(for s in $softwares; do cat $s/output.json | jq '.states[1].syscalls' | grep -E "$syscall"; done | wc -l)
+printf "found in %d apps\n" $count
