@@ -19,7 +19,7 @@ sudo -u postgres postgresql-check-db-dir $PGROOT/data
 sudo chown -R $(whoami):$(whoami) $PGROOT
 sudo chown -R $(whoami):$(whoami) /run/postgresql
 
-sudo $trace -s postgres:main -s postgres:ServerLoop.isra.0 -o output-ycsb-$mode.json -m $mode -- postgres -D $PGROOT/data
+sudo $trace -s postgres:main -s postgres:ServerLoop.isra.0 -o output-sysbench-$mode.json -m $mode -- postgres -D $PGROOT/data
 
 sudo chown -R postgres:postgres $PGROOT
 sudo chown -R postgres:postgres /run/postgresql
