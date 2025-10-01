@@ -33,3 +33,23 @@ for s in $softwares; do
 done
 echo "  Stopped in $stopped cases"
 
+stopped=0
+echo "Seccomp mode, from main loop:"
+for s in $softwares; do
+  case $s in
+    apache|memcached|nginx)
+      i=3
+    ;;
+    bind|lighttpd|redis)
+      i=2
+    ;;
+  esac
+  out=$(cat $s/output.json | jq ".states[$i].syscalls | index(\"$syscall\")")
+  if [[ "$out" != "null" ]]; then
+    echo "  Found in $s"
+  else
+    ((stopped++))
+  fi
+done
+echo "  Stopped in $stopped cases"
+
