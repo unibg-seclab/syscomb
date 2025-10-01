@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+
+softwares="nginx apache lighttpd memcached redis bind"
+
+if [[ "$#" = "0" ]]; then
+  echo "Usage: count-cves SYSCALLNAME"
+  exit 1
+fi
+
+syscall="$1"
+
+stopped=0
+echo "Seccomp mode, from main:"
+for s in $softwares; do
+  out=$(cat $s/output.json | jq ".states[1].syscalls | index(\"$syscall\")")
+  if [[ "$out" != "null" ]]; then
+    echo "  Found in $s"
+  else
+    ((stopped++))
+  fi
+done
+echo "  Stopped in $stopped cases"
+
+stopped=0
+echo "Seccomp mode, from main-loop-wrapping function (lighttpd and bind have custom address):"
+for s in $softwares; do
+  out=$(cat $s/output.json | jq ".states[2].syscalls | index(\"$syscall\")")
+  if [[ "$out" != "null" ]]; then
+    echo "  Found in $s"
+  else
+    ((stopped++))
+  fi
+done
+echo "  Stopped in $stopped cases"
+
