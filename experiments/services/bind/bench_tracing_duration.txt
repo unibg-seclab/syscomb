@@ -3,43 +3,69 @@ Version 2.9.0
 
 [Status] Command line: dnsperf -s 127.0.0.1 -d queryfile-2M -c 10 -l 60
 [Status] Sending queries (to 127.0.0.1:53)
-[Status] Started at: Wed Aug 20 15:31:20 2025
+[Status] Started at: Thu Oct  9 17:33:12 2025
 [Status] Stopping after 60.000000 seconds
 [Timeout] Query timed out: msg id 31
+[Timeout] Query timed out: msg id 36
+[Timeout] Query timed out: msg id 59
+[Timeout] Query timed out: msg id 60
+[Timeout] Query timed out: msg id 82
 [Timeout] Query timed out: msg id 95
-[Timeout] Query timed out: msg id 401
-[Timeout] Query timed out: msg id 447
+[Timeout] Query timed out: msg id 115
+[Timeout] Query timed out: msg id 153
+[Timeout] Query timed out: msg id 185
+[Timeout] Query timed out: msg id 208
+[Timeout] Query timed out: msg id 213
+[Timeout] Query timed out: msg id 256
+[Timeout] Query timed out: msg id 259
+[Timeout] Query timed out: msg id 311
+[Timeout] Query timed out: msg id 466
+[Timeout] Query timed out: msg id 489
+[Timeout] Query timed out: msg id 504
+[Timeout] Query timed out: msg id 534
+[Timeout] Query timed out: msg id 688
 [Timeout] Query timed out: msg id 733
+[Timeout] Query timed out: msg id 770
+[Timeout] Query timed out: msg id 789
+[Timeout] Query timed out: msg id 812
 [Timeout] Query timed out: msg id 1000
+[Timeout] Query timed out: msg id 1258
 [Timeout] Query timed out: msg id 1473
 [Timeout] Query timed out: msg id 1654
 [Timeout] Query timed out: msg id 2166
 [Timeout] Query timed out: msg id 2609
+[Timeout] Query timed out: msg id 3204
 [Timeout] Query timed out: msg id 3274
+[Timeout] Query timed out: msg id 3354
 [Timeout] Query timed out: msg id 3721
 [Timeout] Query timed out: msg id 3724
 [Timeout] Query timed out: msg id 4125
 [Timeout] Query timed out: msg id 4341
-[Timeout] Query timed out: msg id 4372
 [Timeout] Query timed out: msg id 4454
+[Timeout] Query timed out: msg id 5774
 [Timeout] Query timed out: msg id 5789
 [Timeout] Query timed out: msg id 5808
 [Timeout] Query timed out: msg id 6476
+[Timeout] Query timed out: msg id 6665
 [Timeout] Query timed out: msg id 6699
 [Timeout] Query timed out: msg id 6819
 [Timeout] Query timed out: msg id 6944
 [Timeout] Query timed out: msg id 7358
 [Timeout] Query timed out: msg id 7929
+[Timeout] Query timed out: msg id 7952
 [Timeout] Query timed out: msg id 8051
 [Timeout] Query timed out: msg id 8442
 [Timeout] Query timed out: msg id 8690
 [Timeout] Query timed out: msg id 8778
 [Timeout] Query timed out: msg id 8856
-[Timeout] Query timed out: msg id 9259
+[Timeout] Query timed out: msg id 9328
 [Timeout] Query timed out: msg id 9500
 [Timeout] Query timed out: msg id 10158
+[Timeout] Query timed out: msg id 10271
 [Timeout] Query timed out: msg id 10384
 [Timeout] Query timed out: msg id 10526
+[Timeout] Query timed out: msg id 10778
+[Timeout] Query timed out: msg id 10945
 [Timeout] Query timed out: msg id 10960
 [Timeout] Query timed out: msg id 10993
 [Timeout] Query timed out: msg id 11270
@@ -48,25 +74,27 @@ Version 2.9.0
 [Timeout] Query timed out: msg id 11941
 [Timeout] Query timed out: msg id 11978
 [Timeout] Query timed out: msg id 12173
+[Timeout] Query timed out: msg id 12566
 [Timeout] Query timed out: msg id 12848
 [Timeout] Query timed out: msg id 12888
 [Timeout] Query timed out: msg id 12900
 [Timeout] Query timed out: msg id 13084
 [Timeout] Query timed out: msg id 13114
+[Timeout] Query timed out: msg id 13210
 [Timeout] Query timed out: msg id 13447
 [Timeout] Query timed out: msg id 13519
 [Timeout] Query timed out: msg id 13575
 [Timeout] Query timed out: msg id 13650
 [Timeout] Query timed out: msg id 13774
+[Timeout] Query timed out: msg id 13884
 [Timeout] Query timed out: msg id 13953
-[Timeout] Query timed out: msg id 14150
 [Timeout] Query timed out: msg id 14213
 [Timeout] Query timed out: msg id 14391
 [Timeout] Query timed out: msg id 14435
+[Timeout] Query timed out: msg id 14644
 [Timeout] Query timed out: msg id 14679
 [Timeout] Query timed out: msg id 14946
 [Timeout] Query timed out: msg id 14978
-[Timeout] Query timed out: msg id 15777
 [Timeout] Query timed out: msg id 15845
 [Timeout] Query timed out: msg id 16062
 [Timeout] Query timed out: msg id 16376
@@ -86,12 +114,12 @@ Version 2.9.0
 [Timeout] Query timed out: msg id 20883
 [Timeout] Query timed out: msg id 20957
 [Timeout] Query timed out: msg id 21558
+[Timeout] Query timed out: msg id 21935
 [Timeout] Query timed out: msg id 21987
 [Timeout] Query timed out: msg id 22370
 [Timeout] Query timed out: msg id 22485
 [Timeout] Query timed out: msg id 22515
 [Timeout] Query timed out: msg id 22714
-[Timeout] Query timed out: msg id 23163
 [Timeout] Query timed out: msg id 23191
 [Timeout] Query timed out: msg id 23837
 [Timeout] Query timed out: msg id 23850
@@ -102,22 +130,23 @@ Version 2.9.0
 [Timeout] Query timed out: msg id 25052
 [Timeout] Query timed out: msg id 25977
 [Timeout] Query timed out: msg id 26001
+[Timeout] Query timed out: msg id 26451
 [Timeout] Query timed out: msg id 26528
 [Timeout] Query timed out: msg id 26588
 [Timeout] Query timed out: msg id 26818
 [Timeout] Query timed out: msg id 27011
-[Timeout] Query timed out: msg id 27977
+[Timeout] Query timed out: msg id 27285
 [Timeout] Query timed out: msg id 28018
 [Timeout] Query timed out: msg id 28069
 [Timeout] Query timed out: msg id 28550
 [Timeout] Query timed out: msg id 29297
+[Timeout] Query timed out: msg id 29730
 [Timeout] Query timed out: msg id 29802
-[Timeout] Query timed out: msg id 30276
+[Timeout] Query timed out: msg id 30176
 [Timeout] Query timed out: msg id 30286
+[Timeout] Query timed out: msg id 30359
 [Timeout] Query timed out: msg id 30866
 [Timeout] Query timed out: msg id 30944
-[Timeout] Query timed out: msg id 31005
-[Timeout] Query timed out: msg id 31223
 [Timeout] Query timed out: msg id 31362
 [Timeout] Query timed out: msg id 31458
 [Timeout] Query timed out: msg id 31524
@@ -125,16 +154,13 @@ Version 2.9.0
 [Timeout] Query timed out: msg id 32106
 [Timeout] Query timed out: msg id 32190
 [Timeout] Query timed out: msg id 32297
-[Timeout] Query timed out: msg id 32465
 [Timeout] Query timed out: msg id 32704
-[Timeout] Query timed out: msg id 33227
-[Timeout] Query timed out: msg id 33593
+[Timeout] Query timed out: msg id 33628
 [Timeout] Query timed out: msg id 34258
 [Timeout] Query timed out: msg id 34275
-[Timeout] Query timed out: msg id 34475
+[Timeout] Query timed out: msg id 34556
 [Timeout] Query timed out: msg id 34799
 [Timeout] Query timed out: msg id 35583
-[Timeout] Query timed out: msg id 35623
 [Timeout] Query timed out: msg id 35771
 [Timeout] Query timed out: msg id 36229
 [Timeout] Query timed out: msg id 36422
@@ -152,41 +178,41 @@ Version 2.9.0
 [Timeout] Query timed out: msg id 38949
 [Timeout] Query timed out: msg id 39060
 [Timeout] Query timed out: msg id 39135
-[Timeout] Query timed out: msg id 39261
 [Timeout] Query timed out: msg id 39286
 [Timeout] Query timed out: msg id 39391
-[Timeout] Query timed out: msg id 39555
 [Timeout] Query timed out: msg id 39582
+[Timeout] Query timed out: msg id 39649
 [Timeout] Query timed out: msg id 39898
 [Timeout] Query timed out: msg id 39920
 [Timeout] Query timed out: msg id 40082
 [Timeout] Query timed out: msg id 40331
 [Timeout] Query timed out: msg id 40337
 [Timeout] Query timed out: msg id 40748
+[Timeout] Query timed out: msg id 40857
 [Timeout] Query timed out: msg id 41054
 [Timeout] Query timed out: msg id 41173
 [Timeout] Query timed out: msg id 41527
+[Timeout] Query timed out: msg id 41556
+[Timeout] Query timed out: msg id 41882
 [Timeout] Query timed out: msg id 42095
 [Timeout] Query timed out: msg id 42121
-[Timeout] Query timed out: msg id 42704
 [Timeout] Query timed out: msg id 42912
-[Timeout] Query timed out: msg id 42999
-[Timeout] Query timed out: msg id 43103
 [Timeout] Query timed out: msg id 43128
 [Timeout] Query timed out: msg id 43309
 [Timeout] Query timed out: msg id 43608
-[Timeout] Query timed out: msg id 43739
 [Timeout] Query timed out: msg id 44330
 [Timeout] Query timed out: msg id 44333
 [Timeout] Query timed out: msg id 44362
 [Timeout] Query timed out: msg id 44367
 [Timeout] Query timed out: msg id 44648
 [Timeout] Query timed out: msg id 44701
+[Timeout] Query timed out: msg id 44927
 [Timeout] Query timed out: msg id 44974
 [Timeout] Query timed out: msg id 45027
 [Timeout] Query timed out: msg id 45221
 [Timeout] Query timed out: msg id 45255
 [Timeout] Query timed out: msg id 45526
+[Timeout] Query timed out: msg id 46349
 [Timeout] Query timed out: msg id 46353
 [Timeout] Query timed out: msg id 46364
 [Timeout] Query timed out: msg id 46759
@@ -211,29 +237,19 @@ Version 2.9.0
 [Timeout] Query timed out: msg id 49987
 [Timeout] Query timed out: msg id 50047
 [Timeout] Query timed out: msg id 50082
-[Timeout] Query timed out: msg id 50719
-[Timeout] Query timed out: msg id 50729
-[Timeout] Query timed out: msg id 51026
-[Timeout] Query timed out: msg id 51052
-[Timeout] Query timed out: msg id 51499
-[Timeout] Query timed out: msg id 51587
-[Timeout] Query timed out: msg id 51625
-[Timeout] Query timed out: msg id 52017
-[Timeout] Query timed out: msg id 52075
-[Timeout] Query timed out: msg id 52231
 [Status] Testing complete (time limit)
 
 Statistics:
 
-  Queries sent:         52871
-  Queries completed:    52655 (99.59%)
-  Queries lost:         216 (0.41%)
+  Queries sent:         50266
+  Queries completed:    50034 (99.54%)
+  Queries lost:         232 (0.46%)
 
-  Response codes:       NOERROR 35522 (67.46%), SERVFAIL 1054 (2.00%), NXDOMAIN 16079 (30.54%)
+  Response codes:       NOERROR 33654 (67.26%), SERVFAIL 988 (1.97%), NXDOMAIN 15392 (30.76%)
   Average packet size:  request 38, response 99
-  Run time (s):         63.654443
-  Queries per second:   827.200703
+  Run time (s):         64.672849
+  Queries per second:   773.647686
 
-  Average Latency (s):  0.094602 (min 0.000049, max 4.913108)
-  Latency StdDev (s):   0.224262
+  Average Latency (s):  0.098490 (min 0.000045, max 4.896838)
+  Latency StdDev (s):   0.257867
 
