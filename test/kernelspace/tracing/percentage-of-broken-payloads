@@ -21,9 +21,13 @@ for payload, *malicious_syscalls in payload_data:
 
         # state 0 is the entire system
         # state 1 is the entrypoint
-        # state 2 is main-loop wrapping function (loop for bind/lighttpd/redis)
-        # state 3 is the actual loop (for apache/memcached/nginx)
-        allowed_syscalls = beesecure_output['states'][2]['syscalls']
+        # state 2 is main-loop wrapping function (loop for apache/bind/lighttpd/redis)
+        # state 3 is the actual loop (for memcached/nginx)
+        if s in ['memcached', 'nginx']:
+            i = 3
+        else:
+            i = 2
+        allowed_syscalls = beesecure_output['states'][i]['syscalls']
 
         # By looking at the SysPart evaluation code, it seems that the
         # payload is considered stopped if ALL its syscalls are blocked

@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 
-softwares="nginx apache lighttpd memcached redis bind"
-
 if [[ "$#" = "0" ]]; then
-  echo "Usage: count-cves SYSCALLNAME"
+  echo "Usage: count-cves [-a] SYSCALLNAME"
+  echo ""
+  echo "  -a   Count all applications"
+  echo "       If not specified, count only SysPart's applications"
   exit 1
 fi
 
-syscall="$1"
+if [[ "$1" = "-a" ]]; then
+  syscall="$2"
+  softwares="apache lighttpd nginx memcached mongodb redis mysql postgres bind"
+else
+  syscall="$1"
+  softwares="apache lighttpd nginx memcached redis bind"
+fi
 
 stopped=0
 echo "Seccomp mode, from main:"
@@ -37,10 +44,10 @@ stopped=0
 echo "Seccomp mode, from main loop:"
 for s in $softwares; do
   case $s in
-    apache|memcached|nginx)
+    memcached|nginx)
       i=3
     ;;
-    bind|lighttpd|redis)
+    apache|bind|lighttpd|redis)
       i=2
     ;;
   esac
