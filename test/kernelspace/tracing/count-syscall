@@ -16,13 +16,16 @@ else
   softwares="apache lighttpd nginx memcached redis bind"
 fi
 
+echo "YES = stopped, X = vulnerable"
+
 stopped=0
 echo "Seccomp mode, from main:"
 for s in $softwares; do
   out=$(cat $s/output.json | jq ".states[1].syscalls | index(\"$syscall\")")
   if [[ "$out" != "null" ]]; then
-    echo "  Found in $s"
+    echo "  $s: X"
   else
+    echo "  $s: YES"
     ((stopped++))
   fi
 done
@@ -33,8 +36,9 @@ echo "Seccomp mode, from main-loop-wrapping function (lighttpd and bind have cus
 for s in $softwares; do
   out=$(cat $s/output.json | jq ".states[2].syscalls | index(\"$syscall\")")
   if [[ "$out" != "null" ]]; then
-    echo "  Found in $s"
+    echo "  $s: X"
   else
+    echo "  $s: YES"
     ((stopped++))
   fi
 done
@@ -53,8 +57,9 @@ for s in $softwares; do
   esac
   out=$(cat $s/output.json | jq ".states[$i].syscalls | index(\"$syscall\")")
   if [[ "$out" != "null" ]]; then
-    echo "  Found in $s"
+    echo "  $s: X"
   else
+    echo "  $s: YES"
     ((stopped++))
   fi
 done
