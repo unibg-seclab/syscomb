@@ -1,0 +1,1 @@
+sudo ./minijail0 --preload-library=libminijailpreload.so --seccomp-bpf-binary=../../experiments/services/mysql/mysql.bpf $(which mysqld)

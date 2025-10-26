@@ -1,0 +1,17 @@
+{
+    "name": "mysql",
+    "results": {
+        "bench_baseline_duration.txt": {
+            "events_avg": 1902.1875,
+            "events_stddev": 14.93
+        },
+        "bench_tracing_duration.txt": {
+            "events_avg": 1882.0,
+            "events_stddev": 23.18
+        },
+        "bench_enforcing_duration.txt": {
+            "events_avg": 1881.1875,
+            "events_stddev": 22.2
+        }
+    }
+}

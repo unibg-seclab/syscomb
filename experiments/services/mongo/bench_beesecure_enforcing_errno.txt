@@ -1,0 +1,36 @@
+/usr/bin/java  -classpath /home/mabbadini/ycsb-0.17.0/conf:/home/mabbadini/ycsb-0.17.0/lib/HdrHistogram-2.1.4.jar:/home/mabbadini/ycsb-0.17.0/lib/core-0.17.0.jar:/home/mabbadini/ycsb-0.17.0/lib/htrace-core4-4.1.0-incubating.jar:/home/mabbadini/ycsb-0.17.0/lib/jackson-core-asl-1.9.4.jar:/home/mabbadini/ycsb-0.17.0/lib/jackson-mapper-asl-1.9.4.jar:/home/mabbadini/ycsb-0.17.0/mongodb-binding/lib/logback-classic-1.1.2.jar:/home/mabbadini/ycsb-0.17.0/mongodb-binding/lib/logback-core-1.1.2.jar:/home/mabbadini/ycsb-0.17.0/mongodb-binding/lib/mongo-java-driver-3.8.0.jar:/home/mabbadini/ycsb-0.17.0/mongodb-binding/lib/mongodb-async-driver-2.0.1.jar:/home/mabbadini/ycsb-0.17.0/mongodb-binding/lib/mongodb-binding-0.17.0.jar:/home/mabbadini/ycsb-0.17.0/mongodb-binding/lib/slf4j-api-1.7.25.jar:/home/mabbadini/ycsb-0.17.0/mongodb-binding/lib/snappy-java-1.1.7.1.jar site.ycsb.Client -t -db site.ycsb.db.MongoDbClient -s -P /home/mabbadini/ycsb-0.17.0/workloads/workloada
+mongo client connection created with mongodb://localhost:27017/ycsb?w=1
+[OVERALL], RunTime(ms), 774
+[OVERALL], Throughput(ops/sec), 1291.9896640826873
+[TOTAL_GCS_G1_Young_Generation], Count, 0
+[TOTAL_GC_TIME_G1_Young_Generation], Time(ms), 0
+[TOTAL_GC_TIME_%_G1_Young_Generation], Time(%), 0.0
+[TOTAL_GCS_G1_Concurrent_GC], Count, 0
+[TOTAL_GC_TIME_G1_Concurrent_GC], Time(ms), 0
+[TOTAL_GC_TIME_%_G1_Concurrent_GC], Time(%), 0.0
+[TOTAL_GCS_G1_Old_Generation], Count, 0
+[TOTAL_GC_TIME_G1_Old_Generation], Time(ms), 0
+[TOTAL_GC_TIME_%_G1_Old_Generation], Time(%), 0.0
+[TOTAL_GCs], Count, 0
+[TOTAL_GC_TIME], Time(ms), 0
+[TOTAL_GC_TIME_%], Time(%), 0.0
+[READ], Operations, 503
+[READ], AverageLatency(us), 395.2266401590457
+[READ], MinLatency(us), 189
+[READ], MaxLatency(us), 6855
+[READ], 95thPercentileLatency(us), 642
+[READ], 99thPercentileLatency(us), 901
+[READ], Return=OK, 503
+[CLEANUP], Operations, 1
+[CLEANUP], AverageLatency(us), 1765.0
+[CLEANUP], MinLatency(us), 1765
+[CLEANUP], MaxLatency(us), 1765
+[CLEANUP], 95thPercentileLatency(us), 1765
+[CLEANUP], 99thPercentileLatency(us), 1765
+[UPDATE], Operations, 497
+[UPDATE], AverageLatency(us), 496.44064386317905
+[UPDATE], MinLatency(us), 213
+[UPDATE], MaxLatency(us), 52671
+[UPDATE], 95thPercentileLatency(us), 585
+[UPDATE], 99thPercentileLatency(us), 886
+[UPDATE], Return=OK, 497

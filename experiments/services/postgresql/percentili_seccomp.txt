@@ -1,0 +1,20 @@
+Caricamento dati da: pgbench_log.294160.8
+Caricamento dati da: pgbench_log.294160.6
+Caricamento dati da: pgbench_log.294160.9
+Caricamento dati da: pgbench_log.294160.5
+Caricamento dati da: pgbench_log.294160
+Caricamento dati da: pgbench_log.294160.3
+Caricamento dati da: pgbench_log.294160.2
+Caricamento dati da: pgbench_log.294160.1
+Caricamento dati da: pgbench_log.294160.4
+Caricamento dati da: pgbench_log.294160.7
+
+=============================================
+      ✅ ANALISI PGBENCH - RISULTATI AGGREGATI
+=============================================
+Numero totale di transazioni analizzate: 166,553
+Latenza Media (AVG):                   3.592 ms
+---------------------------------------------
+Percentile 95 (P95):                    6.150 ms
+Percentile 99 (P99):                    10.515 ms
+---------------------------------------------

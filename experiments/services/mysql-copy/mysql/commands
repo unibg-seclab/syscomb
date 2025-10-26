@@ -1,0 +1,10 @@
+CREATE DATABASE sysbench_test;
+CREATE USER 'sysbench_user'@'localhost' IDENTIFIED BY 'password';
+GRANT ALL PRIVILEGES ON sysbench_test.* TO 'sysbench_user'@'localhost';
+FLUSH PRIVILEGES;
+
+sysbench oltp_read_write --mysql-host=localhost --mysql-port=3306 --mysql-user=sysbench_user --mysql-password=password --mysql-db=sysbench_test --table-size=100000 --tables=10 prepare
+
+sysbench oltp_read_write --mysql-host=localhost --mysql-port=3306 --mysql-user=sysbench_user --mysql-password=password --mysql-db=sysbench_test --threads=16 --time=60 --percentile=95 --report-interval=10 run
+
+sysbench oltp_read_write --mysql-host=localhost --mysql-port=3306 --mysql-user=sysbench_user --mysql-password=password --mysql-db=sysbench_test --tables=10  cleanup

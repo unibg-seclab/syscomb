@@ -1,3 +1,3 @@
 #!/bin/bash
 
-dnsperf -s 127.0.0.1 -d queryfile-2M -c 10 -l 60
+dnsperf -O latency-histogram -s 127.0.0.1 -d queryfile-2M -c 10 -l 60

@@ -1,0 +1,44 @@
+sysbench 1.0.20 (using system LuaJIT 2.1.0-beta3)
+
+Running the test with following options:
+Number of threads: 16
+Report intermediate results every 10 second(s)
+Initializing random number generator from current time
+
+
+Initializing worker threads...
+
+Threads started!
+
+[ 10s ] thds: 16 tps: 512.27 qps: 10282.19 (r/w/o: 7201.24/2054.30/1026.65) lat (ms,95%): 66.84 err/s: 0.50 reconn/s: 0.00
+[ 20s ] thds: 16 tps: 505.12 qps: 10116.29 (r/w/o: 7082.94/2022.30/1011.05) lat (ms,95%): 68.05 err/s: 0.80 reconn/s: 0.00
+[ 30s ] thds: 16 tps: 509.60 qps: 10199.18 (r/w/o: 7141.45/2038.02/1019.71) lat (ms,95%): 66.84 err/s: 0.50 reconn/s: 0.00
+[ 40s ] thds: 16 tps: 506.80 qps: 10157.14 (r/w/o: 7111.96/2030.39/1014.79) lat (ms,95%): 66.84 err/s: 1.20 reconn/s: 0.00
+[ 50s ] thds: 16 tps: 500.20 qps: 10014.18 (r/w/o: 7011.19/2002.00/1001.00) lat (ms,95%): 70.55 err/s: 0.60 reconn/s: 0.00
+[ 60s ] thds: 16 tps: 508.90 qps: 10188.85 (r/w/o: 7134.36/2035.99/1018.49) lat (ms,95%): 68.05 err/s: 0.70 reconn/s: 0.00
+SQL statistics:
+    queries performed:
+        read:                            426846
+        write:                           121854
+        other:                           60935
+        total:                           609635
+    transactions:                        30446  (506.87 per sec.)
+    queries:                             609635 (10149.34 per sec.)
+    ignored errors:                      43     (0.72 per sec.)
+    reconnects:                          0      (0.00 per sec.)
+
+General statistics:
+    total time:                          60.0647s
+    total number of events:              30446
+
+Latency (ms):
+         min:                                    8.77
+         avg:                                   31.54
+         max:                                  162.82
+         95th percentile:                       68.05
+         sum:                               960381.22
+
+Threads fairness:
+    events (avg/stddev):           1902.8750/20.72
+    execution time (avg/stddev):   60.0238/0.02
+
