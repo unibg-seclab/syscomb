@@ -10,35 +10,35 @@ Initializing worker threads...
 
 Threads started!
 
-[ 10s ] thds: 16 tps: 491.08 qps: 9862.25 (r/w/o: 6908.68/1969.01/984.56) lat (ms,99%): 99.33 err/s: 0.80 reconn/s: 0.00
-[ 20s ] thds: 16 tps: 505.72 qps: 10129.20 (r/w/o: 7091.35/2025.60/1012.25) lat (ms,99%): 94.10 err/s: 0.80 reconn/s: 0.00
-[ 30s ] thds: 16 tps: 507.40 qps: 10149.33 (r/w/o: 7106.72/2027.41/1015.20) lat (ms,99%): 97.55 err/s: 0.40 reconn/s: 0.00
-[ 40s ] thds: 16 tps: 504.50 qps: 10109.28 (r/w/o: 7078.08/2021.30/1009.90) lat (ms,99%): 99.33 err/s: 0.90 reconn/s: 0.00
-[ 50s ] thds: 16 tps: 506.60 qps: 10145.30 (r/w/o: 7104.60/2026.60/1014.10) lat (ms,99%): 94.10 err/s: 0.90 reconn/s: 0.00
-[ 60s ] thds: 16 tps: 497.60 qps: 9965.23 (r/w/o: 6977.72/1991.51/996.00) lat (ms,99%): 99.33 err/s: 0.80 reconn/s: 0.00
+[ 10s ] thds: 16 tps: 474.58 qps: 9526.51 (r/w/o: 6673.22/1902.02/951.26) lat (ms,99%): 102.97 err/s: 0.50 reconn/s: 0.00
+[ 20s ] thds: 16 tps: 495.82 qps: 9929.08 (r/w/o: 6950.94/1985.80/992.35) lat (ms,99%): 102.97 err/s: 0.70 reconn/s: 0.00
+[ 30s ] thds: 16 tps: 507.50 qps: 10152.83 (r/w/o: 7109.32/2027.91/1015.60) lat (ms,99%): 94.10 err/s: 0.60 reconn/s: 0.00
+[ 40s ] thds: 16 tps: 490.90 qps: 9839.70 (r/w/o: 6888.60/1968.50/982.60) lat (ms,99%): 95.81 err/s: 0.80 reconn/s: 0.00
+[ 50s ] thds: 16 tps: 505.50 qps: 10122.88 (r/w/o: 7088.25/2022.82/1011.81) lat (ms,99%): 92.42 err/s: 0.80 reconn/s: 0.00
+[ 60s ] thds: 16 tps: 508.30 qps: 10186.11 (r/w/o: 7133.94/2034.28/1017.89) lat (ms,99%): 99.33 err/s: 1.30 reconn/s: 0.00
 SQL statistics:
     queries performed:
-        read:                            422688
-        write:                           120652
-        other:                           60338
-        total:                           603678
-    transactions:                        30146  (502.01 per sec.)
-    queries:                             603678 (10052.76 per sec.)
-    ignored errors:                      46     (0.77 per sec.)
+        read:                            418460
+        write:                           119440
+        other:                           59733
+        total:                           597633
+    transactions:                        29843  (496.67 per sec.)
+    queries:                             597633 (9946.24 per sec.)
+    ignored errors:                      47     (0.78 per sec.)
     reconnects:                          0      (0.00 per sec.)
 
 General statistics:
-    total time:                          60.0492s
-    total number of events:              30146
+    total time:                          60.0845s
+    total number of events:              29843
 
 Latency (ms):
-         min:                                    9.47
-         avg:                                   31.85
-         max:                                  199.90
-         99th percentile:                       97.55
-         sum:                               960215.39
+         min:                                    9.28
+         avg:                                   32.18
+         max:                                  185.93
+         99th percentile:                       99.33
+         sum:                               960318.17
 
 Threads fairness:
-    events (avg/stddev):           1884.1250/15.21
-    execution time (avg/stddev):   60.0135/0.01
+    events (avg/stddev):           1865.1875/21.07
+    execution time (avg/stddev):   60.0199/0.02
 

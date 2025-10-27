@@ -1,3 +1,3 @@
 #!/bin/bash
 
-~/ycsb-0.17.0/bin/ycsb load mongodb -s -P ~/ycsb-0.17.0/workloads/workloada > outputLoad.txt
+~/ycsb-0.17.0/bin/ycsb.sh load mongodb -s -P ~/ycsb-0.17.0/workloads/workloada > outputLoad.txt

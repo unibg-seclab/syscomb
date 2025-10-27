@@ -1,0 +1,44 @@
+sysbench 1.0.20 (using system LuaJIT 2.1.0-beta3)
+
+Running the test with following options:
+Number of threads: 16
+Report intermediate results every 10 second(s)
+Initializing random number generator from current time
+
+
+Initializing worker threads...
+
+Threads started!
+
+[ 10s ] thds: 16 tps: 522.77 qps: 10492.99 (r/w/o: 7350.30/2094.86/1047.83) lat (ms,90%): 53.85 err/s: 0.70 reconn/s: 0.00
+[ 20s ] thds: 16 tps: 505.33 qps: 10124.60 (r/w/o: 7087.75/2025.30/1011.55) lat (ms,90%): 56.84 err/s: 0.90 reconn/s: 0.00
+[ 30s ] thds: 16 tps: 500.10 qps: 10004.67 (r/w/o: 7005.58/1998.39/1000.70) lat (ms,90%): 56.84 err/s: 0.50 reconn/s: 0.00
+[ 40s ] thds: 16 tps: 498.10 qps: 9977.01 (r/w/o: 6986.31/1993.50/997.20) lat (ms,90%): 57.87 err/s: 1.00 reconn/s: 0.00
+[ 50s ] thds: 16 tps: 498.60 qps: 9987.71 (r/w/o: 6992.71/1997.20/997.80) lat (ms,90%): 57.87 err/s: 0.60 reconn/s: 0.00
+[ 60s ] thds: 16 tps: 495.10 qps: 9919.50 (r/w/o: 6946.30/1981.90/991.30) lat (ms,90%): 56.84 err/s: 1.10 reconn/s: 0.00
+SQL statistics:
+    queries performed:
+        read:                            423710
+        write:                           120944
+        other:                           60482
+        total:                           605136
+    transactions:                        30217  (503.21 per sec.)
+    queries:                             605136 (10077.38 per sec.)
+    ignored errors:                      48     (0.80 per sec.)
+    reconnects:                          0      (0.00 per sec.)
+
+General statistics:
+    total time:                          60.0472s
+    total number of events:              30217
+
+Latency (ms):
+         min:                                    8.91
+         avg:                                   31.78
+         max:                                  213.84
+         90th percentile:                       56.84
+         sum:                               960173.36
+
+Threads fairness:
+    events (avg/stddev):           1888.5625/16.83
+    execution time (avg/stddev):   60.0108/0.01
+
