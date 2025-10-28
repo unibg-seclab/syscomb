@@ -68,7 +68,7 @@ def analizza_log_pgbench_definitivo(percorsi_file):
 
 if __name__ == "__main__":
     
-    file_log = glob.glob("log_seccomp/pgbench_log.*") 
+    file_log = glob.glob("log_enforcing_errno/pgbench_log.*") 
     
     if not file_log:
         print("Nessun file di log trovato (cercando 'pgbench_log.*').")

@@ -1,20 +1,21 @@
-Caricamento dati da: pgbench_log.285723.3
-Caricamento dati da: pgbench_log.285723.6
-Caricamento dati da: pgbench_log.285723.1
-Caricamento dati da: pgbench_log.285723.7
-Caricamento dati da: pgbench_log.285723.9
-Caricamento dati da: pgbench_log.285723.2
-Caricamento dati da: pgbench_log.285723
-Caricamento dati da: pgbench_log.285723.4
-Caricamento dati da: pgbench_log.285723.8
-Caricamento dati da: pgbench_log.285723.5
+Caricamento dati da: pgbench_log.72176.8
+Caricamento dati da: pgbench_log.72176.7
+Caricamento dati da: pgbench_log.72176.6
+Caricamento dati da: pgbench_log.72176.3
+Caricamento dati da: pgbench_log.72176
+Caricamento dati da: pgbench_log.72176.1
+Caricamento dati da: pgbench_log.72176.9
+Caricamento dati da: pgbench_log.72176.5
+Caricamento dati da: pgbench_log.72176.4
+Caricamento dati da: pgbench_log.72176.2
 
 =============================================
-      ✅ ANALISI PGBENCH - RISULTATI AGGREGATI
+ANALISI PGBENCH - RISULTATI AGGREGATI
 =============================================
-Numero totale di transazioni analizzate: 175,247
-Latenza Media (AVG):                   3.414 ms
+Numero totale di transazioni analizzate: 174,588
+Latenza Media (AVG):                   3.426 ms
 ---------------------------------------------
-Percentile 95 (P95):                    6.076 ms
-Percentile 99 (P99):                    10.417 ms
+Percentile 90 (P90):                    5.111 ms
+Percentile 95 (P95):                    6.084 ms
+Percentile 99 (P99):                    10.457 ms
 ---------------------------------------------
