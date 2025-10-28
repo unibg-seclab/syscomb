@@ -6,9 +6,9 @@ number of clients: 10
 number of threads: 10
 maximum number of tries: 1
 duration: 60 s
-number of transactions actually processed: 175247
+number of transactions actually processed: 174588
 number of failed transactions: 0 (0.000%)
-latency average = 3.414 ms
-latency stddev = 1.520 ms
-initial connection time = 69.307 ms
-tps = 2923.991781 (without initial connection time)
+latency average = 3.426 ms
+latency stddev = 1.540 ms
+initial connection time = 71.806 ms
+tps = 2913.061075 (without initial connection time)

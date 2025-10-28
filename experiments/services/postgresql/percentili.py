@@ -44,23 +44,24 @@ def analizza_log_pgbench_definitivo(percorsi_file):
     
     latenze_array = np.array(latenze_totali)
 
-    
+    p90_us = np.percentile(latenze_array, 90)
     p95_us = np.percentile(latenze_array, 95)
     p99_us = np.percentile(latenze_array, 99)
     media_us = np.mean(latenze_array)
     
-   
+    p90_ms = p90_us / 1000.0
     p95_ms = p95_us / 1000.0
     p99_ms = p99_us / 1000.0
     media_ms = media_us / 1000.0
     
     
     print("\n" + "=" * 45)
-    print("      ✅ ANALISI PGBENCH - RISULTATI AGGREGATI")
+    print("ANALISI PGBENCH - RISULTATI AGGREGATI")
     print("=" * 45)
     print(f"Numero totale di transazioni analizzate: {len(latenze_totali):,}")
     print(f"Latenza Media (AVG):                   {media_ms:.3f} ms")
     print("-" * 45)
+    print(f"Percentile 90 (P90):                    {p90_ms:.3f} ms")
     print(f"Percentile 95 (P95):                    {p95_ms:.3f} ms")
     print(f"Percentile 99 (P99):                    {p99_ms:.3f} ms")
     print("-" * 45)
