@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 if [[ "$#" = "0" ]]; then
-  echo "Usage: count-cves [-a] SYSCALLNAME"
+  echo "Usage: count-syscall [-a] SYSCALLNAME"
   echo ""
   echo "  -a   Count all applications"
   echo "       If not specified, count only SysPart's applications"
