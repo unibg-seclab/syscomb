@@ -35,6 +35,7 @@ for payload, *malicious_syscalls in payload_data:
         is_stopped = len(set(allowed_syscalls) & set(malicious_syscalls)) != len(set(malicious_syscalls))
         if is_stopped:
             stopped[s] += 1
+            
 
 for k, v in stopped.items():
     percentage = v / TOT_SHELLCODES
