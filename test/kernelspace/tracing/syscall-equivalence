@@ -1,0 +1,109 @@
+# Done manually because TSP dreamed them
+
+accept accept4
+access faccessat faccessat2
+chdir fchdir
+chmod fchmod fchmodat
+chown chown32 fchown fchown32 lchown lchown32 fchownat
+clone clone3
+dup dup2 dup3
+epoll_create epoll_create1
+epoll_wait epoll_pwait epoll_pwait2
+eventfd eventfd2
+execve execveat
+fadvise64 fadvise64_64 posix_fadvise
+fcntl fcntl64
+getdents getdents64
+getegid getegid32
+geteuid geteuid32
+getgid getgid32
+getgroups getgroups32
+getresgid getresgid32
+getresuid getresuid32
+getuid getuid32
+getxattr lgetxattr fgetxattr
+init_module finit_module
+inotify_init inotify_init1
+kexec_load kexec_file_load
+link linkat
+listxattr llistxattr flistxattr
+mkdir mkdirat
+mknod mknodat
+mmap mmap2
+mprotect pkey_mprotect
+open openat
+pread pread64
+prlimit prlimit64
+read readv pread preadv preadv2 recv recvfrom recvmsg recvmmsg
+readlink readlinkat
+removexattr lremovexattr fremovexattr
+rename renameat renameat2
+rt_sigqueueinfo rt_tgsigqueueinfo
+select pselect pselect6 poll ppoll
+sendfile sendfile64
+setfsgid setfsgid32
+setfsuid setfsuid32
+setgid setgid32
+setgroups setgroups32
+# setpgid setpgrp (?)
+setregid setregid32
+setresgid setresgid32
+setuid setuid32
+setreuid setreuid32
+setuid setuid32
+setxattr lsetxattr fsetxattr
+sigaction rt_sigaction
+signalfd signalfd4
+sigpending rt_sigpending
+sigprocmask rt_sigprogmask
+sigreturn rt_sigreturn
+sigsuspend rt_sigsuspend
+sigtimedwait sigwaitinfo
+stat stat64 fstat fstat64 lstat lstat64 fstatat fstatat64 newfstatat oldfstat oldlstat oldstat
+symlink symlinkat
+sync syncfs
+tkill tgkill
+# (timer_* and timerfd_* ?)
+truncate truncate64 ftruncate ftruncate64
+umount umount2
+uname olduname
+unlink unlinkat
+utime utimes utimensat futimens
+wait wait3 wait4 waitpid waitid
+write writev pwrite pwrite64 pwritev pwritev2 send sendto sendmsg sendmmsg
+
+syscall
+
+# One-way equivalence (a can be implemented with b, but not the other way)
+adjtimex clock_adjtime
+fork clone
+setrlimit prlimit
+getrlimit ugetrlimit prlimit
+mlock mlock2
+realloc mremap
+openat name_to_handle_at open_by_handle_at
+openat openat2
+preadv readv preadv
+pipe pipe2
+
+# Socketcall is a strange one, should not be implemented on x86_64
+socket socketcall
+bind socketcall
+connect socketcall
+listen socketcall
+accept socketcall
+getsockname socketcall
+getpeername socketcall
+socketpair socketcall
+send socketcall
+recv socketcall
+sendto socketcall
+recvfrom socketcall
+shutdown socketcall
+setsockopt socketcall
+getsockopt socketcall
+sendmsg socketcall
+recvmsg socketcall
+accept4 socketcall
+recvmmsg socketcall
+sendmmsg socketcall

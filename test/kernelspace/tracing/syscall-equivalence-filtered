@@ -1,0 +1,56 @@
+accept accept4
+access faccessat faccessat2
+chdir fchdir
+chmod fchmod fchmodat
+chown chown32 fchown fchown32 lchown lchown32 fchownat
+clone clone3
+dup dup2 dup3
+epoll_wait epoll_pwait epoll_pwait2
+eventfd eventfd2
+execve execveat
+fcntl fcntl64
+getgid getgid32
+getuid getuid32
+mkdir mkdirat
+mmap mmap2
+mprotect pkey_mprotect
+open openat
+read readv pread preadv preadv2 recv recvfrom recvmsg recvmmsg
+select pselect pselect6 poll ppoll
+setgid setgid32
+setregid setregid32
+setuid setuid32
+setreuid setreuid32
+setuid setuid32
+sigaction rt_sigaction
+stat stat64 fstat fstat64 lstat lstat64 fstatat fstatat64 newfstatat oldfstat oldlstat oldstat
+sync syncfs
+uname olduname
+unlink unlinkat
+wait wait3 wait4 waitpid waitid
+write writev pwrite pwrite64 pwritev pwritev2 send sendto sendmsg sendmmsg
+fork clone
+openat name_to_handle_at open_by_handle_at
+openat openat2
+preadv readv preadv
+pipe pipe2
+socket socketcall
+bind socketcall
+connect socketcall
+listen socketcall
+accept socketcall
+getsockname socketcall
+getpeername socketcall
+socketpair socketcall
+send socketcall
+recv socketcall
+sendto socketcall
+recvfrom socketcall
+shutdown socketcall
+setsockopt socketcall
+getsockopt socketcall
+sendmsg socketcall
+recvmsg socketcall
+accept4 socketcall
+recvmmsg socketcall
+sendmmsg socketcall
