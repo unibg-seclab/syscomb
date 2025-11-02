@@ -1,0 +1,7 @@
+--- Analisi della Distribuzione delle Latenze ---
+Numero totale di risposte/campioni: 49640
+Latenza media (stimata): 0.094767 s
+-------------------------------------------------
+Il 90° percentile (P95) è: [1m0.290816 s[0m
+Il 95° percentile (P95) è: [1m0.430079 s[0m
+Il 99° percentile (P99) è: [1m0.974847 s[0m
