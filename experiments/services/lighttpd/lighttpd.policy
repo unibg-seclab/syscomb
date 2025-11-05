@@ -2,53 +2,55 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+sendfile: 1
+setsockopt: 1
 read: 1
-pread64: 1
 writev: 1
+epoll_wait: 1
+epoll_ctl: 1
 close: 1
 accept4: 1
-shutdown: 1
-recvfrom: 1
-epoll_ctl: 1
 newfstatat: 1
 mmap: arg2 in ~PROT_EXEC || arg2 in ~PROT_WRITE
+shutdown: 1
+recvfrom: 1
 openat: 1
 rt_sigaction: 1
 mprotect: arg2 in ~PROT_EXEC || arg2 in ~PROT_WRITE
 fcntl: 1
-ioctl: arg1 == 0x5403 || arg1 == 0x40045431 || arg1 == 0x5441 || arg1 == 0x5414 || arg1 == 0x5402 || arg1 == 0x5413 || arg1 == 0x5410 || arg1 == 0x540f || arg1 == 0x5401 || arg1 == 0x80045430 || arg1 == 0x540e || arg1 == 0x5404
-lseek: 1
+ioctl: arg1 == 0x5413 || arg1 == 0x5410 || arg1 == 0x5403 || arg1 == 0x40045431 || arg1 == 0x540f || arg1 == 0x5441 || arg1 == 0x5404 || arg1 == 0x5414 || arg1 == 0x80045430 || arg1 == 0x5402 || arg1 == 0x540e || arg1 == 0x5401
 rt_sigprocmask: 1
+lseek: 1
 prlimit64: 1
+pread64: 1
 brk: 1
 munmap: 1
 futex: 1
-epoll_wait: 1
 write: 1
-socket: arg0 == 0x2 || arg0 == 0xa || arg0 == 0x10 || arg0 == 0x1
+socket: arg0 == 0x1 || arg0 == 0x10 || arg0 == 0xa || arg0 == 0x2
 access: 1
 getpid: 1
 getuid: 1
+set_robust_list: 1
 recvmsg: 1
 getdents64: 1
-set_robust_list: 1
 connect: 1
 pselect6: 1
 pipe2: 1
 readlink: 1
-sendto: 1
 rseq: 1
+sendto: 1
 alarm: 1
 geteuid: 1
 getgid: 1
 setresuid: 1
 getegid: 1
 arch_prctl: 1
+madvise: 1
+clone3: 1
+exit: 1
 prctl: arg0 == 0x4 || arg0 == 0x17 || arg0 == 0x3
 ppoll: 1
-clone3: 1
-madvise: 1
-exit: 1
 getrandom: 1
 getcwd: 1
 setresgid: 1
@@ -65,13 +67,13 @@ setpgid: 1
 uname: 1
 rt_sigreturn: 1
 wait4: 1
-setsockopt: 1
 umask: 1
 timerfd_create: 1
 chdir: 1
 bind: 1
 epoll_create1: 1
 dup3: 1
+sysinfo: 1
 getgroups: 1
 getresuid: 1
 getresgid: 1
@@ -82,7 +84,6 @@ setgid: 1
 capget: 1
 eventfd2: 1
 listen: 1
-sysinfo: 1
 getppid: 1
 getpgid: 1
 getsid: 1

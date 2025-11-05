@@ -453,10 +453,6 @@ latency_data_raw = """
 """
 
 def extract_and_process_latency_data(raw_data):
-    """
-    Estrae i dati di latenza grezzi, calcola il punto medio del bucket
-    e la latenza espansa (punto medio ripetuto per ogni conteggio).
-    """
     latencies = []
     
    
@@ -481,14 +477,14 @@ def extract_and_process_latency_data(raw_data):
            
             latencies.extend([mid_point] * count)
         except Exception as e:
-            print(f"Errore durante l'elaborazione della linea '{line}': {e}")
+            print(f"Errore")
             continue
             
     return np.array(latencies)
 
 def calculate_percentiles(latencies):
     """
-    Calcola il 95° e il 99° percentile dai dati di latenza.
+    percentili
     """
     percentile_90 = np.percentile(latencies, 90)
     percentile_95 = np.percentile(latencies, 95)

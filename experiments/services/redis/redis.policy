@@ -6,47 +6,50 @@ read: 1
 write: 1
 epoll_wait: 1
 openat: 1
-close: 1
 getpid: 1
-mmap: arg2 in ~PROT_EXEC || arg2 in ~PROT_WRITE
+close: 1
+wait4: 1
 futex: 1
-mprotect: arg2 in ~PROT_EXEC || arg2 in ~PROT_WRITE
+mmap: arg2 in ~PROT_EXEC || arg2 in ~PROT_WRITE
+fdatasync: 1
 newfstatat: 1
+mprotect: arg2 in ~PROT_EXEC || arg2 in ~PROT_WRITE
 rt_sigprocmask: 1
 madvise: 1
-prctl: arg0 == 0xf || arg0 == 0x17
 fcntl: 1
+prctl: arg0 == 0x17 || arg0 == 0xf
 rt_sigaction: 1
 setsockopt: 1
-munmap: 1
 set_robust_list: 1
+munmap: 1
 rseq: 1
 epoll_ctl: 1
-pread64: 1
 clone3: 1
+pread64: 1
 prlimit64: 1
 brk: 1
 arch_prctl: 1
 open: 1
 umask: 1
 ioctl: arg1 == 0x5401
+pipe2: 1
 sysinfo: 1
 socket: arg0 == 0x2 || arg0 == 0xa
 bind: 1
 listen: 1
 accept: 1
+rt_sigreturn: 1
+unlink: 1
+exit_group: 1
 execve: 1
 access: 1
 set_tid_address: 1
 readlink: 1
 lseek: 1
-pipe2: 1
 getcwd: 1
 epoll_create: 1
 getpeername: 1
-rt_sigreturn: 1
-fsync: 1
-rename: 1
-exit_group: 1
+clone: 1
+kill: 1
 restart_syscall: 1
 exit: 1
