@@ -1,12 +1,12 @@
-[3.6000000e-05 3.7000000e-05 3.8000000e-05 ... 4.7185920e+00 4.8496630e+00
- 4.9151995e+00]
+[4.100000e-05 4.100000e-05 4.100000e-05 ... 4.849663e+00 4.849664e+00
+ 4.980735e+00]
 
 --- Analisi della Distribuzione delle Latenze ---
-Numero totale di risposte/campioni: 49640
-Latenza media stimata: 0.094767 s
-Mediana (50° percentile): 0.017276 s
+Numero totale di risposte/campioni: 48374
+Latenza media stimata: 0.103838 s
+Mediana (50° percentile): 0.016003 s
 -------------------------------------------------
-90° percentile (P90): 0.292339 s
-95° percentile (P95): 0.433276 s
-99° percentile (P99): 0.970599 s
+90° percentile (P90): 0.303532 s
+95° percentile (P95): 0.456774 s
+99° percentile (P99): 1.116083 s
 
