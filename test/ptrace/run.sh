@@ -1,7 +1,10 @@
 #!/bin/bash
 
-echo -e '[*] Build code'
+echo '[*] Build tracing and enforcement code'
 make all
+
+echo -e '\n[*] Build benchmark application'
+make -C ../../benchmark benchmark
 
 echo -e '\n[*] Run benchmark binary w/ ptrace tracing'
 ./trace ../../benchmark/benchmark 1000000
