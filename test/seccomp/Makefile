@@ -9,6 +9,8 @@ LIBSECCOMP_OBJ := $(LIBSECCOMP_OUT)/lib/libseccomp.a
 
 INCLUDES := -I$(LIBSECCOMP_INC)
 
+APPS:= trace_unotify enforce
+
 .PHONY: all
 all: $(APPS)
 
@@ -30,7 +32,7 @@ $(LIBSECCOMP_OBJ): | $(LIBSECCOMP_OUT)
 $(OUTPUT)/%.o: %.c | $(OUTPUT) $(LIBSECCOMP_OBJ)
 	$(CC) -c -o $@ $< $(CFLAGS) $(INCLUDES)
 
-trace: $(OUTPUT)/trace.o $(LIBSECCOMP_OBJ) | $(OUTPUT)
+trace_unotify: $(OUTPUT)/trace_unotify.o
 	$(CC) $(CFLAGS) -o $@ $^
 
 enforce: $(OUTPUT)/enforce.o $(LIBSECCOMP_OBJ) | $(OUTPUT)
