@@ -1,0 +1,45 @@
+sysbench 1.1.0-3ceba0b (using bundled LuaJIT 2.1.0-beta3)
+
+Running the test with following options:
+Number of threads: 4
+Report intermediate results every 10 second(s)
+Initializing random number generator from current time
+
+
+Initializing worker threads...
+
+Threads started!
+
+[ 10s ] thds: 4 tps: 235.44 qps: 4716.46 (r/w/o: 3301.80/943.37/471.29) lat (ms,90%): 20.74 err/s: 0.00 reconn/s: 0.00
+[ 20s ] thds: 4 tps: 240.71 qps: 4814.23 (r/w/o: 3369.96/962.85/481.42) lat (ms,90%): 20.74 err/s: 0.00 reconn/s: 0.00
+[ 30s ] thds: 4 tps: 231.20 qps: 4624.01 (r/w/o: 3236.80/924.80/462.40) lat (ms,90%): 21.89 err/s: 0.00 reconn/s: 0.00
+[ 40s ] thds: 4 tps: 228.80 qps: 4575.99 (r/w/o: 3203.19/915.20/457.60) lat (ms,90%): 22.69 err/s: 0.00 reconn/s: 0.00
+[ 50s ] thds: 4 tps: 235.70 qps: 4713.42 (r/w/o: 3299.61/942.40/471.40) lat (ms,90%): 21.50 err/s: 0.00 reconn/s: 0.00
+[ 60s ] thds: 4 tps: 229.40 qps: 4588.62 (r/w/o: 3211.82/918.00/458.80) lat (ms,90%): 22.28 err/s: 0.00 reconn/s: 0.00
+SQL statistics:
+    queries performed:
+        read:                            196238
+        write:                           56068
+        other:                           28034
+        total:                           280340
+    transactions:                        14017  (233.53 per sec.)
+    queries:                             280340 (4670.63 per sec.)
+    ignored errors:                      0      (0.00 per sec.)
+    reconnects:                          0      (0.00 per sec.)
+
+Throughput:
+    events/s (eps):                      233.5315
+    time elapsed:                        60.0219s
+    total number of events:              14017
+
+Latency (ms):
+         min:                                    8.44
+         avg:                                   17.12
+         max:                                   57.73
+         90th percentile:                      21.496
+         sum:                               240023.49
+
+Threads fairness:
+    events (avg/stddev):           3504.2500/19.47
+    execution time (avg/stddev):   60.0059/0.01
+

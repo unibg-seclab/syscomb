@@ -1,4 +1,4 @@
-sysbench 1.0.20 (using system LuaJIT 2.1.0-beta3)
+sysbench 1.1.0-3ceba0b (using bundled LuaJIT 2.1.0-beta3)
 
 Running the test with following options:
 Number of threads: 16
@@ -10,35 +10,36 @@ Initializing worker threads...
 
 Threads started!
 
-[ 10s ] thds: 16 tps: 520.48 qps: 10446.22 (r/w/o: 7316.06/2087.10/1043.05) lat (ms,95%): 63.32 err/s: 0.60 reconn/s: 0.00
-[ 20s ] thds: 16 tps: 497.52 qps: 9958.35 (r/w/o: 6972.32/1990.49/995.55) lat (ms,95%): 70.55 err/s: 0.40 reconn/s: 0.00
-[ 30s ] thds: 16 tps: 500.70 qps: 10026.33 (r/w/o: 7019.62/2004.61/1002.10) lat (ms,95%): 69.29 err/s: 0.70 reconn/s: 0.00
-[ 40s ] thds: 16 tps: 501.00 qps: 10026.40 (r/w/o: 7020.50/2003.40/1002.50) lat (ms,95%): 68.05 err/s: 0.50 reconn/s: 0.00
-[ 50s ] thds: 16 tps: 491.70 qps: 9851.21 (r/w/o: 6898.31/1968.50/984.40) lat (ms,95%): 71.83 err/s: 1.00 reconn/s: 0.00
-[ 60s ] thds: 16 tps: 496.10 qps: 9923.54 (r/w/o: 6947.23/1983.31/993.00) lat (ms,95%): 70.55 err/s: 0.80 reconn/s: 0.00
+[ 10s ] thds: 16 tps: 809.60 qps: 16215.40 (r/w/o: 11355.63/3238.98/1620.79) lat (ms,90%): 27.66 err/s: 0.00 reconn/s: 0.00
+[ 20s ] thds: 16 tps: 768.54 qps: 15357.16 (r/w/o: 10746.10/3073.97/1537.09) lat (ms,90%): 28.67 err/s: 0.00 reconn/s: 0.00
+[ 30s ] thds: 16 tps: 788.20 qps: 15784.68 (r/w/o: 11049.46/3158.82/1576.41) lat (ms,90%): 27.66 err/s: 0.00 reconn/s: 0.00
+[ 40s ] thds: 16 tps: 772.09 qps: 15441.86 (r/w/o: 10809.31/3088.37/1544.19) lat (ms,90%): 28.67 err/s: 0.00 reconn/s: 0.00
+[ 50s ] thds: 16 tps: 789.01 qps: 15781.74 (r/w/o: 11047.50/3156.13/1578.11) lat (ms,90%): 29.19 err/s: 0.10 reconn/s: 0.00
+[ 60s ] thds: 16 tps: 750.69 qps: 15012.90 (r/w/o: 10509.13/3002.38/1501.39) lat (ms,90%): 30.26 err/s: 0.00 reconn/s: 0.00
 SQL statistics:
     queries performed:
-        read:                            421848
-        write:                           120422
-        other:                           60224
-        total:                           602494
-    transactions:                        30092  (501.05 per sec.)
-    queries:                             602494 (10031.97 per sec.)
-    ignored errors:                      40     (0.67 per sec.)
+        read:                            655200
+        write:                           187197
+        other:                           93599
+        total:                           935996
+    transactions:                        46799  (779.85 per sec.)
+    queries:                             935996 (15597.23 per sec.)
+    ignored errors:                      1      (0.02 per sec.)
     reconnects:                          0      (0.00 per sec.)
 
-General statistics:
-    total time:                          60.0556s
-    total number of events:              30092
+Throughput:
+    events/s (eps):                      779.8483
+    time elapsed:                        60.0104s
+    total number of events:              46799
 
 Latency (ms):
-         min:                                    8.92
-         avg:                                   31.91
-         max:                                  210.36
-         95th percentile:                       69.29
-         sum:                               960258.45
+         min:                                    8.37
+         avg:                                   20.51
+         max:                                   81.14
+         90th percentile:                      28.673
+         sum:                               959988.79
 
 Threads fairness:
-    events (avg/stddev):           1880.7500/24.95
-    execution time (avg/stddev):   60.0162/0.01
+    events (avg/stddev):           2924.9375/8.36
+    execution time (avg/stddev):   59.9993/0.00
 

@@ -1,3 +1,3 @@
 #!/bin/bash
 
-wrk -t3 -c15 -d60s --latency "http://localhost:80/index.html"
+~/wrk/wrk -t3 -c15 -d60s --latency "http://localhost:80/index.html"
