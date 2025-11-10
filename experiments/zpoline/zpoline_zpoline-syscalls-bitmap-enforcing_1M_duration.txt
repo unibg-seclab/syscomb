@@ -16,7 +16,7 @@ gcc -O3 -pipe -Werror -Wall -Wunused-function -Wextra -shared -fPIC -o libzphook
 make: Leaving directory '/home/mabbadini/git/syscalls/third_party/zpoline/apps/basic'
 
 [*] Run benchmark binary with int3/sud/zpoline tracing
-Total test duration: 250860339 
-Single getpid duration: 250 
+Total test duration: 199860339 
+Single getpid duration: 199 
 output from __hook_init: we can do some init work here
 output from hook_function: 1 39 228 231 262 

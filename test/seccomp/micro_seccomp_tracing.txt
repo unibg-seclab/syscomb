@@ -1,0 +1,3 @@
+Total test duration: 5167879044 
+Single getpid duration: 5167 
+Syscalls: 39 
