@@ -1,9 +1,0 @@
-Running 15s test @ http://localhost:3334/index.html
-  12 threads and 400 connections
-  Thread Stats   Avg      Stdev     Max   +/- Stdev
-    Latency     6.69ms   46.39ms   1.90s    99.63%
-    Req/Sec     6.66k     1.22k    8.65k    69.56%
-  1192324 requests in 15.02s, 12.09GB read
-  Socket errors: connect 0, read 0, write 0, timeout 169
-Requests/sec:  79407.59
-Transfer/sec:    824.54MB
