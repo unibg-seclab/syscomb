@@ -1,0 +1,25 @@
+====================== bench_baseline.txt
+Mean latency: 0.099623 s
+P90 = [1m0.312776 s[0m
+P95 = [1m0.461633 s[0m
+P99 = [1m1.093506 s[0m
+====================== bench_seccomp.txt
+Mean latency: 0.104550 s
+P90 = [1m0.326209 s[0m
+P95 = [1m0.468327 s[0m
+P99 = [1m1.095182 s[0m
+====================== bench_tracing_duration.txt
+Mean latency: 0.103749 s
+P90 = [1m0.327372 s[0m
+P95 = [1m0.468920 s[0m
+P99 = [1m1.048747 s[0m
+====================== bench_enforcing_duration.txt
+Mean latency: 0.103134 s
+P90 = [1m0.328116 s[0m
+P95 = [1m0.460200 s[0m
+P99 = [1m1.014675 s[0m
+====================== bench_enforcing_e_duration.txt
+Mean latency: 0.105861 s
+P90 = [1m0.328442 s[0m
+P95 = [1m0.467838 s[0m
+P99 = [1m1.081343 s[0m
