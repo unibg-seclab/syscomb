@@ -6,6 +6,7 @@
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
+#include "bss.h"
 #include "config.h"
 #include "policy.h"
 
@@ -25,17 +26,19 @@ const volatile int error_code = 0;
 const volatile int mode = 0;
 
 /*
- * Identifier of the child process to trace
+ * By deault libbpf loads non-constant eBPF global variables into a bss map that
+ * is memory mappable and writable by user-space. This allows any process with
+ * access to the file descriptor of the map to update critical variables such as
+ * the tracee task count, effectively disabling the tracing and enforcement.
+ * To prevent this security issue, we define a custom bss section that is not
+ * memory mappable.
 */
-__u64 target_task_id = 0;
-
-/*
- * These are used to determine when to stop tracing
- * If we have attached the tracer to the target task and there are no
- * tracee tasks left, we can stop tracing
-*/
-bool is_attached = false;
-__u64 tracee_task_count = 0;
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __type(key, u32);
+    __type(value, struct bss);
+    __uint(max_entries, 1);
+} secure_bss_map SEC(".maps");
 
 /*
  * Keep track of the tasks to trace.
@@ -172,6 +175,8 @@ static __always_inline u32 *add_tracee(struct task_struct *task,
                                        struct task_struct *parent,
                                        u32 *state_id) {
     u32 *ret = NULL;
+    struct bss *bss;
+    u32 zero = 0;
 
     if (mode == SECCOMP || mode == PHASING) {
         ret = add_seccomp_tracee(task, state_id);
@@ -180,8 +185,15 @@ static __always_inline u32 *add_tracee(struct task_struct *task,
     }
 
     if (ret) {
-        is_attached = true;
-        __sync_fetch_and_add(&tracee_task_count, 1);
+        // Lookup global variables
+        bss = bpf_map_lookup_elem(&secure_bss_map, &zero);
+        if (!bss) {
+            bpf_printk("Error looking up global variables");
+            return NULL;
+        }
+
+        bss->is_attached = true;
+        __sync_fetch_and_add(&bss->tracee_task_count, 1);
     }
 
     return ret;
@@ -192,14 +204,23 @@ static __always_inline u32 *add_tracee(struct task_struct *task,
 */
 SEC("uprobe")
 int enable_child_process_tracing() {
+    struct bss *bss;
+    u32 zero = 0;
     struct task_struct *task;
     __u64 task_id;
     void *success;
 
-    if (target_task_id) {
+    // Lookup global variables
+    bss = bpf_map_lookup_elem(&secure_bss_map, &zero);
+    if (!bss) {
+        bpf_printk("Error looking up global variables");
+        return 1;
+    }
+
+    if (bss->target_task_id) {
         task = bpf_get_current_task_btf();
         task_id = ((u64)task->tgid << 32) + task->pid;
-        if (target_task_id == task_id) {
+        if (bss->target_task_id == task_id) {
             // Mark current task as a tracee
             success = add_tracee(task, NULL, NULL);
             if (!success) {
@@ -210,7 +231,7 @@ int enable_child_process_tracing() {
             // Clean target task to avoid tracing other tasks with the same
             // task identifier when the tracee exits (very unlikely, but still
             // possible)
-            target_task_id = 0;
+            bss->target_task_id = 0;
         }
     }
     return 0;
@@ -246,9 +267,20 @@ int BPF_PROG(inherit_state_info, struct task_struct *parent,
 */
 SEC("tp_btf/sched_process_exit")
 int BPF_PROG(decrease_tracee_task_count, struct task_struct *task) {
-    u32 *state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    u32 *state_id;
+    struct bss *bss;
+    u32 zero = 0;
+
+    state_id = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (state_id /* is tracee */) {
-        __sync_fetch_and_add(&tracee_task_count, -1);
+        // Lookup global variables
+        bss = bpf_map_lookup_elem(&secure_bss_map, &zero);
+        if (!bss) {
+            bpf_printk("Error looking up global variables");
+            return 1;
+        }
+
+        __sync_fetch_and_add(&bss->tracee_task_count, -1);
     }
 
     return 0;

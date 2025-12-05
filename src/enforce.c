@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
+#include "bss.h"
 #include "config.h"
 #include "enforce.skel.h"
 #include "policy.h"
@@ -221,6 +222,8 @@ int main(int argc, char **argv) {
     int err = 0;
     struct app_policy *policy = NULL;
     uid_t original_uid, original_gid;
+    struct bss bss;
+    uint32_t zero = 0;
 
     err = argp_parse(&argp, argc, argv, 0, NULL, NULL);
     if (err)
@@ -392,8 +395,21 @@ int main(int argc, char **argv) {
                 }
             }
 
-            // Enable enforcement
-            skel->bss->target_task_id = ((uint64_t)getpid() << 32) + syscall(SYS_gettid);
+            // Enable enforcement by setting the target task identifier
+            bss = (struct bss){
+                .target_task_id = ((uint64_t)getpid() << 32) + syscall(SYS_gettid),
+                .is_attached = false,
+                .tracee_task_count = 0
+            };
+            err = bpf_map__update_elem(skel->maps.secure_bss_map,
+                                       &zero, sizeof(zero), &bss, sizeof(bss),
+                                       BPF_ANY);
+            if (err) {
+                err = -err;
+                fprintf(stderr, "failed to update global variables map: %s\n",
+                        strerror(err));
+                goto cleanup;
+            }
 
             // Run command
             err = execvp(argv[env.command_starting_idx],
@@ -417,9 +433,19 @@ int main(int argc, char **argv) {
     while (!exiting) {
         nanosleep(&sleep_duration, NULL);
 
+        // Lookup global variables
+        err = bpf_map__lookup_elem(skel->maps.secure_bss_map,
+                                   &zero, sizeof(zero), &bss, sizeof(bss), 0);
+        if (err) {
+            err = -err;
+            fprintf(stderr, "failed to update global variables map: %s\n",
+                    strerror(err));
+            goto cleanup;
+        }
+
         // Terminate tracing when we attached to the target task and all tracee
         // tasks are terminated
-        if (skel->bss->is_attached && !skel->bss->tracee_task_count) {
+        if (bss.is_attached && !bss.tracee_task_count) {
             goto cleanup;
         }
     }
