@@ -54,9 +54,17 @@ int main(int argc, char **argv) {
 
 	mem = mmap(NULL, args[2], PROT_READ | PROT_WRITE, MAP_SHARED, map_fd, 0);
 	if (mem == MAP_FAILED) {
-		printf("%s\n", strerror(errno));
+		printf("%s: %d\n", strerror(errno), errno);
 		return 1;
 	}
+
+	printf("Disabling tracing/enforcing...\n");
+	memset((char *)mem + 16 /* tracee_task_count offset */, 0, args[2]);
+	printf("Done\n");
+
+	munmap(mem, args[2]);
+	close(map_fd);
+	close(pidfd);
 
 	return 0;
 }
