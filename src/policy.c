@@ -161,7 +161,7 @@ void get_unreachable_states(struct app_state *states, uint32_t nof_states,
 }
 
 /*
- * Retrieve unnecessary states i.e., policy.having all predecessors
+ * Retrieve unnecessary states i.e., policy having all predecessors
  * with their same syscall profile
 */
 void get_unnecessary_states(struct app_state *states, uint32_t nof_states,
@@ -211,7 +211,7 @@ void update_outgoing_edges(struct app_policy *policy, uint32_t curr) {
 }
 
 /*
- * Prune all states not to keep preserving consistency of the policy
+ * Prune states preserving the consistency of the policy
 */
 void prune_states(struct app_policy *policy,
                   void (*get_states_to_prune)(struct app_state *, uint32_t, bool *),
@@ -440,11 +440,25 @@ void print_policy(struct app_policy *policy) {
     // Print syscall profiles
     printf("Syscall profiles:\n");
     for (state_id = 0; state_id < num; state_id++) {
-	if (state_id != 0) {
-		printf("%s\t%d: ", *(policy->syms + state_id - 1), state_id);
-	} else {
-		printf("%d: ", state_id);
-	}
+        // Print state identifier and attachment point information when
+        // available
+        if (!state_id) {
+            printf("%d: ", state_id);
+        } else {
+            printf("%d (%s:", state_id, policy->paths[state_id - 1]);
+            if (policy->syms[state_id - 1]) {
+                printf("%s", policy->syms[state_id - 1]);
+            }
+            if (policy->syms[state_id - 1] && policy->offsets[state_id - 1]) {
+                printf("+");
+            }
+            if (policy->offsets[state_id - 1]) {
+                printf("0x%lx", policy->offsets[state_id - 1]);
+            }
+            printf("): ");
+        }
+
+        // Print allowed syscalls
         for (syscall_num = 0; syscall_num < NOF_SYSCALLS; syscall_num++) {
             if (states[state_id].syscalls[syscall_num]) {
                 syscall_name = seccomp_syscall_resolve_num_arch(arch,
@@ -458,6 +472,7 @@ void print_policy(struct app_policy *policy) {
                 free(syscall_name);
             }
         }
+
         printf("\n");
     }
 
