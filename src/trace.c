@@ -14,11 +14,12 @@
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include "bss.h"
-#include "policy.h"
-#include "trace.skel.h"
-#include "probes.h"
-#include "utils.h"
 #include "config.h"
+#include "pinning.h"
+#include "policy.h"
+#include "probes.h"
+#include "trace.skel.h"
+#include "utils.h"
 
 const char *argp_program_version = "trace 0.1";
 
@@ -370,6 +371,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    // TODO: Avoid loading unnecessary programs
     err = trace_bpf__load(skel);
     if (err) {
         err = -err;
@@ -416,6 +418,12 @@ int main(int argc, char **argv) {
     if (err) {
         err = -err;
         fprintf(stderr, "failed to attach BPF programs: %s\n", strerror(err));
+        goto cleanup;
+    }
+
+    err = pin_links(skel->skeleton);
+    if (err) {
+        fprintf(stderr, "failed to pin one of the links\n");
         goto cleanup;
     }
 
@@ -532,6 +540,7 @@ output:
     }
 
 cleanup:
+    unpin_links(skel->skeleton);
     free(env.syms);
     free_policy(policy);
     trace_bpf__destroy(skel);

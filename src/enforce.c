@@ -17,6 +17,7 @@
 #include "bss.h"
 #include "config.h"
 #include "enforce.skel.h"
+#include "pinning.h"
 #include "policy.h"
 #include "probes.h"
 #include "utils.h"
@@ -277,6 +278,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    // TODO: Avoid loading unnecessary programs
     err = enforce_bpf__load(skel);
     if (err) {
         err = -err;
@@ -366,6 +368,12 @@ int main(int argc, char **argv) {
             break;
     }
 
+    err = pin_links(skel->skeleton);
+    if (err) {
+        fprintf(stderr, "failed to pin one of the links\n");
+        goto cleanup;
+    }
+
     printf("Enforcement...\n");
 
     if (filtering_criteria == 'c') {
@@ -451,6 +459,7 @@ int main(int argc, char **argv) {
     }
 
 cleanup:
+    unpin_links(skel->skeleton);
     enforce_bpf__destroy(skel);
     free_policy(policy);
 
