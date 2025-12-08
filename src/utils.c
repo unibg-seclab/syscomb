@@ -7,6 +7,7 @@
 #include <elf.h>
 #include <errno.h>
 #include <pwd.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -14,6 +15,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include "config.h"
 #include "utils.h"
 
@@ -437,3 +439,26 @@ cleanup:
 }
 
 // TODO: Implement get_elf_info (class, entry point, machine)
+
+int kill_and_wait(pid_t pid) {
+    // Forward signal to the child process
+    int err = kill(pid, SIGTERM);
+    if (err) {
+        err = errno;
+        fprintf(stderr, "failed to terminate child process: %s\n",
+                strerror(err));
+        return err;
+    }
+
+    // Wait for the child process to exit to ensure no loss of syscall
+    // events
+    err = waitpid(pid, NULL, 0);
+    if (err < 0) {
+        err = errno;
+        fprintf(stderr, "failed to wait for child process termination: %s\n",
+                strerror(err));
+        return err;
+    }
+
+    return 0;
+}

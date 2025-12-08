@@ -12,7 +12,6 @@
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
 #include <sys/syscall.h>
-#include <sys/wait.h>
 #include "bss.h"
 #include "config.h"
 #include "pinning.h"
@@ -279,38 +278,17 @@ cleanup:
     return err;
 }
 
-/*
- * Send signal to the child process and wait for it to exit.
- * This is necessary to ensure no loss of syscall events.
-*/
-static void kill_and_wait() {
-    // Forward signal to the child process
-    int err = kill(pid, SIGTERM);
-    if (err) {
-        err = errno;
-        fprintf(stderr, "failed to terminate child process: %s\n",
-                strerror(err));
-    }
-
-    // Wait for the child process to exit to ensure no loss of syscall
-    // events
-    err = waitpid(pid, NULL, 0);
-    if (err < 0) {
-        err = errno;
-        fprintf(stderr, "failed to wait for child process termination: %s\n",
-                strerror(err));
-    }
-}
-
 static void sig_int(int signo) {
     if (filtering_criteria == 'c') {
         // Terminate child process
-        kill_and_wait();
+        kill_and_wait(pid);
     }
 
     exiting = 1;
 }
 
+// TODO: Work on the main function to use the same function for both trace.c and
+// enforce.c
 int main(int argc, char **argv) {
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     static const struct argp argp = {
@@ -442,6 +420,10 @@ int main(int argc, char **argv) {
             if (!env.keep_root) {
                 // Drop root permissions and try to revert changes to the
                 // environment variables
+
+                // TODO: Check what happens if original_uid or original_gid is
+                // INVALID_UID (i.e., dropping root as the root user
+                // with/without sudo)
                 original_uid = get_original_uid();
                 original_gid = get_original_gid();
                 if (original_uid != INVALID_UID || original_gid != INVALID_UID) {
@@ -519,7 +501,7 @@ int main(int argc, char **argv) {
         if (env.duration && time(NULL) > time_end) {
             if (filtering_criteria == 'c') {
                 // Terminate child process
-                kill_and_wait();
+                kill_and_wait(pid);
             }
 
             goto output;

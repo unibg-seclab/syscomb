@@ -59,4 +59,10 @@ int resume_env_variables();
 */
 int get_elf_entry_point(char *path, uint64_t *ep);
 
+/*
+ * Send signal to the child process and wait for it to exit.
+ * This is necessary to ensure no loss of syscall events.
+*/
+int kill_and_wait(pid_t pid);
+
 #endif /* __UTILS_H */
