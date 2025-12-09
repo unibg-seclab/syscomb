@@ -10,15 +10,25 @@
 #include "config.h"
 #include "policy.h"
 
+/* From include/uapi/asm-generic/signal.h */
+#define SIGKILL 9
+
 /* From arch/x86/include/asm/thread_info.h */
 #define TS_COMPAT 0x0002 /* 32bit syscall active (64BIT) */
 
+/* Execution mode: tracing vs enforcement, phases vs stacking */
+const volatile bool tracing = true;
+const volatile bool is_stacking = false;
+
+/* Filtering criteria */
 const volatile pid_t targ_pid = 0;
 const volatile pid_t targ_tgid = 0;
 const volatile uid_t targ_uid = INVALID_UID;
 const volatile bool is_child_process = false;
 
-const volatile bool is_stacking = false;
+/* Enforcement action and relative error code */
+const volatile int action = 0;
+const volatile int error_code = 0;
 
 /*
  * By deault libbpf loads non-constant eBPF global variables into a bss map that
@@ -234,7 +244,7 @@ int enable_child_process_tracing() {
  * Inherit tracee status from the parent task
 */
 SEC("tp_btf/sched_process_fork")
-int BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
+int BPF_PROG(inherit_state_info, struct task_struct *parent,
              struct task_struct *child) {
     u32 *num /* state id / stack head */, *success;
 
@@ -259,7 +269,7 @@ int BPF_PROG(tracepoint__sched__sched_process_fork, struct task_struct *parent,
  * See: https://docs.ebpf.io/linux/map-type/BPF_MAP_TYPE_TASK_STORAGE/
 */
 SEC("tp_btf/sched_process_exit")
-int BPF_PROG(tracepoint__sched__sched_process_exit, struct task_struct *task) {
+int BPF_PROG(decrease_tracee_task_count, struct task_struct *task) {
     u32 *state_id;
     struct bss *bss;
     u32 zero = 0;
@@ -328,6 +338,27 @@ static int register_transition(u32 from, u32 to) {
 }
 
 /*
+ * Check validity of the application state transition
+*/
+static int is_valid_transition(u32 from, u32 to) {
+    struct app_state *state;
+
+    state = bpf_map_lookup_elem(&state_map, &from);
+    if (!state) {
+        bpf_printk("Error retrieving application state");
+        return 0;
+    }
+
+    if (to >= MAX_STATES) {
+        bpf_printk("Error state identifier exceeds the maximum number of "
+                   "states");
+        return 0;
+    }
+
+    return state->next[to];
+}
+
+/*
  * Generic trigger representing a one-way application state transition.
  *
  * By keeping track of the application state transitions we can then replicate
@@ -351,10 +382,24 @@ int trigger_state_transition(struct pt_regs *ctx) {
                     *state_id, next_state_id);
 #endif /* DEBUG */
 
-        err = register_transition(*state_id, next_state_id);
-        if (err) {
-            bpf_printk("Error registering application state transition");
-            return 1;
+        if (tracing) {
+            err = register_transition(*state_id, next_state_id);
+            if (err) {
+                bpf_printk("Error registering application state transition");
+                return 1;
+            }
+        } else {
+            if (!is_valid_transition(*state_id, next_state_id)) {
+                if (is_child_process || *state_id /* not root state */) {
+                    bpf_printk("Flow integrity violation: invalid transition "
+                               "from %d to %d", *state_id, next_state_id);
+                    bpf_send_signal_thread(SIGKILL);
+                    return 1;
+                } else {
+                    bpf_printk("Flow integrity warning: invalid transition "
+                               "from 0 to %d", next_state_id);
+                }
+            }
         }
 
         *state_id = next_state_id;
@@ -400,6 +445,11 @@ static int push(struct task_struct *task, u32 *head, u32 state_id) {
         if (*head >= MAX_STACK_DEPTH - 1) {
             bpf_printk("Error inserting application state into the stack: the "
                        "stack is full");
+            if (!tracing) {
+                // This is probably too harsh, but it is better to kill the process
+                // than to let it continue with an inconsistent state stack
+                bpf_send_signal_thread(SIGKILL);
+            }
             return 1;
         }
 
@@ -439,12 +489,12 @@ static struct stack_item *peek(struct task_struct *task, u32 head) {
 }
 
 /*
- * Generic trigger activating a new application state associated with the
- * scope of the function.
+ * Generic trigger activating a new application state associated with the scope
+ * of the function.
  *
- * This allows us to generate tighter syscalls filters bound to specific
- * functions, but does not replicate the expected behavior of seccomp. Indeed,
- * on function exit, we go back to the previous filter
+ * This allows us to generate and enforce tighter syscalls filters bound to
+ * specific functions, but does not replicate the expected behavior of seccomp.
+ * Indeed, on function exit, we go back to the previous filter
 */
 SEC("uprobe.multi")
 // SEC("uprobe")
@@ -465,10 +515,24 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
         state_id = item->state_id;
         next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
 
-        err = register_transition(state_id, next_state_id);
-        if (err) {
-            bpf_printk("Error registering application state transition");
-            return 1;
+        if (tracing) {
+            err = register_transition(state_id, next_state_id);
+            if (err) {
+                bpf_printk("Error registering application state transition");
+                return 1;
+            }
+        } else {
+            if (!is_valid_transition(state_id, next_state_id)) {
+                if (is_child_process || state_id /* not root state */) {
+                    bpf_printk("Flow integrity violation: invalid transition "
+                               "from %d to %d", state_id, next_state_id);
+                    bpf_send_signal_thread(SIGKILL);
+                    return 1;
+                } else {
+                    bpf_printk("Flow integrity warning: invalid transition "
+                               "from 0 to %d", next_state_id);
+                }
+            }
         }
 
         err = push(task, head, next_state_id);
@@ -494,11 +558,16 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
 
         next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
 
-        err = register_transition(0 /* root state */, next_state_id);
-        if (err) {
-            bpf_printk("Error registering application state transition");
-            return 1;
+        if (tracing) {
+            err = register_transition(0 /* root state */, next_state_id);
+            if (err) {
+                bpf_printk("Error registering application state transition");
+                return 1;
+            }
         }
+
+        // NOTE: Since the source state is unknown and we assume it equal to the
+        // root state, we skip the validation of the current transition
 
         err = push(task, head, next_state_id);
         if (err) {
@@ -520,9 +589,9 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
  * Generic trigger exiting the application state associated with the scope of
  * the function.
  *
- * This allows us to generate tighter syscalls filters bound to specific
- * functions, but does not replicate the expected behavior of seccomp. Indeed,
- * on function exit, we go back to the previous filter
+ * This allows us to generate and enforce tighter syscalls filters bound to
+ * specific functions, but does not replicate the expected behavior of seccomp.
+ * Indeed, on function exit, we go back to the previous filter
 */
 SEC("uretprobe.multi")
 // SEC("uretprobe")
@@ -547,6 +616,9 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
                 // When tracing a child process the application state stack is
                 // complete. So, popping the root state is a critical error
                 bpf_printk("Flow integrity error: exiting root state");
+                if (!tracing) {
+                    bpf_send_signal_thread(SIGKILL);
+                }
                 return 1;
             } else {
                 // When tracing an existing process, we cannot make assumptions
@@ -561,6 +633,9 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
 
         if (state_id && state_id != bpf_get_attach_cookie(ctx) + 1) {
             bpf_printk("Flow integrity error: application state mismatch");
+            if (!tracing) {
+                bpf_send_signal_thread(SIGKILL);
+            }
             return 1;
         }
 
@@ -582,10 +657,24 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
 
         next_state_id = item->state_id;
 
-        err = register_transition(state_id, next_state_id);
-        if (err) {
-            bpf_printk("Error registering application state transition");
-            return 1;
+        if (tracing) {
+            err = register_transition(state_id, next_state_id);
+            if (err) {
+                bpf_printk("Error registering application state transition");
+                return 1;
+            }
+        } else {
+            if (!is_valid_transition(state_id, next_state_id)) {
+                if (is_child_process || next_state_id /* not root state */) {
+                    bpf_printk("Flow integrity violation: invalid transition from "
+                            "%d to %d", state_id, next_state_id);
+                    bpf_send_signal_thread(SIGKILL);
+                    return 1;
+                } else {
+                    bpf_printk("Flow integrity warning: invalid transition from %d "
+                            "to 0", state_id);
+                }
+            }
         }
 
 #ifdef DEBUG
@@ -606,11 +695,16 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
                    "state %d (assume going back to 0)",
                    bpf_get_attach_cookie(ctx) + 1);
 
-        err = register_transition(bpf_get_attach_cookie(ctx) + 1, 0);
-        if (err) {
-            bpf_printk("Error registering application state transition");
-            return 1;
+        if (tracing) {
+            err = register_transition(bpf_get_attach_cookie(ctx) + 1, 0);
+            if (err) {
+                bpf_printk("Error registering application state transition");
+                return 1;
+            }
         }
+
+        // NOTE: Since the target state is unknown and we assume it equal to the
+        // root state, we skip the validation of the current transition
 
         return 0;
     }
@@ -662,35 +756,126 @@ static __always_inline int get_current_syscall_bitmap(u8** syscalls) {
     return 0;
 }
 
+/*
+ * Monitor system call invocation to generate and enforce syscall filters.
+ *
+ * We attach this program to the syscall entry tracepoint only when generating
+ * the filters, and when enforcing them with the log action.
+*/
 SEC("tp_btf/sys_enter")
-void BPF_PROG(tracepoint__syscalls__sys_enter, struct pt_regs *regs,
-              long syscall_id) {
+void BPF_PROG(monitor_syscall_event, struct pt_regs *regs, long syscall_id) {
     u8 *syscalls;
     int err;
     struct task_struct *task;
 
     err = get_current_syscall_bitmap(&syscalls);
-    if (err) {
+    if (err || !syscalls /* non-tracee tasks */) {
         return;
     }
 
-    if (syscalls) {
-        // This is what seccomp does to distinguish 32-bit syscalls belonging to
-        // the i386 ABI from syscalls belonging to the x86_64 and x32 ABIs
-        // (see: arch/x86/include/asm/syscall.h#L167)
-        task = bpf_get_current_task_btf();
-        if (task->thread_info.status & TS_COMPAT) {
-            bpf_printk("Syscalls belonging to the i386 architecture are not "
-                       "traced");
-        } else {
-            if (syscall_id >= NOF_SYSCALLS) {
-                bpf_printk("Error during syscall filter generation: invalid "
-                           "syscall number: %ld", syscall_id);
-            } else if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS) {
-                syscalls[syscall_id] = true;
-            }
+    // Tracee task
+
+    // This is what seccomp does to distinguish 32-bit syscalls belonging to
+    // the i386 ABI from syscalls belonging to the x86_64 and x32 ABIs
+    // (see: arch/x86/include/asm/syscall.h#L167)
+    task = bpf_get_current_task_btf();
+    if (task->thread_info.status & TS_COMPAT) {
+        // i386 ABI
+        bpf_printk("Syscalls belonging to the i386 architecture are not "
+                   "supported");
+        return;
+    }
+
+    // x86_64 or x32 ABI
+    if (syscall_id >= NOF_SYSCALLS) {
+        bpf_printk("Error invalid syscall number: %ld", syscall_id);
+    } else if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS) {
+        if (tracing) {
+            syscalls[syscall_id] = true;
+        } else if (!syscalls[syscall_id]) {
+            bpf_printk("Syscall filter violation: syscall %d", syscall_id);
         }
     }
+}
+
+/*
+ * Apply the enforcement action according to the current configuration
+ *
+ * We always execute the override return function to ensure the code of
+ * the system call is never being executed
+ * (see https://www.elastic.co/security-labs/signaling-from-within-how-ebpf-interacts-with-signals)
+*/
+static __always_inline void apply_enforce_action(struct pt_regs *ctx) {
+    switch (action) {
+    case KILL_PROCESS:
+        // NOTE: Despite what the eBPF documentation says, the
+        // SIGKILL signal sent with this helper kills all the
+        // threads of the process (see kernel/signal.c#L963)
+        bpf_send_signal(SIGKILL);
+        break;
+    case KILL_THREAD:
+        bpf_send_signal_thread(SIGKILL);
+        break;
+    }
+
+    bpf_override_return(ctx, -error_code);
+}
+
+/*
+ * Enforce syscall filters with kill-process, kill-thread, and errno actions.
+ *
+ * We attach this program to error injection functions only when necessary
+ * (i.e., when enforcing syscall filters with actions that must prevent the
+ * execution of the syscall code).
+*/
+SEC("kprobe.multi")
+int override_syscall_filter(struct pt_regs *ctx) {
+    u8 *syscalls = NULL;
+    int err;
+    u64 syscall_id;
+    struct task_struct *task;
+
+    err = get_current_syscall_bitmap(&syscalls);
+    if (err) {
+        return 1;
+    }
+
+    // Ignore non-tracee tasks
+    if (!syscalls) {
+        return 0;
+    }
+
+    // Tracee task
+
+    syscall_id = bpf_get_attach_cookie(ctx);
+
+    // This is what seccomp does to distinguish 32-bit syscalls belonging to
+    // the i386 ABI from syscalls belonging to the x86_64 and x32 ABIs
+    // (see: arch/x86/include/asm/syscall.h#L167)
+    task = bpf_get_current_task_btf();
+    if (task->thread_info.status & TS_COMPAT) {
+        // i386 ABI
+        bpf_printk("Syscalls belonging to the i386 architecture are not "
+                   "allowed");
+        apply_enforce_action(ctx);
+        return 0;
+    }
+    
+    // x86_64 or x32 ABI
+
+    if (syscall_id >= NOF_SYSCALLS) {
+        bpf_printk("Error during syscall filter evaluation: invalid syscall "
+                   "number: %ld", syscall_id);
+        apply_enforce_action(ctx);
+        return 1;
+    }
+
+    if (!syscalls[syscall_id]) {
+        bpf_printk("Syscall filter violation: syscall %d", syscall_id);
+        apply_enforce_action(ctx);
+    }
+
+    return 0;
 }
 
 char LICENSE[] SEC("license") = "GPL";

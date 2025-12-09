@@ -17,7 +17,7 @@
 #include "pinning.h"
 #include "policy.h"
 #include "probes.h"
-#include "trace.skel.h"
+#include "syscomb.skel.h"
 #include "utils.h"
 
 const char *argp_program_version = "trace 0.1";
@@ -234,7 +234,7 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
     return vfprintf(stderr, format, args);
 }
 
-int attach_trace_uprobes(struct trace_bpf* skel, pid_t pid,
+int attach_trace_uprobes(struct syscomb_bpf* skel, pid_t pid,
                          char **attachment_points, size_t cnt,
                          bool is_stacking) {
     int err = 0;
@@ -297,7 +297,7 @@ int main(int argc, char **argv) {
         .args_doc = argp_args_doc,
         .doc = argp_program_doc,
     };
-    struct trace_bpf *skel = NULL;
+    struct syscomb_bpf *skel = NULL;
     int err;
     time_t time_end;
     uint32_t nof_states;
@@ -313,7 +313,7 @@ int main(int argc, char **argv) {
 
     libbpf_set_print(libbpf_print_fn);
 
-    skel = trace_bpf__open_opts(&open_opts);
+    skel = syscomb_bpf__open_opts(&open_opts);
     if (!skel) {
         err = errno;
         fprintf(stderr, "failed to open BPF object: %s\n", strerror(err));
@@ -338,6 +338,7 @@ int main(int argc, char **argv) {
     }
 
     // Initialize mode of operation
+    skel->rodata->tracing = true;
     skel->rodata->is_stacking = (env.mode == STACKING);
 
     // Set syscall map size equal to the number of application states
@@ -350,7 +351,7 @@ int main(int argc, char **argv) {
     }
 
     // TODO: Avoid loading unnecessary programs
-    err = trace_bpf__load(skel);
+    err = syscomb_bpf__load(skel);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to load BPF object: %s\n", strerror(err));
@@ -392,7 +393,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    err = trace_bpf__attach(skel);
+    err = syscomb_bpf__attach(skel);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to attach BPF programs: %s\n", strerror(err));
@@ -525,7 +526,7 @@ cleanup:
     unpin_links(skel->skeleton);
     free(env.syms);
     free_policy(policy);
-    trace_bpf__destroy(skel);
+    syscomb_bpf__destroy(skel);
 
     return err;
 }

@@ -131,7 +131,7 @@ $(OUTPUT)/%.skel.h: $(OUTPUT)/%.bpf.o | $(OUTPUT) $(BPFTOOL)
 	$(Q)$(BPFTOOL) gen skeleton $< > $@
 
 # Build user-space code
-$(patsubst %,$(OUTPUT)/%.o,$(APPS)): %.o: %.skel.h
+$(patsubst %,$(OUTPUT)/%.o,$(APPS)): %.o: $(OUTPUT)/syscomb.skel.h
 
 $(OUTPUT)/%.o: src/%.c $(wildcard %.h) | $(OUTPUT) $(LIBBLAZESYM_OBJ) $(LIBCJSON_OBJ) $(LIBSECCOMP_OBJ)
 	$(call msg,CC,$@)

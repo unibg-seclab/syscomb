@@ -15,7 +15,7 @@
 #include <bpf/bpf.h>
 #include "bss.h"
 #include "config.h"
-#include "enforce.skel.h"
+#include "syscomb.skel.h"
 #include "pinning.h"
 #include "policy.h"
 #include "probes.h"
@@ -160,7 +160,7 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
     return vfprintf(stderr, format, args);
 }
 
-int attach_enforce_uprobes(struct enforce_bpf* skel, pid_t pid,
+int attach_enforce_uprobes(struct syscomb_bpf* skel, pid_t pid,
                            struct app_policy *policy) {
     int err = 0;
 
@@ -204,7 +204,7 @@ int main(int argc, char **argv) {
         .args_doc = argp_args_doc,
         .doc = argp_program_doc,
     };
-    struct enforce_bpf *skel = NULL;
+    struct syscomb_bpf *skel = NULL;
     int err = 0;
     struct app_policy *policy = NULL;
     uid_t original_uid, original_gid;
@@ -224,7 +224,7 @@ int main(int argc, char **argv) {
 
     libbpf_set_print(libbpf_print_fn);
 
-    skel = enforce_bpf__open_opts(&open_opts);
+    skel = syscomb_bpf__open_opts(&open_opts);
     if (!skel) {
         err = errno;
         fprintf(stderr, "failed to open BPF object: %s\n", strerror(err));
@@ -248,12 +248,15 @@ int main(int argc, char **argv) {
         break;
     }
 
-    // Initialize action and mode of operation
+    // Initialize mode of operation
+    skel->rodata->tracing = false;
+    skel->rodata->is_stacking = (policy->mode == STACKING);
+
+    // Initialize action and error code
     skel->rodata->action = env.action;
     if (env.action == ERRNO) {
         skel->rodata->error_code = env.error_code ? env.error_code : EPERM;
     }
-    skel->rodata->mode = policy->mode;
 
     // Set syscall map size equal to the number of application states
     err = bpf_map__set_max_entries(skel->maps.state_map, policy->nof_states);
@@ -264,7 +267,7 @@ int main(int argc, char **argv) {
     }
 
     // TODO: Avoid loading unnecessary programs
-    err = enforce_bpf__load(skel);
+    err = syscomb_bpf__load(skel);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to load BPF object: %s\n", strerror(err));
@@ -328,10 +331,10 @@ int main(int argc, char **argv) {
         case LOG:
             // Attach logging syscall filter program to the sys_enter tracepoint
             // This is significantly more efficient than using kprobes
-            skel->links.audit_syscall_filter = bpf_program__attach_trace(
-                skel->progs.audit_syscall_filter
+            skel->links.monitor_syscall_event = bpf_program__attach_trace(
+                skel->progs.monitor_syscall_event
             );
-            if (!skel->links.audit_syscall_filter) {
+            if (!skel->links.monitor_syscall_event) {
                 err = errno;
                 fprintf(stderr, "failed to attach program enforcing syscall filters: %s\n",
                         strerror(err));
@@ -449,7 +452,7 @@ int main(int argc, char **argv) {
 
 cleanup:
     unpin_links(skel->skeleton);
-    enforce_bpf__destroy(skel);
+    syscomb_bpf__destroy(skel);
     free_policy(policy);
 
     return err;
