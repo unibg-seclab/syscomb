@@ -8,4 +8,5 @@ ecli
 bootstrap
 .output
 trace
+syscomb
 *.json
