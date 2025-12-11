@@ -16,13 +16,19 @@ Install `gperf` and Linux headers for your kernel version.
     git clone https://github.com/unibg-seclab/syscalls.git
     ```
 
-2. Download third-party libraries
+2. Go inside the repository directory
+
+    ```shell
+    cd syscalls
+    ```
+
+3. Download third-party libraries
 
     ```shell
     git submodule update --init --recursive
     ```
 
-3. Build it
+4. Build it
 
     ```shell
     make
