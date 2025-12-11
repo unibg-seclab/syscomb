@@ -201,10 +201,10 @@ int main(int argc, char** argv) {
 
     // Initialize mode of operation
     skel->rodata->is_tracing = args.tracing;
-    skel->rodata->is_stacking = (args.trace.mode == STACKING);
-
-    if (!args.tracing) {
-        // Initialize action and error code
+    if (args.tracing) {
+        skel->rodata->is_stacking = (args.trace.mode == STACKING);
+    } else {
+        skel->rodata->is_stacking = (policy->mode == STACKING);
         skel->rodata->action = args.enforce.action;
         if (args.enforce.action == ERRNO) {
             skel->rodata->error_code = args.enforce.error_code;
