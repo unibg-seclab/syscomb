@@ -78,6 +78,31 @@ cleanup:
     return err;
 }
 
+int attach_enforce_uprobes(struct syscomb_bpf* skel, pid_t pid,
+                           struct app_policy *policy) {
+    int err = 0;
+
+    if (policy->mode == STACKING) {
+        // Attach uprobe implementing stacking state transition of the
+        // application
+        err = attach_uprobes(skel->progs.trigger_enter_state_transition,
+                             skel->progs.trigger_exit_state_transition,
+                             pid, policy->paths, policy->syms, policy->offsets,
+                             policy->nof_states - 1,
+                             &skel->links.trigger_enter_state_transition,
+                             &skel->links.trigger_exit_state_transition);
+    } else {
+        // Attach uprobe implementing seccomp-like state transition of the
+        // application
+        err = attach_uprobes(skel->progs.trigger_state_transition, NULL, pid,
+                             policy->paths, policy->syms, policy->offsets,
+                             policy->nof_states - 1,
+                             &skel->links.trigger_state_transition, NULL);
+    }
+
+    return err;
+}
+
 static void sig_int(int signo) {
     exiting = 1;
 }
@@ -129,11 +154,22 @@ int main(int argc, char** argv) {
 
     // Parse syscomb arguments and subcommands
     err = argp_parse(&argp, argc, argv, ARGP_IN_ORDER, NULL, &args);
-    if (err)
+    if (err) {
         goto cleanup;
+    }
 
     // Set global verbose variable
     verbose = args.verbose;
+
+    if (!args.tracing) {
+        policy = import_policy(args.enforce.profiles_path);
+        if (!policy) {
+            fprintf(stderr, "Failed to import policy from %s\n",
+                    args.enforce.profiles_path);
+            err = -1;
+            goto cleanup;
+        }
+    }
 
     libbpf_set_print(libbpf_print_fn);
 
@@ -164,11 +200,19 @@ int main(int argc, char** argv) {
     }
 
     // Initialize mode of operation
-    skel->rodata->tracing = true;
+    skel->rodata->is_tracing = args.tracing;
     skel->rodata->is_stacking = (args.trace.mode == STACKING);
 
+    if (!args.tracing) {
+        // Initialize action and error code
+        skel->rodata->action = args.enforce.action;
+        if (args.enforce.action == ERRNO) {
+            skel->rodata->error_code = args.enforce.error_code;
+        }
+    }
+
     // Set syscall map size equal to the number of application states
-    nof_states = args.trace.num_syms + 1 /* root */;
+    nof_states = args.tracing ? args.trace.num_syms + 1 : policy->nof_states;
     err = bpf_map__set_max_entries(skel->maps.state_map, nof_states);
     if (err) {
         err = -err;
@@ -176,7 +220,34 @@ int main(int argc, char** argv) {
         goto cleanup;
     }
 
-    // TODO: Avoid loading unnecessary programs
+    // Avoid automatic loading of unnecessary programs
+
+    if (args.filter_type != COMMAND) {
+        // Disable child process tracing program
+        bpf_program__set_autoload(skel->progs.enable_child_process_tracing, false);
+    }
+
+    if (nof_states == 1 || (args.tracing && args.trace.mode == STACKING) ||
+            (!args.tracing && policy->mode == STACKING)) {
+        // Disable basic state transition program
+        bpf_program__set_autoload(skel->progs.trigger_state_transition, false);
+    }
+
+    if (nof_states == 1 || (args.tracing && args.trace.mode != STACKING) ||
+            (!args.tracing && policy->mode != STACKING)) {
+        // Disable stacking state transition programs
+        bpf_program__set_autoload(skel->progs.trigger_enter_state_transition, false);
+        bpf_program__set_autoload(skel->progs.trigger_exit_state_transition, false);
+    }
+
+    if (args.tracing || (!args.tracing && args.enforce.action == LOG)) {
+        // Disable syscall filter override program
+        bpf_program__set_autoload(skel->progs.override_syscall_filter, false);
+    } else {
+        // Disable syscall monitoring program
+        bpf_program__set_autoload(skel->progs.monitor_syscall_event, false);
+    }
+
     err = syscomb_bpf__load(skel);
     if (err) {
         err = -err;
@@ -184,9 +255,12 @@ int main(int argc, char** argv) {
         goto cleanup;
     }
 
-    // Initialize bitmap-like arrays encoding syscalls for all application
-    // states
-    err = init_empty_states(skel->maps.state_map, nof_states);
+    // Initialize syscalls map
+    if (args.tracing) {
+        err = init_empty_states(skel->maps.state_map, nof_states);
+    } else {
+        err = init_states(skel->maps.state_map, policy);
+    }
     if (err) {
         err = -err;
         goto cleanup;
@@ -207,12 +281,18 @@ int main(int argc, char** argv) {
         }
     }
 
+    // TODO: Merge attach_trace_uprobes and attach_enforce_uprobes functions
+
     // Attach state transition uprobes to all processes
     // Unfortunately this is necessary if we want to support state transitions
     // also on child processes of the inital tracee
-    err = attach_trace_uprobes(skel, -1 /* all pids */, args.trace.syms,
-                               args.trace.num_syms,
-                               (args.trace.mode == STACKING));
+    if (args.tracing) {
+        err = attach_trace_uprobes(skel, -1 /* all pids */, args.trace.syms,
+                                   args.trace.num_syms,
+                                   (args.trace.mode == STACKING));
+    } else {
+        err = attach_enforce_uprobes(skel, -1 /* all pids */, policy);
+    }
     if (err) {
         fprintf(stderr, "failed to attach state transition uprobes\n");
         goto cleanup;
@@ -225,13 +305,25 @@ int main(int argc, char** argv) {
         goto cleanup;
     }
 
+    if (!args.tracing && args.enforce.action != LOG) {
+        // Attach enforce program to error injection functions with proper
+        // cookie settings, ensuring the right mapping between error injection
+        // function and syscall number
+        err = attach_kprobes(skel->progs.override_syscall_filter,
+                                &skel->links.override_syscall_filter);
+        if (err) {
+            fprintf(stderr, "failed to attach program enforcing syscall filters\n");
+            goto cleanup;
+        }
+    }
+
     err = pin_links(skel->skeleton);
     if (err) {
         fprintf(stderr, "failed to pin one of the links\n");
         goto cleanup;
     }
 
-    printf("Tracing...\n");
+    printf("%s...\n", args.tracing ? "Tracing" : "Enforcement");
 
     if (args.filter_type == COMMAND) {
         pid = fork();
@@ -299,7 +391,7 @@ int main(int argc, char** argv) {
         goto cleanup;
     }
 
-    if (args.trace.duration) {
+    if (args.tracing && args.trace.duration) {
         time_end = time(NULL) + args.trace.duration;
     }
 
@@ -320,7 +412,7 @@ int main(int argc, char** argv) {
         // - we attached to the target task and all tracee tasks are terminated
         // - we reach the target duration
         if ((bss.is_attached && !bss.tracee_task_count) ||
-                (args.trace.duration && time(NULL) > time_end)) {
+                (args.tracing && args.trace.duration && time(NULL) > time_end)) {
             exiting = 1;
         }
     }
@@ -330,24 +422,29 @@ int main(int argc, char** argv) {
         kill_and_wait(pid);
     }
 
-    policy = get_policy(args.command_and_args ? args.command_and_args[0] : NULL,
-                        args.trace.mode, args.trace.syms, skel->maps.state_map,
-                        nof_states, args.trace.to_reduce);
-    if (!policy) {
-        err = errno;
-        goto cleanup;
-    }
+    if (args.tracing) {
+        // Export traced policy
+        policy = get_policy(args.command_and_args ? args.command_and_args[0] : NULL,
+                            args.trace.mode, args.trace.syms, skel->maps.state_map,
+                            nof_states, args.trace.to_reduce);
+        if (!policy) {
+            err = errno;
+            goto cleanup;
+        }
 
-    print_policy(policy);
-    if (args.trace.output) {
-        export_policy(policy, args.trace.output);
+        print_policy(policy);
+        if (args.trace.output) {
+            export_policy(policy, args.trace.output);
+        }
     }
 
 cleanup:
     unpin_links(skel->skeleton);
-    free(args.trace.syms);
-    free_policy(policy);
     syscomb_bpf__destroy(skel);
+    free_policy(policy);
+    if (args.trace.syms) {
+        free(args.trace.syms);
+    }
 
     return err;
 }

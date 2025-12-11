@@ -3,15 +3,14 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
+#include "probes.h"
+
 #include <errno.h>
 #include <unistd.h>
 #include <sys/utsname.h>
-#include <bpf/libbpf.h>
-#include <bpf/bpf.h>
 #include <blazesym.h>
 #include "config.h"
 #include "hashmap.h"
-#include "probes.h"
 #include "utils.h"
 
 // Path to the Linux kernel error injection functions

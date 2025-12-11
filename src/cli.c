@@ -1,9 +1,9 @@
 #include "cli.h"
 
-#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include "config.h"
+#include "utils.h"
 
 const char *argp_program_version = "syscomb, version 0.0";
 const char *argp_program_bug_address = "seclab@unibg.it";
@@ -179,6 +179,8 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
     long pid, uid, duration;
     int mode;
 
+    env->tracing = true;
+
     switch (key) {
     case 'd':
         errno = 0;
@@ -297,6 +299,8 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
     int action;
     int error;
     long pid, uid;
+
+    env->tracing = false;
 
     switch (key) {
     case 'a':

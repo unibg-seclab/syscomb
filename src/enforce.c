@@ -249,7 +249,7 @@ int main(int argc, char **argv) {
     }
 
     // Initialize mode of operation
-    skel->rodata->tracing = false;
+    skel->rodata->is_tracing = false;
     skel->rodata->is_stacking = (policy->mode == STACKING);
 
     // Initialize action and error code

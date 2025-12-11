@@ -17,7 +17,7 @@
 #define TS_COMPAT 0x0002 /* 32bit syscall active (64BIT) */
 
 /* Execution mode: tracing vs enforcement, phases vs stacking */
-const volatile bool tracing = true;
+const volatile bool is_tracing = true;
 const volatile bool is_stacking = false;
 
 /* Filtering criteria */
@@ -382,7 +382,7 @@ int trigger_state_transition(struct pt_regs *ctx) {
                     *state_id, next_state_id);
 #endif /* DEBUG */
 
-        if (tracing) {
+        if (is_tracing) {
             err = register_transition(*state_id, next_state_id);
             if (err) {
                 bpf_printk("Error registering application state transition");
@@ -445,7 +445,7 @@ static int push(struct task_struct *task, u32 *head, u32 state_id) {
         if (*head >= MAX_STACK_DEPTH - 1) {
             bpf_printk("Error inserting application state into the stack: the "
                        "stack is full");
-            if (!tracing) {
+            if (!is_tracing) {
                 // This is probably too harsh, but it is better to kill the process
                 // than to let it continue with an inconsistent state stack
                 bpf_send_signal_thread(SIGKILL);
@@ -515,7 +515,7 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
         state_id = item->state_id;
         next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
 
-        if (tracing) {
+        if (is_tracing) {
             err = register_transition(state_id, next_state_id);
             if (err) {
                 bpf_printk("Error registering application state transition");
@@ -558,7 +558,7 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
 
         next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
 
-        if (tracing) {
+        if (is_tracing) {
             err = register_transition(0 /* root state */, next_state_id);
             if (err) {
                 bpf_printk("Error registering application state transition");
@@ -616,7 +616,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
                 // When tracing a child process the application state stack is
                 // complete. So, popping the root state is a critical error
                 bpf_printk("Flow integrity error: exiting root state");
-                if (!tracing) {
+                if (!is_tracing) {
                     bpf_send_signal_thread(SIGKILL);
                 }
                 return 1;
@@ -633,7 +633,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
 
         if (state_id && state_id != bpf_get_attach_cookie(ctx) + 1) {
             bpf_printk("Flow integrity error: application state mismatch");
-            if (!tracing) {
+            if (!is_tracing) {
                 bpf_send_signal_thread(SIGKILL);
             }
             return 1;
@@ -657,7 +657,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
 
         next_state_id = item->state_id;
 
-        if (tracing) {
+        if (is_tracing) {
             err = register_transition(state_id, next_state_id);
             if (err) {
                 bpf_printk("Error registering application state transition");
@@ -695,7 +695,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
                    "state %d (assume going back to 0)",
                    bpf_get_attach_cookie(ctx) + 1);
 
-        if (tracing) {
+        if (is_tracing) {
             err = register_transition(bpf_get_attach_cookie(ctx) + 1, 0);
             if (err) {
                 bpf_printk("Error registering application state transition");
@@ -790,7 +790,7 @@ void BPF_PROG(monitor_syscall_event, struct pt_regs *regs, long syscall_id) {
     if (syscall_id >= NOF_SYSCALLS) {
         bpf_printk("Error invalid syscall number: %ld", syscall_id);
     } else if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS) {
-        if (tracing) {
+        if (is_tracing) {
             syscalls[syscall_id] = true;
         } else if (!syscalls[syscall_id]) {
             bpf_printk("Syscall filter violation: syscall %d", syscall_id);

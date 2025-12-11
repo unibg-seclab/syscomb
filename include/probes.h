@@ -6,6 +6,8 @@
 #ifndef __PROBES_H
 #define __PROBES_H
 
+#include <bpf/libbpf.h>
+
 /*
  * Attach uprobes implementing state transition of the application
 */

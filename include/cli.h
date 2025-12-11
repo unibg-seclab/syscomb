@@ -7,7 +7,9 @@
 #define __CLI_H
 
 #include <argp.h>
+#include <stdint.h>
 #include <stdbool.h>
+#include <bpf/libbpf.h>
 #include <sys/types.h>
 #include "policy.h"
 
@@ -41,8 +43,8 @@ struct cli_args_t {
     struct enforce_cli_args_t enforce;
 };
 
-const char args_doc_global[];
-char doc_global[];
+extern const char args_doc_global[];
+extern char doc_global[];
 error_t parse_global(int key, char* arg, struct argp_state* state);
 
 #endif /* __CLI_H */

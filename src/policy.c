@@ -12,9 +12,8 @@
 #include <bpf/libbpf.h>
 #include <cJSON/cJSON.h>
 #include <seccomp.h>
-#include "config.h"
-#include "utils.h"
 #include "policy.h"
+#include "utils.h"
 
 const char *ACTION_NAMES[] = {
     "log", "kill-process", "kill-thread", "errno", NULL

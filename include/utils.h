@@ -6,7 +6,10 @@
 #ifndef __UTILS_H
 #define __UTILS_H
 
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+#include <sys/types.h>
 
 /*
  * Get absolute binary path (it is up to the callee to free the returned

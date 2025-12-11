@@ -3,21 +3,19 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
+#include "utils.h"
+
 #include <ctype.h>
 #include <elf.h>
 #include <errno.h>
 #include <pwd.h>
 #include <signal.h>
-#include <stdbool.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <sys/types.h>
 #include <sys/wait.h>
 #include "config.h"
-#include "utils.h"
 
 const char *TO_RESTORE[] = {"LOGNAME", "USER"};
 const char *TO_REMOVE[] = {
