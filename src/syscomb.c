@@ -95,11 +95,7 @@ static const char doc_enforce[] =
     "enforce profiles.json -- ls -l     # enforce current command\n"
     "";
 
-// TODO: Take into account a semplification of the exiting procedure
-// avoiding extra static variables
-static char filtering_criteria = 0; // no filtering
 static volatile sig_atomic_t exiting = 0;
-static pid_t pid;
 static bool verbose = false;
 
 struct trace_cli_args_t {
@@ -117,11 +113,14 @@ struct enforce_cli_args_t {
     int error_code;
 };
 
+enum filter_type_t { NONE, PID, TID, UID, COMMAND };
+
 struct cli_args_t {
     pid_t pid;
     pid_t tid;
     uid_t uid;
     char **command_and_args;
+    enum filter_type_t filter_type;
     bool keep_root;
     bool tracing;
     bool verbose;
@@ -253,7 +252,7 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         env->pid = pid;
-        filtering_criteria = 'p';
+        env->filter_type = PID;
         break;
     case 't':
         errno = 0;
@@ -263,7 +262,7 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         env->tid = pid;
-        filtering_criteria = 't';
+        env->filter_type = TID;
         break;
     case 'u':
         errno = 0;
@@ -273,7 +272,7 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         env->uid = uid;
-        filtering_criteria = 'u';
+        env->filter_type = UID;
         break;
     case 's':
         if (!strstr(arg, ":")) {
@@ -317,7 +316,7 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
     case ARGP_KEY_ARG:
         env->command_and_args = &state->argv[state->next - 1];
         state->next = state->argc; /* force argp to stop parsing here */
-        filtering_criteria = 'c';
+        env->filter_type = COMMAND;
         break;
     case ARGP_KEY_END:
         if (env->trace.mode == STACKING && (exists_address(env->trace.syms, env->trace.num_syms) ||
@@ -379,7 +378,7 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         env->pid = pid;
-        filtering_criteria = 'p';
+        env->filter_type = PID;
         break;
     case 't':
         errno = 0;
@@ -389,7 +388,7 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         env->tid = pid;
-        filtering_criteria = 't';
+        env->filter_type = TID;
         break;
     case 'u':
         errno = 0;
@@ -399,7 +398,7 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         env->uid = uid;
-        filtering_criteria = 'u';
+        env->filter_type = UID;
         break;
     case ARGP_KEY_ARG:
         if (!env->enforce.profiles_path) {
@@ -407,7 +406,7 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
         } else {
             env->command_and_args = &state->argv[state->next - 1];
             state->next = state->argc; /* force argp to stop parsing here */
-            filtering_criteria = 'c';
+            env->filter_type = COMMAND;
         }
         break;
     case ARGP_KEY_END:
@@ -481,11 +480,6 @@ cleanup:
 }
 
 static void sig_int(int signo) {
-    if (filtering_criteria == 'c') {
-        // Terminate child process
-        kill_and_wait(pid);
-    }
-
     exiting = 1;
 }
 
@@ -493,12 +487,13 @@ int main(int argc, char** argv) {
     int err;
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     struct syscomb_bpf *skel = NULL;
-    time_t time_end;
     uint32_t nof_states;
-    struct app_policy *policy = NULL;
+    pid_t pid;
     uid_t original_uid, original_gid;
     struct bss bss;
     uint32_t zero = 0;
+    time_t time_end;
+    struct app_policy *policy = NULL;
 
     // Initialize CLI arguments
     struct cli_args_t args = {
@@ -506,6 +501,7 @@ int main(int argc, char** argv) {
         .tid = -1,
         .uid = INVALID_UID,
         .command_and_args = NULL,
+        .filter_type = 0,
         .keep_root = false,
         .tracing = true,
         .verbose = false,
@@ -551,17 +547,17 @@ int main(int argc, char** argv) {
 
     // Initialize filtering options
     // NOTE: Here, we convert user space terminology to kernel space terminology
-    switch (filtering_criteria) {
-    case 'p':
+    switch (args.filter_type) {
+    case PID:
         skel->rodata->targ_tgid = args.pid;
         break;
-    case 't':
+    case TID:
         skel->rodata->targ_pid = args.tid;
         break;
-    case 'u':
+    case UID:
         skel->rodata->targ_uid = args.uid;
         break;
-    case 'c':
+    case COMMAND:
         skel->rodata->is_child_process = args.command_and_args != NULL;
         break;
     }
@@ -595,7 +591,7 @@ int main(int argc, char** argv) {
         goto cleanup;
     }
 
-    if (filtering_criteria == 'c') {
+    if (args.filter_type == COMMAND) {
         // Attach entry point uprobe
         // TODO: Limit attachment to the child process
         err = attach_entry_point_uprobe(
@@ -636,7 +632,7 @@ int main(int argc, char** argv) {
 
     printf("Tracing...\n");
 
-    if (filtering_criteria == 'c') {
+    if (args.filter_type == COMMAND) {
         pid = fork();
         if (pid == -1) {
             err = errno;
@@ -719,24 +715,20 @@ int main(int argc, char** argv) {
             goto cleanup;
         }
 
-        // Terminate tracing when we attached to the target task and all tracee
-        // tasks are terminated
-        if (bss.is_attached && !bss.tracee_task_count) {
-            goto output;
-        }
-
-        // Terminate tracing when we reach the target duration
-        if (args.trace.duration && time(NULL) > time_end) {
-            if (filtering_criteria == 'c') {
-                // Terminate child process
-                kill_and_wait(pid);
-            }
-
-            goto output;
+        // Terminate tracing when:
+        // - we attached to the target task and all tracee tasks are terminated
+        // - we reach the target duration
+        if ((bss.is_attached && !bss.tracee_task_count) ||
+                (args.trace.duration && time(NULL) > time_end)) {
+            exiting = 1;
         }
     }
 
-output:
+    if (args.filter_type == COMMAND) {
+        // Terminate child process
+        kill_and_wait(pid);
+    }
+
     policy = get_policy(args.command_and_args ? args.command_and_args[0] : NULL,
                         args.trace.mode, args.trace.syms, skel->maps.state_map,
                         nof_states, args.trace.to_reduce);
