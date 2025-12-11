@@ -6,15 +6,17 @@
 #ifndef __PINNING_H
 #define __PINNING_H
 
-/*
- * Pin eBPF links of the given BPF object skeleton by avoiding
- * conflict with potential existing pinned programs
- */
-int pin_links(struct bpf_object_skeleton *obj);
+#include "syscomb.skel.h"
 
 /*
- * Unpin eBPF links of the given BPF object skeleton
+ * Pin eBPF links of the given BPF skeleton by avoiding
+ * conflict with potential existing pinned programs
  */
-void unpin_links(struct bpf_object_skeleton *obj);
+int pin_links(struct syscomb_bpf *skel);
+
+/*
+ * Unpin eBPF links of the given BPF skeleton
+ */
+void unpin_links(struct syscomb_bpf *skel);
 
 #endif /*__PINNING_H */

@@ -1,10 +1,12 @@
+#include "pinning.h"
+
 #include <errno.h>
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
-#include <bpf/libbpf.h>
 
-int pin_links(struct bpf_object_skeleton *obj) {
+int pin_links(struct syscomb_bpf *skel) {
+    struct bpf_object_skeleton *obj = skel->skeleton;
     struct bpf_program *prog;
     char *prog_name;
     int suffix;
@@ -13,7 +15,9 @@ int pin_links(struct bpf_object_skeleton *obj) {
     int err;
 
     // Avoid conflict with existing pinned programs
-    prog = *obj->progs[0].prog;
+    // NOTE: We use this specific program because it is always loaded and
+    // attached
+    prog = skel->progs.inherit_state_info;
     prog_name = (char*)bpf_program__name(prog);
     srand(time(NULL));
     do {
@@ -47,7 +51,8 @@ int pin_links(struct bpf_object_skeleton *obj) {
     return 0;
 }
 
-void unpin_links(struct bpf_object_skeleton *obj) {
+void unpin_links(struct syscomb_bpf *skel) {
+    struct bpf_object_skeleton *obj = skel->skeleton;
     struct bpf_link *link;
     int err;
 

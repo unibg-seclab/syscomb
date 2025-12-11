@@ -317,7 +317,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    err = pin_links(skel->skeleton);
+    err = pin_links(skel);
     if (err) {
         fprintf(stderr, "failed to pin one of the links\n");
         goto cleanup;
@@ -439,7 +439,7 @@ int main(int argc, char** argv) {
     }
 
 cleanup:
-    unpin_links(skel->skeleton);
+    unpin_links(skel);
     syscomb_bpf__destroy(skel);
     free_policy(policy);
     if (args.trace.syms) {
