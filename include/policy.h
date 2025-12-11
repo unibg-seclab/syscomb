@@ -6,6 +6,8 @@
 #ifndef __POLICY_H
 #define __POLICY_H
 
+#include <stdint.h>
+#include <bpf/libbpf.h>
 #include "config.h"
 
 /*
