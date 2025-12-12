@@ -2,11 +2,25 @@
 
 #include "ipc.h"
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
+
+static volatile int sockfd = 0;
+static volatile sig_atomic_t stop = 0;
+
+static void INThandler(int signo) {
+    // Close the socket to force accept to terminate, as it is blocking
+    // Also, we may need to call shutdown because only calling close may not
+    // work https://stackoverflow.com/questions/35754754/how-to-terminate-a-socket-accept-blocking
+    shutdown(sockfd, SHUT_RD);
+    close(sockfd);
+    sockfd = 0;
+    stop = 1;
+}
 
 int handle_client(int clienfd, struct ucred *cred) {
     return 0;
@@ -25,7 +39,10 @@ int setup_folders() {
 
 int main() {
     int err = 0;
-    int sockfd = -1;
+    struct sockaddr_un server = {
+        .sun_family = AF_UNIX,
+        .sun_path = SERVER_SOCKET,
+    };
 
     if (setup_folders()) {
         err = errno;
@@ -38,10 +55,11 @@ int main() {
     // would be considered "bound"
     unlink(SERVER_SOCKET);
 
-    struct sockaddr_un server = {
-        .sun_family = AF_UNIX,
-        .sun_path = SERVER_SOCKET,
-    };
+    if (signal(SIGINT, INThandler) == SIG_ERR) {
+        err = errno;
+        perror("failed to set signal handler");
+        goto full_cleanup;
+    }
 
     sockfd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (sockfd < 0) {
@@ -77,11 +95,13 @@ int main() {
 
     printf("Syscomb server waiting for connections.\n");
 
-    while (1) {
+    while (!stop) {
         // We don't need to save information about the client
         // through sockaddr_un, we can get the client's identity through
         // getsockopt and SO_PEERCRED
         int clientfd = accept(sockfd, NULL, NULL);
+        if (stop)
+            break;
         if (clientfd < 0) {
             err = errno;
             perror("Could not accept a connection from a client");
@@ -113,12 +133,15 @@ int main() {
             err = handle_client(clientfd, &clientcred);
 
             // We can close sockfd as the child doesn't need it
+            // Do not remove the file though!
             goto sock_cleanup;
         } else {
             // The parent can close clientfd as it's needed only by the child
             close(clientfd);
         }
     }
+
+    printf("Terminating\n");
 
 full_cleanup:
     unlink(SERVER_SOCKET);
