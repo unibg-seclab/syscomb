@@ -1,0 +1,130 @@
+#define _GNU_SOURCE
+
+#include "ipc.h"
+#include <errno.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+int handle_client(int clienfd, struct ucred *cred) {
+    return 0;
+}
+
+int setup_folders() {
+    int err = 0;
+    struct stat st = { 0 };
+
+    // We can assume /run exists on the system
+    if (stat(SERVER_RUNTIME_FOLDER, &st) == -1)
+        err = mkdir(SERVER_RUNTIME_FOLDER, 0700);
+
+    return err;
+}
+
+int main() {
+    int err = 0;
+    int sockfd = -1;
+
+    if (setup_folders()) {
+        err = errno;
+        perror("Could not create required runtime folder " SERVER_RUNTIME_FOLDER);
+        goto full_cleanup;
+    }
+
+    // Clear eventual existing socket files
+    // bind(2) fails if there is already a file, as the socket
+    // would be considered "bound"
+    unlink(SERVER_SOCKET);
+
+    struct sockaddr_un server = {
+        .sun_family = AF_UNIX,
+        .sun_path = SERVER_SOCKET,
+    };
+
+    sockfd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (sockfd < 0) {
+        err = errno;
+        perror("Could not create socket");
+        goto full_cleanup;
+    }
+
+    // Our socket needs to be world-writable, otherwise
+    // only privileged clients would be able to communicate
+    // with us.
+    // Problem is, by default socket files are created only world-readable.
+    // Consequently, by following https://stackoverflow.com/questions/11781134/change-linux-socket-file-permissions/74329441#74329441
+    // we need to do a couple of tricks with fchmod/chmod
+
+    fchmod(sockfd, S_IRUSR | S_IWUSR);
+    err = bind(sockfd, (struct sockaddr *)&server, sizeof(server));
+    if (err) {
+        err = errno;
+        perror("Could not bind the socket");
+        goto full_cleanup;
+    }
+    chmod(SERVER_SOCKET, 0777);
+
+    // Setup the socket and starts accepting connections.
+
+    err = listen(sockfd, SOMAXCONN);
+    if (err) {
+        err = errno;
+        perror("Could not listen on socket");
+        goto full_cleanup;
+    }
+
+    printf("Syscomb server waiting for connections.\n");
+
+    while (1) {
+        // We don't need to save information about the client
+        // through sockaddr_un, we can get the client's identity through
+        // getsockopt and SO_PEERCRED
+        int clientfd = accept(sockfd, NULL, NULL);
+        if (clientfd < 0) {
+            err = errno;
+            perror("Could not accept a connection from a client");
+            goto full_cleanup;
+        }
+
+        struct ucred clientcred;
+        socklen_t clientcred_len;
+
+        err = getsockopt(clientfd, SOL_SOCKET, SO_PEERCRED, &clientcred, &clientcred_len);
+        if (err < 0) {
+            err = errno;
+            perror("getsockopt");
+            goto full_cleanup;
+        }
+
+        printf("Client connected: pid=%d uid=%u gid=%u\n", clientcred.pid, clientcred.uid, clientcred.gid);
+
+        // Fork to handle the client
+        pid_t pid = fork();
+        if (pid < 0) {
+            err = errno;
+            perror("Failed to fork current process");
+            goto full_cleanup;
+        }
+
+        if (pid == 0) {
+            // Handle the connection as fit
+            err = handle_client(clientfd, &clientcred);
+
+            // We can close sockfd as the child doesn't need it
+            goto sock_cleanup;
+        } else {
+            // The parent can close clientfd as it's needed only by the child
+            close(clientfd);
+        }
+    }
+
+full_cleanup:
+    unlink(SERVER_SOCKET);
+sock_cleanup:
+    if (sockfd)
+        close(sockfd);
+
+    return err;
+}
