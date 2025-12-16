@@ -106,14 +106,14 @@ int main() {
     // Consequently, by following https://stackoverflow.com/questions/11781134/change-linux-socket-file-permissions/74329441#74329441
     // we need to do a couple of tricks with fchmod/chmod
 
-    fchmod(sockfd, S_IRUSR | S_IWUSR);
+    fchmod(sockfd, 0600);
     err = bind(sockfd, (struct sockaddr *)&server, sizeof(server));
     if (err) {
         err = errno;
         perror("Could not bind the socket");
         goto full_cleanup;
     }
-    chmod(SERVER_SOCKET, 0777);
+    chmod(SERVER_SOCKET, 0666);
 
     // Setup the socket and starts accepting connections.
 
