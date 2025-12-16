@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -22,8 +23,36 @@ static void INThandler(int signo) {
     stop = 1;
 }
 
-int handle_client(int clienfd, struct ucred *cred) {
-    return 0;
+int handle_client(int clientfd, struct ucred *cred) {
+    int err = 0;
+
+    void *out;
+
+    enum packet_type type;
+
+    recv_packet(clientfd, &out, &type);
+
+    struct packet_trace_pid *packet = (struct packet_trace_pid *)out;
+
+    printf("PID:       %d\n", packet->pid);
+    printf("Keep root: %d\n", packet->keep_root);
+    printf("Duration:  %ld\n", packet->duration);
+    printf("Num syms:  %zu\n", packet->num_syms);
+    for (int i = 0; i < packet->num_syms; i++) {
+        printf("  %s\n", packet->syms[i]);
+    }
+    printf("Output:    %s\n", packet->output);
+
+    for (int i = 0; i < packet->num_syms; i++) {
+        free(packet->syms[i]);
+    }
+    free(packet->syms);
+    free(packet->output);
+    free(packet);
+
+    printf("Done!\n");
+
+    return err;
 }
 
 int setup_folders() {
@@ -33,6 +62,8 @@ int setup_folders() {
     // We can assume /run exists on the system
     if (stat(SERVER_RUNTIME_FOLDER, &st) == -1)
         err = mkdir(SERVER_RUNTIME_FOLDER, 0700);
+
+    chmod(SERVER_RUNTIME_FOLDER, 0755);
 
     return err;
 }
