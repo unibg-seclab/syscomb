@@ -32,22 +32,21 @@ int handle_client(int clientfd, struct ucred *cred) {
 
     recv_packet(clientfd, &out, &type);
 
-    struct packet_trace_pid *packet = (struct packet_trace_pid *)out;
+    struct cli_args_t *packet = (struct cli_args_t *)out;
 
     printf("PID:       %d\n", packet->pid);
     printf("Keep root: %d\n", packet->keep_root);
-    printf("Duration:  %ld\n", packet->duration);
-    printf("Num syms:  %zu\n", packet->num_syms);
-    for (int i = 0; i < packet->num_syms; i++) {
-        printf("  %s\n", packet->syms[i]);
+    printf("Duration:  %ld\n", packet->trace.duration);
+    printf("Num syms:  %zu\n", packet->trace.num_syms);
+    for (int i = 0; i < packet->trace.num_syms; i++) {
+        printf("  %s\n", packet->trace.syms[i]);
     }
-    printf("Output:    %s\n", packet->output);
-
-    for (int i = 0; i < packet->num_syms; i++) {
-        free(packet->syms[i]);
+    printf("Output:    %s\n", packet->trace.output);
+    for (int i = 0; i < packet->trace.num_syms; i++) {
+        free(packet->trace.syms[i]);
     }
-    free(packet->syms);
-    free(packet->output);
+    free(packet->trace.syms);
+    free(packet->trace.output);
     free(packet);
 
     printf("Done!\n");

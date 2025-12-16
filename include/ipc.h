@@ -12,6 +12,7 @@
 #define SERVER_SOCKET "/run/syscomb/server.sock"
 
 // Should be large enough for all messages
+// TODO: Fix buffer size to accomodate any valid packet
 #define BUFFER_SIZE 8192
 
 // Generic structure of a packet
@@ -25,29 +26,11 @@
 
 enum packet_type {
     PCK_ACK,
-    PCK_TRACE_PID,
-    PCK_TRACE_TID,
-    PCK_TRACE_UID,
-    PCK_TRACE_CMD,
+    PCK_CLI_ARGS,
 };
 
-struct packet_trace_pid {
-    pid_t pid;
-    bool keep_root;
-    long duration;
-    size_t num_syms;
-    char **syms;
-    char *output;
-    // enum mode mode;
-    // bool reduce;
-};
-struct packet_trace_tid {};
-struct packet_trace_uid {};
-struct packet_trace_cmd {};
-
-char *encode_packet_trace_pid(char *buffer, struct packet_trace_pid *packet);
-char *decode_packet_trace_pid(char *buffer, struct packet_trace_pid *packet);
-char *decode_uint32(char *buffer, uint32_t *value);
+char *encode_packet_cli_args(char *buffer, struct cli_args_t *packet);
+char *decode_packet_cli_args(char *buffer, struct cli_args_t *packet);
 
 // Receives a generic packet on `sockfd`.
 // It writes into `packet_type` what structure `packet` is.

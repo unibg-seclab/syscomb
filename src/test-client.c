@@ -34,41 +34,45 @@ int main(int argc, char **argv) {
     char buffer[BUFFER_SIZE];
     size_t size = 0;
 
-    struct packet_trace_pid packet = {
+    struct cli_args_t packet = {
+        .filter_type = PID,
         .pid = getpid(),
         .keep_root = false,
-        .duration = 0,
-        .num_syms = 2,
-        .syms = NULL,
-        .output = "randomfile.json",
+        .tracing = true,
+        .trace = {
+            .duration = 0,
+            .num_syms = 2,
+            .syms = NULL,
+            .output = "randomfile.json",
+            .mode = SECCOMP,
+            .to_reduce = false,
+        },
     };
-    packet.syms = calloc(packet.num_syms, sizeof(char *));
+
+    packet.trace.syms = calloc(packet.trace.num_syms, sizeof(char *));
 
     char *s;
     size_t len;
 
     s = "hello";
     len = strlen(s);
-    packet.syms[0] = malloc(len + 1);
-    bzero(packet.syms[0], len + 1);
-    strcpy(packet.syms[0], s);
+    packet.trace.syms[0] = malloc(len + 1);
+    strcpy(packet.trace.syms[0], s);
 
     s = "secon:123";
     len = strlen(s);
-    packet.syms[1] = malloc(len + 1);
-    bzero(packet.syms[1], len + 1);
-    strcpy(packet.syms[1], s);
+    packet.trace.syms[1] = malloc(len + 1);
+    strcpy(packet.trace.syms[1], s);
 
     printf("PID:       %d\n", packet.pid);
     printf("Keep root: %d\n", packet.keep_root);
-    printf("Duration:  %ld\n", packet.duration);
-    printf("Num syms:  %zu\n", packet.num_syms);
-    for (int i = 0; i < packet.num_syms; i++) {
-        printf("  %s\n", packet.syms[i]);
+    printf("Duration:  %ld\n", packet.trace.duration);
+    printf("Num syms:  %zu\n", packet.trace.num_syms);
+    for (int i = 0; i < packet.trace.num_syms; i++) {
+        printf("  %s\n", packet.trace.syms[i]);
     }
-    printf("Output:    %s\n", packet.output);
-
-    char *p = encode_packet_trace_pid(buffer, &packet);
+    printf("Output:    %s\n", packet.trace.output);
+    char *p = encode_packet_cli_args(buffer, &packet);
     size = p - buffer;
 
     ssize_t n = write(sockfd, buffer, size);
@@ -80,7 +84,8 @@ int main(int argc, char **argv) {
 cleanup:
     if (sockfd)
         close(sockfd);
-    free(packet.syms[1]);
-    free(packet.syms);
+    free(packet.trace.syms[0]);
+    free(packet.trace.syms[1]);
+    free(packet.trace.syms);
     return err;
 }

@@ -84,73 +84,166 @@ char *encode_str(char *buffer, char *str) {
     uint32_t len = strlen(str);
     buffer = encode_uint32(buffer, len);
     strncpy(buffer, str, len);
-    return buffer + len;
+    buffer[len + 1] = '\0';
+    return buffer + len + 1;
 }
 
 // Decode a generic string `str` from `buffer`.
 // Returns the new buffer address.
 // We assume that `str` has already been initialized to a large-enough size,
 // and then we communicate `len` to the caller to have the correct length.
+// FIX: We cannot make this assumption, since the server has to function even if
+// a client sends malicous packets
 char *decode_str(char *buffer, char *str, uint32_t *len) {
     buffer = decode_uint32(buffer, len);
     strncpy(str, buffer, *len);
-    return buffer + *len;
+    str[*len + 1] = '\0';
+    return buffer + *len + 1;
 }
 
 // ---------- Receiving and sending actual packets
 
-char *encode_packet_trace_pid(char *buffer, struct packet_trace_pid *packet) {
-    buffer = encode_uint32(buffer, (uint32_t)PCK_TRACE_PID);
+char *encode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
+    buffer = encode_uint32(buffer, (uint32_t)PCK_CLI_ARGS);
 
-    buffer = encode_uint32(buffer, (uint32_t)packet->pid);
-    buffer = encode_bool(buffer, packet->keep_root);
-    buffer = encode_uint32(buffer, (uint32_t)packet->duration);
-    buffer = encode_uint32(buffer, (uint32_t)packet->num_syms);
-
-    for (size_t i = 0; i < packet->num_syms; i++) {
-        buffer = encode_str(buffer, packet->syms[i]);
+    // Encode filtering information
+    buffer = encode_uint32(buffer, (uint32_t)packet->filter_type);
+    switch (packet->filter_type) {
+    case NONE:
+        // Nothing to encode
+        break;
+    case PID:
+        buffer = encode_uint32(buffer, (uint32_t)packet->pid);
+        break;
+    case TID:
+        buffer = encode_uint32(buffer, (uint32_t)packet->tid);
+        break;
+    case UID:
+        buffer = encode_uint32(buffer, (uint32_t)packet->uid);
+        break;
+    case COMMAND:
+        size_t argv = 0;
+        if (packet->command_and_args) {
+            while (packet->command_and_args[argv] != NULL) {
+                argv++;
+            }
+        }
+        buffer = encode_uint32(buffer, (uint32_t)argv);
+        for (size_t i = 0; i < argv; i++) {
+            buffer = encode_str(buffer, packet->command_and_args[i]);
+        }
+        break;
     }
 
-    buffer = encode_str(buffer, packet->output);
+    buffer = encode_bool(buffer, packet->keep_root);
+    buffer = encode_bool(buffer, packet->tracing);
+    // Skipping verbose (it only regulates the client's output)
+
+    if (packet->tracing) {
+        // Encode tracing information
+        buffer = encode_uint32(buffer, (uint32_t)packet->trace.duration);
+        buffer = encode_uint32(buffer, (uint32_t)packet->trace.num_syms);
+        for (size_t i = 0; i < packet->trace.num_syms; i++) {
+            buffer = encode_str(buffer, packet->trace.syms[i]);
+        }
+        buffer = encode_str(buffer, packet->trace.output);
+        buffer = encode_uint32(buffer, (uint32_t)packet->trace.mode);
+        buffer = encode_bool(buffer, packet->trace.to_reduce);
+    } else {
+        // Encode enforce information
+        buffer = encode_str(buffer, packet->enforce.profiles_path);
+        buffer = encode_uint32(buffer, (uint32_t)packet->enforce.action);
+        buffer = encode_uint32(buffer, (uint32_t)packet->enforce.error_code);
+    }
 
     return buffer;
 }
 
-char *decode_packet_trace_pid(char *buffer, struct packet_trace_pid *packet) {
-    // char *output;
-    // enum mode mode;
-    // bool reduce;
-
+// TODO: Fix buffer consumption to avoid overflows
+// TODO: Fix memory leaks
+char *decode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
     uint32_t len;
 
-    uint32_t pid;
-    buffer = decode_uint32(buffer, &pid);
-    packet->pid = (pid_t)pid;
+    // Decode filtering information
+    uint32_t filter_type;
+    buffer = decode_uint32(buffer, &filter_type);
+    packet->filter_type = (enum filter_type_t)filter_type;
 
-    buffer = decode_bool(buffer, &packet->keep_root);
-
-    uint32_t duration;
-    buffer = decode_uint32(buffer, &duration);
-    packet->duration = (long)duration;
-
-    uint32_t num_syms;
-    buffer = decode_uint32(buffer, &num_syms);
-    packet->num_syms = (size_t)num_syms;
-
-    packet->syms = calloc(packet->num_syms, sizeof(*(packet->syms)));
-    for (size_t i = 0; i < packet->num_syms; i++) {
-        packet->syms[i] = malloc(BUFFER_SIZE);
-        bzero(packet->syms[i], BUFFER_SIZE);
-
-        buffer = decode_str(buffer, packet->syms[i], &len);
-        packet->syms[i] = realloc(packet->syms[i], len + 1);
+    switch (packet->filter_type) {
+    case NONE:
+        // Nothing to decode
+        break;
+    case PID:
+        uint32_t pid;
+        buffer = decode_uint32(buffer, &pid);
+        packet->pid = (pid_t)pid;
+        break;
+    case TID:
+        uint32_t tid;
+        buffer = decode_uint32(buffer, &tid);
+        packet->tid = (pid_t)tid;
+        break;
+    case UID:
+        uint32_t uid;
+        buffer = decode_uint32(buffer, &uid);
+        packet->uid = (uid_t)uid;
+        break;
+    case COMMAND:
+        uint32_t argv;
+        buffer = decode_uint32(buffer, &argv);
+        packet->command_and_args = calloc(argv + 1, sizeof(char *));
+        for (size_t i = 0; i < argv; i++) {
+            packet->command_and_args[i] = malloc(BUFFER_SIZE);
+            buffer = decode_str(buffer, packet->command_and_args[i], &len);
+            packet->command_and_args[i] = realloc(packet->command_and_args[i], len + 1);
+        }
+        packet->command_and_args[argv] = NULL;
+        break;
     }
 
-    packet->output = malloc(BUFFER_SIZE);
-    bzero(packet->output, BUFFER_SIZE);
-    buffer = decode_str(buffer, packet->output, &len);
+    buffer = decode_bool(buffer, &packet->keep_root);
+    buffer = decode_bool(buffer, &packet->tracing);
 
-    packet->output = realloc(packet->output, len + 1);
+    if (packet->tracing) {
+        // Decode tracing information
+        uint32_t duration;
+        buffer = decode_uint32(buffer, &duration);
+        packet->trace.duration = (long)duration;
+
+        uint32_t num_syms;
+        buffer = decode_uint32(buffer, &num_syms);
+        packet->trace.num_syms = (size_t)num_syms;
+
+        packet->trace.syms = calloc(packet->trace.num_syms, sizeof(char *));
+        for (size_t i = 0; i < packet->trace.num_syms; i++) {
+            packet->trace.syms[i] = malloc(BUFFER_SIZE);
+            buffer = decode_str(buffer, packet->trace.syms[i], &len);
+            packet->trace.syms[i] = realloc(packet->trace.syms[i], len + 1);
+        }
+
+        packet->trace.output = malloc(BUFFER_SIZE);
+        buffer = decode_str(buffer, packet->trace.output, &len);
+        packet->trace.output = realloc(packet->trace.output, len + 1);
+
+        uint32_t mode;
+        buffer = decode_uint32(buffer, &mode);
+        packet->trace.mode = (enum mode)mode;
+
+        buffer = decode_bool(buffer, &packet->trace.to_reduce);
+    } else {
+        // Decode enforce information
+        packet->enforce.profiles_path = malloc(BUFFER_SIZE);
+        buffer = decode_str(buffer, packet->enforce.profiles_path, &len);
+        packet->enforce.profiles_path = realloc(packet->enforce.profiles_path, len + 1);
+
+        uint32_t action;
+        buffer = decode_uint32(buffer, &action);
+        packet->enforce.action = (enum action)action;
+
+        uint32_t error_code;
+        buffer = decode_uint32(buffer, &error_code);
+        packet->enforce.error_code = (int)error_code;
+    }
 
     return buffer;
 }
@@ -177,9 +270,9 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
     case PCK_ACK:
         printf("Received an ACK. Ignoring.\n");
         break;
-    case PCK_TRACE_PID:
-        *packet = malloc(sizeof(struct packet_trace_pid));
-        decode_packet_trace_pid(p, (struct packet_trace_pid *)*packet);
+    case PCK_CLI_ARGS:
+        *packet = malloc(sizeof(struct cli_args_t));
+        decode_packet_cli_args(p, (struct cli_args_t *)*packet);
         break;
     default:
         fprintf(stderr, "Unrecognized message: packet type = %d\n", header);

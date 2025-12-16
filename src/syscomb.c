@@ -194,6 +194,12 @@ int main(int argc, char** argv) {
         break;
     case COMMAND:
         skel->rodata->is_child_process = args.command_and_args != NULL;
+
+        for (int i = 0; args.command_and_args[i] != NULL; i++) {
+            // Just for debugging purposes
+            printf("Command and args[%d]: %s\n", i, args.command_and_args[i]);
+        }
+
         break;
     default:
         break;
