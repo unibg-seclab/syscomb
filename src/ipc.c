@@ -26,8 +26,8 @@ char *encode_uint32(char *buffer, uint32_t value) {
 }
 // Decode a 32-bit unsigned integer from `buffer` into `value`.
 // Returns the new buffer address.
-char *decode_uint32(char *buffer, uint32_t *value, uint32_t max) {
-    if (!buffer) return NULL;
+char *decode_uint32(char *buffer, char *buffer_end, uint32_t *value, uint32_t max) {
+    if (!buffer || buffer_end < buffer + sizeof(uint32_t)) return NULL;
     *value = ntohl(*(uint32_t *)buffer);
     return (*value <= max ? buffer + sizeof(*value) : NULL);
 }
@@ -40,8 +40,8 @@ char *encode_uint16(char *buffer, uint16_t value) {
 }
 // Decode a 16-bit unsigned integer from `buffer` into `value`.
 // Returns the new buffer address.
-char *decode_uint16(char *buffer, uint16_t *value, uint16_t max) {
-    if (!buffer) return NULL;
+char *decode_uint16(char *buffer, char *buffer_end, uint16_t *value, uint16_t max) {
+    if (!buffer || buffer_end < buffer + sizeof(uint16_t)) return NULL;
     *value = ntohs(*(uint16_t *)buffer);
     return (*value < max ? buffer + sizeof(*value) : NULL);
 }
@@ -54,8 +54,8 @@ char *encode_char(char *buffer, char value) {
 }
 // Decodes a `char` as a single-byte.
 // Returns the new buffer address.
-char *decode_char(char *buffer, char *value) {
-    if (!buffer) return NULL;
+char *decode_char(char *buffer, char *buffer_end, char *value) {
+    if (!buffer || buffer_end < buffer + sizeof(char)) return NULL;
     *value = *buffer;
     return buffer + sizeof(*value);
 }
@@ -67,9 +67,8 @@ char *encode_bool(char *buffer, bool value) {
 }
 // Decodes a `bool` as a single-byte.
 // Returns the new buffer address.
-char *decode_bool(char *buffer, bool *value) {
-    if (!buffer) return NULL;
-    return decode_char(buffer, (char *)value);
+char *decode_bool(char *buffer, char *buffer_end, bool *value) {
+    return decode_char(buffer, buffer_end, (char *)value);
 }
 
 // ---------- Encoding and decoding of strings
@@ -90,10 +89,10 @@ char *encode_str(char *buffer, char *str) {
 // terminating null byte).
 // Returns the new buffer address, and `len` is updated to the actual length of
 // the string (including the terminating null byte).
-char *decode_str(char *buffer, char *str, uint32_t *len) {
-    if (!buffer) return NULL;
-    buffer = decode_uint32(buffer, len, (*len)--);
-    if (!buffer) return NULL;
+char *decode_str(char *buffer, char *buffer_end, char *str, uint32_t *len) {
+    buffer = decode_uint32(buffer, buffer_end, len, (*len)--);
+
+    if (!buffer || buffer_end < buffer + *len) return NULL;
     strncpy(str, buffer, *len);
     str[*len] = '\0';
     return buffer + (*len)++;
@@ -101,10 +100,11 @@ char *decode_str(char *buffer, char *str, uint32_t *len) {
 
 // Fit memory allocation of the decoded string `str` without exceeding maximum
 // length `len`.
-char *alloc_decode_str(char *buffer, uint32_t len, char **str) {
+char *alloc_decode_str(char *buffer, char *buffer_end, uint32_t len,
+                       char **str) {
     *str = malloc(len);
     uint32_t actual_len = len;
-    buffer = decode_str(buffer, *str, &actual_len);
+    buffer = decode_str(buffer, buffer_end, *str, &actual_len);
     if (buffer) *str = realloc(*str, actual_len);
     return buffer;
 }
@@ -177,6 +177,8 @@ char *encode_packet_task_args(char *buffer, struct cli_args_t *packet) {
 }
 
 int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
+    char * buffer, *buffer_end;
+
     // Read and decode packet size
     uint32_t pkt_size;
     ssize_t n = read(sockfd, &pkt_size, sizeof(pkt_size));
@@ -184,25 +186,26 @@ int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
         perror("Could not read packet size");
         return 1;
     }
-    if (!decode_uint32((char *)&pkt_size, &pkt_size, BUFFER_SIZE)) {
+    buffer = (char *)&pkt_size;
+    buffer_end = buffer + sizeof(pkt_size);
+    if (!decode_uint32(buffer, buffer_end, &pkt_size, BUFFER_SIZE)) {
         fprintf(stderr, "Packet size exceeds maximum buffer size\n");
         return 1;
     }
 
     // Read entire packet
-    char *orig_buffer, *buffer;
+    char *orig_buffer;
     orig_buffer = buffer = malloc(pkt_size);
+    buffer_end = orig_buffer + pkt_size;
     n = read(sockfd, buffer, pkt_size);
     if (n < 0) {
         perror("Could not read packet");
         return 1;
     }
 
-    // TODO: Ensure we do not decode beyond buffer size
-
     // Decode filtering information
     uint32_t filter_type;
-    buffer = decode_uint32(buffer, &filter_type, COMMAND);
+    buffer = decode_uint32(buffer, buffer_end, &filter_type, COMMAND);
     packet->filter_type = (enum filter_type_t)filter_type;
 
     switch (packet->filter_type) {
@@ -211,55 +214,56 @@ int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
         break;
     case PID:
     case TID:
-        buffer = decode_uint32(buffer, &packet->id, INT32_MAX);
+        buffer = decode_uint32(buffer, buffer_end, &packet->id, INT32_MAX);
         break;
     case UID:
-        buffer = decode_uint32(buffer, &packet->id, UINT32_MAX);
+        buffer = decode_uint32(buffer, buffer_end, &packet->id, UINT32_MAX);
         break;
     case COMMAND:
         uint32_t argv;
-        buffer = decode_uint32(buffer, &argv, MAX_ARGS);
+        buffer = decode_uint32(buffer, buffer_end, &argv, MAX_ARGS);
         packet->command_and_args = calloc(argv + 1, sizeof(char *));
         for (size_t i = 0; i < argv; i++) {
-            buffer = alloc_decode_str(buffer, PATH_MAX,
+            buffer = alloc_decode_str(buffer, buffer_end, PATH_MAX,
                                       &packet->command_and_args[i]);
         }
         packet->command_and_args[argv] = NULL;
         break;
     }
 
-    buffer = decode_bool(buffer, &packet->keep_root);
-    buffer = decode_bool(buffer, &packet->tracing);
+    buffer = decode_bool(buffer, buffer_end, &packet->keep_root);
+    buffer = decode_bool(buffer, buffer_end, &packet->tracing);
 
     if (packet->tracing) {
         // Decode tracing information
         packet->trace = malloc(sizeof(struct trace_args_t));
 
         uint32_t mode;
-        buffer = decode_uint32(buffer, &mode, STACKING);
+        buffer = decode_uint32(buffer, buffer_end, &mode, STACKING);
         packet->trace->mode = (enum mode)mode;
 
         uint32_t num_syms;
-        buffer = decode_uint32(buffer, &num_syms, MAX_STATES);
+        buffer = decode_uint32(buffer, buffer_end, &num_syms, MAX_STATES);
         packet->trace->num_syms = (size_t)num_syms;
         packet->trace->syms = calloc(packet->trace->num_syms, sizeof(char *));
         for (size_t i = 0; i < packet->trace->num_syms; i++) {
-            buffer = alloc_decode_str(buffer, PATH_MAX, &packet->trace->syms[i]);
+            buffer = alloc_decode_str(buffer, buffer_end, PATH_MAX,
+                                      &packet->trace->syms[i]);
         }
 
         uint32_t duration;
-        buffer = decode_uint32(buffer, &duration, UINT32_MAX);
+        buffer = decode_uint32(buffer, buffer_end, &duration, UINT32_MAX);
         packet->trace->duration = (long)duration;
 
-        buffer = decode_bool(buffer, &packet->trace->to_reduce);
+        buffer = decode_bool(buffer, buffer_end, &packet->trace->to_reduce);
     } else {
         // Decode enforce information
         uint32_t action;
-        buffer = decode_uint32(buffer, &action, ERRNO);
+        buffer = decode_uint32(buffer, buffer_end, &action, ERRNO);
         packet->enforce->action = (enum action)action;
 
         uint32_t error_code;
-        buffer = decode_uint32(buffer, &error_code, INT32_MAX);
+        buffer = decode_uint32(buffer, buffer_end, &error_code, INT32_MAX);
         packet->enforce->error_code = (int)error_code;
 
         // TODO: Decode syscall profiles
@@ -299,7 +303,7 @@ void free_task_args(struct task_args_t *packet) {
 
 int recv_packet(int sockfd, void **packet, enum packet_type *type) {
     int err;
-    uint32_t buffer;
+    char buffer[sizeof(uint32_t)];
 
     ssize_t n = read(sockfd, &buffer, sizeof(buffer));
     if (n < 0) {
@@ -307,7 +311,7 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
         return 1;
     }
 
-    decode_uint32((char *)&buffer, type, PCK_TASK_ARGS);
+    decode_uint32(buffer, buffer + sizeof(buffer), type, PCK_TASK_ARGS);
     printf("Packet type: %d\n", *type);
 
     switch (*type) {
