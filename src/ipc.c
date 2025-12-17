@@ -9,6 +9,14 @@
 #include <strings.h>
 #include <unistd.h>
 
+// Returns `NULL` if the next position of `buffer` would be invalid.
+char *nextbuf(char *buffer, char *buffer_end, size_t size) {
+    char *next = buffer + size;
+    if (buffer == NULL || next >= buffer_end)
+        return NULL;
+    return next;
+}
+
 // Note that, when we send integers, we have to convert between host and network
 // order to use the socket correctly (ntohl and htonl), because people could
 // not agree on one byte order when things got developed.
@@ -28,11 +36,12 @@ char *encode_uint32(char *buffer, uint32_t value) {
 // Returns the new buffer address.
 // Returns `NULL` if `value` is greater than `max`, or if the next buffer address would be invalid.
 char *decode_uint32(char *buffer, char *buffer_end, uint32_t *value, uint32_t max) {
-    if (!buffer || buffer_end < buffer + sizeof(uint32_t))
+    char *next = nextbuf(buffer, buffer_end, sizeof(*value));
+    if (next == NULL)
         return NULL;
 
     *value = ntohl(*(uint32_t *)buffer);
-    return (*value <= max ? buffer + sizeof(*value) : NULL);
+    return (*value <= max ? next : NULL);
 }
 
 // Encode a 16-bit unsigned integer `value` to `buffer`.
@@ -45,11 +54,12 @@ char *encode_uint16(char *buffer, uint16_t value) {
 // Returns the new buffer address.
 // Returns `NULL` if `value` is greater than `max`, or if the next buffer address would be invalid.
 char *decode_uint16(char *buffer, char *buffer_end, uint16_t *value, uint16_t max) {
-    if (!buffer || buffer_end < buffer + sizeof(uint16_t))
+    char *next = nextbuf(buffer, buffer_end, sizeof(*value));
+    if (next == NULL)
         return NULL;
 
     *value = ntohs(*(uint16_t *)buffer);
-    return (*value <= max ? buffer + sizeof(*value) : NULL);
+    return (*value <= max ? next : NULL);
 }
 
 // Encodes a `char` as a single-byte.
@@ -62,11 +72,12 @@ char *encode_char(char *buffer, char value) {
 // Returns the new buffer address.
 // Returns `NULL` if the next buffer address would be invalid.
 char *decode_char(char *buffer, char *buffer_end, char *value) {
-    if (!buffer || buffer_end < buffer + sizeof(char))
+    char *next = nextbuf(buffer, buffer_end, sizeof(*value));
+    if (next == NULL)
         return NULL;
 
     *value = *buffer;
-    return buffer + sizeof(*value);
+    return next;
 }
 
 // Encodes a `bool` as a single-byte.
