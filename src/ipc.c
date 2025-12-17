@@ -111,8 +111,11 @@ char *alloc_decode_str(char *buffer, uint32_t len, char **str) {
 
 // ---------- Receiving and sending actual packets
 
-char *encode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
-    buffer = encode_uint32(buffer, (uint32_t)PCK_CLI_ARGS);
+char *encode_packet_task_args(char *buffer, struct cli_args_t *packet) {
+    size_t argv = 0;
+
+    // Encode packet type
+    buffer = encode_uint32(buffer, (uint32_t)PCK_TASK_ARGS);
 
     // Leave 4 bytes for the packet size
     char *size_ptr = buffer;
@@ -134,7 +137,6 @@ char *encode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
         buffer = encode_uint32(buffer, (uint32_t)packet->uid);
         break;
     case COMMAND:
-        size_t argv = 0;
         if (packet->command_and_args) {
             while (packet->command_and_args[argv] != NULL) {
                 argv++;
@@ -153,19 +155,18 @@ char *encode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
 
     if (packet->tracing) {
         // Encode tracing information
-        buffer = encode_uint32(buffer, (uint32_t)packet->trace.duration);
+        buffer = encode_uint32(buffer, (uint32_t)packet->trace.mode);
         buffer = encode_uint32(buffer, (uint32_t)packet->trace.num_syms);
         for (size_t i = 0; i < packet->trace.num_syms; i++) {
             buffer = encode_str(buffer, packet->trace.syms[i]);
         }
-        buffer = encode_str(buffer, packet->trace.output);
-        buffer = encode_uint32(buffer, (uint32_t)packet->trace.mode);
+        buffer = encode_uint32(buffer, (uint32_t)packet->trace.duration);
         buffer = encode_bool(buffer, packet->trace.to_reduce);
     } else {
         // Encode enforce information
-        buffer = encode_str(buffer, packet->enforce.profiles_path);
         buffer = encode_uint32(buffer, (uint32_t)packet->enforce.action);
         buffer = encode_uint32(buffer, (uint32_t)packet->enforce.error_code);
+        // TODO: Encode syscall profiles
     }
 
     // Now we can write the packet size
@@ -175,20 +176,20 @@ char *encode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
     return buffer;
 }
 
-// TODO: Fix memory leaks
-int decode_packet_cli_args(int sockfd, struct cli_args_t *packet) {
+int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
+    // Read and decode packet size
     uint32_t pkt_size;
     ssize_t n = read(sockfd, &pkt_size, sizeof(pkt_size));
     if (n < 0) {
         perror("Could not read packet size");
         return 1;
     }
-
     if (!decode_uint32((char *)&pkt_size, &pkt_size, BUFFER_SIZE)) {
         fprintf(stderr, "Packet size exceeds maximum buffer size\n");
         return 1;
     }
 
+    // Read entire packet
     char *orig_buffer, *buffer;
     orig_buffer = buffer = malloc(pkt_size);
     n = read(sockfd, buffer, pkt_size);
@@ -209,19 +210,11 @@ int decode_packet_cli_args(int sockfd, struct cli_args_t *packet) {
         // Nothing to decode
         break;
     case PID:
-        uint32_t pid;
-        buffer = decode_uint32(buffer, &pid, INT32_MAX);
-        packet->pid = (pid_t)pid;
-        break;
     case TID:
-        uint32_t tid;
-        buffer = decode_uint32(buffer, &tid, INT32_MAX);
-        packet->tid = (pid_t)tid;
+        buffer = decode_uint32(buffer, &packet->id, INT32_MAX);
         break;
     case UID:
-        uint32_t uid;
-        buffer = decode_uint32(buffer, &uid, UINT32_MAX);
-        packet->uid = (uid_t)uid;
+        buffer = decode_uint32(buffer, &packet->id, UINT32_MAX);
         break;
     case COMMAND:
         uint32_t argv;
@@ -240,42 +233,68 @@ int decode_packet_cli_args(int sockfd, struct cli_args_t *packet) {
 
     if (packet->tracing) {
         // Decode tracing information
-        uint32_t duration;
-        buffer = decode_uint32(buffer, &duration, UINT32_MAX);
-        packet->trace.duration = (long)duration;
-
-        uint32_t num_syms;
-        buffer = decode_uint32(buffer, &num_syms, MAX_STATES);
-        packet->trace.num_syms = (size_t)num_syms;
-
-        packet->trace.syms = calloc(packet->trace.num_syms, sizeof(char *));
-        for (size_t i = 0; i < packet->trace.num_syms; i++) {
-            buffer = alloc_decode_str(buffer, PATH_MAX, &packet->trace.syms[i]);
-        }
-
-        buffer = alloc_decode_str(buffer, PATH_MAX, &packet->trace.output);
+        packet->trace = malloc(sizeof(struct trace_args_t));
 
         uint32_t mode;
         buffer = decode_uint32(buffer, &mode, STACKING);
-        packet->trace.mode = (enum mode)mode;
+        packet->trace->mode = (enum mode)mode;
 
-        buffer = decode_bool(buffer, &packet->trace.to_reduce);
+        uint32_t num_syms;
+        buffer = decode_uint32(buffer, &num_syms, MAX_STATES);
+        packet->trace->num_syms = (size_t)num_syms;
+        packet->trace->syms = calloc(packet->trace->num_syms, sizeof(char *));
+        for (size_t i = 0; i < packet->trace->num_syms; i++) {
+            buffer = alloc_decode_str(buffer, PATH_MAX, &packet->trace->syms[i]);
+        }
+
+        uint32_t duration;
+        buffer = decode_uint32(buffer, &duration, UINT32_MAX);
+        packet->trace->duration = (long)duration;
+
+        buffer = decode_bool(buffer, &packet->trace->to_reduce);
     } else {
         // Decode enforce information
-        buffer = alloc_decode_str(buffer, PATH_MAX,
-                                  &packet->enforce.profiles_path);
-
         uint32_t action;
         buffer = decode_uint32(buffer, &action, ERRNO);
-        packet->enforce.action = (enum action)action;
+        packet->enforce->action = (enum action)action;
 
         uint32_t error_code;
         buffer = decode_uint32(buffer, &error_code, INT32_MAX);
-        packet->enforce.error_code = (int)error_code;
+        packet->enforce->error_code = (int)error_code;
+
+        // TODO: Decode syscall profiles
     }
 
     free(orig_buffer);
     return (buffer == NULL);
+}
+
+void free_task_args(struct task_args_t *packet) {
+    if (packet->filter_type == COMMAND && packet->command_and_args) {
+        for (size_t i = 0; packet->command_and_args[i] != NULL; i++) {
+            free(packet->command_and_args[i]);
+        }
+        free(packet->command_and_args);
+    }
+
+    if (packet->tracing) {
+        if (packet->trace) {
+            if (packet->trace->syms) {
+                for (size_t i = 0; i < packet->trace->num_syms; i++) {
+                    free(packet->trace->syms[i]);
+                }
+                free(packet->trace->syms);
+            }
+            free(packet->trace);
+        }
+    } else {
+        if (packet->enforce) {
+            free_policy(packet->enforce->profiles);
+            free(packet->enforce);
+        }
+    }
+
+    free(packet);
 }
 
 int recv_packet(int sockfd, void **packet, enum packet_type *type) {
@@ -288,16 +307,16 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
         return 1;
     }
 
-    decode_uint32((char *)&buffer, type, PCK_CLI_ARGS);
+    decode_uint32((char *)&buffer, type, PCK_TASK_ARGS);
     printf("Packet type: %d\n", *type);
 
     switch (*type) {
     case PCK_ACK:
         printf("Received an ACK. Ignoring.\n");
         break;
-    case PCK_CLI_ARGS:
-        *packet = malloc(sizeof(struct cli_args_t));
-        err = decode_packet_cli_args(sockfd, (struct cli_args_t *)*packet);
+    case PCK_TASK_ARGS:
+        *packet = malloc(sizeof(struct task_args_t));
+        err = decode_packet_task_args(sockfd, (struct task_args_t *)*packet);
         if (err) {
             fprintf(stderr, "Invalid packet: ignoring\n");
             return 1;

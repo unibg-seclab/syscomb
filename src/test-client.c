@@ -72,7 +72,7 @@ int main(int argc, char **argv) {
         printf("  %s\n", packet.trace.syms[i]);
     }
     printf("Output:    %s\n", packet.trace.output);
-    char *p = encode_packet_cli_args(buffer, &packet);
+    char *p = encode_packet_task_args(buffer, &packet);
     size = p - buffer;
 
     ssize_t n = write(sockfd, buffer, size);

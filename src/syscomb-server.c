@@ -30,27 +30,35 @@ int handle_client(int clientfd, struct ucred *cred) {
 
     enum packet_type type;
 
-    recv_packet(clientfd, &out, &type);
-
-    struct cli_args_t *packet = (struct cli_args_t *)out;
-
-    printf("PID:       %d\n", packet->pid);
-    printf("Keep root: %d\n", packet->keep_root);
-    printf("Duration:  %ld\n", packet->trace.duration);
-    printf("Num syms:  %zu\n", packet->trace.num_syms);
-    for (int i = 0; i < packet->trace.num_syms; i++) {
-        printf("  %s\n", packet->trace.syms[i]);
+    err = recv_packet(clientfd, &out, &type);
+    if (err) {
+        fprintf(stderr, "Error parsing packet from client\n");
+        return err;
     }
-    printf("Output:    %s\n", packet->trace.output);
-    for (int i = 0; i < packet->trace.num_syms; i++) {
-        free(packet->trace.syms[i]);
+
+    struct task_args_t *packet = (struct task_args_t *)out;
+
+    printf("Filter type: %d\n", packet->filter_type);
+    printf("ID:          %d\n", packet->id);
+    printf("Command:     %s\n",
+           packet->command_and_args ? packet->command_and_args[0] : NULL);
+    printf("Keep root:   %d\n", packet->keep_root);
+    printf("Tracing:     %d\n", packet->tracing);
+    if (packet->tracing) {
+        printf("Mode:        %d\n", packet->trace->mode);
+        printf("Num syms:    %zu\n", packet->trace->num_syms);
+        for (int i = 0; i < packet->trace->num_syms; i++) {
+            printf("  %s\n", packet->trace->syms[i]);
+        }
+        printf("Duration:    %ld\n", packet->trace->duration);
+        printf("To reduce:   %d\n", packet->trace->to_reduce);
+    } else {
+        printf("Action:      %d\n", packet->enforce->action);
+        printf("Error code:  %d\n", packet->enforce->error_code);
+        // print_policy(packet->enforce->profiles);
     }
-    free(packet->trace.syms);
-    free(packet->trace.output);
-    free(packet);
 
-    printf("Done!\n");
-
+    free_task_args(packet);
     return err;
 }
 
