@@ -1,19 +1,67 @@
 #define _GNU_SOURCE
 
-#include "ipc.h"
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
-#include <unistd.h>
+#include "ipc.h"
+#include "pinning.h"
+#include "probes.h"
+#include "syscomb.skel.h"
 
 static volatile int sockfd = 0;
 static volatile sig_atomic_t stop = 0;
+static bool verbose = false;
 
-static void INThandler(int signo) {
+static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
+                           va_list args) {
+    if (level == LIBBPF_DEBUG && !verbose)
+        return 0;
+    return vfprintf(stderr, format, args);
+}
+
+int bpf_init(struct syscomb_bpf *skel) {
+    int err;
+
+    err = syscomb_bpf__load(skel);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to load BPF object: %s\n", strerror(err));
+        goto cleanup;
+    }
+
+    err = syscomb_bpf__attach(skel);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to attach BPF programs: %s\n", strerror(err));
+        goto cleanup;
+    }
+
+    // Attach program to error injection functions with proper cookie settings,
+    // ensuring the right mapping between error injection function and syscall
+    // number
+    err = attach_kprobes(skel->progs.override_syscall_filter,
+                         &skel->links.override_syscall_filter);
+    if (err) {
+        fprintf(stderr, "failed to attach program enforcing syscall filters\n");
+        goto cleanup;
+    }
+
+    err = pin_links(skel);
+    if (err) {
+        fprintf(stderr, "failed to pin one of the links\n");
+        goto cleanup;
+    }
+
+cleanup:
+    return err;
+}
+
+static void server_int_handler(int signo) {
     // Close the socket to force accept to terminate, as it is blocking
     // Also, we may need to call shutdown because only calling close may not
     // work https://stackoverflow.com/questions/35754754/how-to-terminate-a-socket-accept-blocking
@@ -21,6 +69,19 @@ static void INThandler(int signo) {
     close(sockfd);
     sockfd = 0;
     stop = 1;
+}
+
+int setup_folders() {
+    int err = 0;
+    struct stat st = { 0 };
+
+    // We can assume /run exists on the system
+    if (stat(SERVER_RUNTIME_FOLDER, &st) == -1)
+        err = mkdir(SERVER_RUNTIME_FOLDER, 0700);
+
+    chmod(SERVER_RUNTIME_FOLDER, 0755);
+
+    return err;
 }
 
 int handle_client(int clientfd, struct ucred *cred) {
@@ -58,29 +119,22 @@ int handle_client(int clientfd, struct ucred *cred) {
         // print_policy(packet->enforce->profiles);
     }
 
+    // TODO: Use the requested task args to setup tracing/enforcement
+
     free_task_args(packet);
     return err;
 }
 
-int setup_folders() {
-    int err = 0;
-    struct stat st = { 0 };
-
-    // We can assume /run exists on the system
-    if (stat(SERVER_RUNTIME_FOLDER, &st) == -1)
-        err = mkdir(SERVER_RUNTIME_FOLDER, 0700);
-
-    chmod(SERVER_RUNTIME_FOLDER, 0755);
-
-    return err;
-}
-
 int main() {
+    LIBBPF_OPTS(bpf_object_open_opts, open_opts);
+    struct syscomb_bpf *skel = NULL;
     int err = 0;
     struct sockaddr_un server = {
         .sun_family = AF_UNIX,
         .sun_path = SERVER_SOCKET,
     };
+
+    // TODO: Set server verbosity
 
     if (setup_folders()) {
         err = errno;
@@ -93,7 +147,22 @@ int main() {
     // would be considered "bound"
     unlink(SERVER_SOCKET);
 
-    if (signal(SIGINT, INThandler) == SIG_ERR) {
+    libbpf_set_print(libbpf_print_fn);
+
+    skel = syscomb_bpf__open_opts(&open_opts);
+    if (!skel) {
+        err = errno;
+        fprintf(stderr, "failed to open BPF object: %s\n", strerror(err));
+        goto full_cleanup;
+    }
+
+    // err = bpf_init(skel);
+    // if (err) {
+    //     fprintf(stderr, "failed to initialize BPF environment: %s\n", strerror(err));
+    //     goto full_cleanup;
+    // }
+
+    if (signal(SIGINT, server_int_handler) == SIG_ERR) {
         err = errno;
         perror("failed to set signal handler");
         goto full_cleanup;
@@ -182,6 +251,9 @@ int main() {
     printf("Terminating\n");
 
 full_cleanup:
+    // TODO: Unpin links only if all enforcement processes have terminated
+    unpin_links(skel);
+    syscomb_bpf__destroy(skel);
     unlink(SERVER_SOCKET);
 sock_cleanup:
     if (sockfd)

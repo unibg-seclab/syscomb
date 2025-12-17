@@ -36,7 +36,7 @@ struct trace_args_t {
 struct enforce_args_t {
     enum action action;
     int error_code;
-    struct app_policy *profiles;
+    struct app_policy *policy;
 };
 
 struct task_args_t {
