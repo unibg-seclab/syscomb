@@ -28,8 +28,7 @@ char *encode_uint32(char *buffer, uint32_t value) {
 // Returns the new buffer address.
 char *decode_uint32(char *buffer, uint32_t *value, uint32_t max) {
     if (!buffer) return NULL;
-    *value = *(uint32_t *)buffer;
-    *value = ntohl(*value);
+    *value = ntohl(*(uint32_t *)buffer);
     return (*value <= max ? buffer + sizeof(*value) : NULL);
 }
 
@@ -43,8 +42,7 @@ char *encode_uint16(char *buffer, uint16_t value) {
 // Returns the new buffer address.
 char *decode_uint16(char *buffer, uint16_t *value, uint16_t max) {
     if (!buffer) return NULL;
-    *value = *(uint16_t *)buffer;
-    *value = ntohs(*value);
+    *value = ntohs(*(uint16_t *)buffer);
     return (*value < max ? buffer + sizeof(*value) : NULL);
 }
 
@@ -65,17 +63,13 @@ char *decode_char(char *buffer, char *value) {
 // Encodes a `bool` as a single-byte.
 // Returns the new buffer address.
 char *encode_bool(char *buffer, bool value) {
-    char to_encode = (char)value;
-    return encode_char(buffer, to_encode);
+    return encode_char(buffer, (char)value);
 }
 // Decodes a `bool` as a single-byte.
 // Returns the new buffer address.
 char *decode_bool(char *buffer, bool *value) {
     if (!buffer) return NULL;
-    char decoded;
-    buffer = decode_char(buffer, &decoded);
-    *value = (bool)decoded;
-    return buffer;
+    return decode_char(buffer, (char *)value);
 }
 
 // ---------- Encoding and decoding of strings
@@ -89,21 +83,30 @@ char *encode_str(char *buffer, char *str) {
     uint32_t len = strlen(str);
     buffer = encode_uint32(buffer, len);
     strncpy(buffer, str, len);
-    buffer[len + 1] = '\0';
-    return buffer + len + 1;
+    return buffer + len;
 }
 
-// Decode a generic string `str` from `buffer`.
-// Returns the new buffer address.
-// We ensure `str` can fit the string encoded in the buffer, and then we
-// communicate `len` to the caller to have the correct length.
+// Decode from `buffer` a string `str` of maximum lenght `len` (including the
+// terminating null byte).
+// Returns the new buffer address, and `len` is updated to the actual length of
+// the string (including the terminating null byte).
 char *decode_str(char *buffer, char *str, uint32_t *len) {
     if (!buffer) return NULL;
-    buffer = decode_uint32(buffer, len, *len);
+    buffer = decode_uint32(buffer, len, (*len)--);
     if (!buffer) return NULL;
     strncpy(str, buffer, *len);
-    str[*len + 1] = '\0';
-    return buffer + *len + 1;
+    str[*len] = '\0';
+    return buffer + (*len)++;
+}
+
+// Fit memory allocation of the decoded string `str` without exceeding maximum
+// length `len`.
+char *alloc_decode_str(char *buffer, uint32_t len, char **str) {
+    *str = malloc(len);
+    uint32_t actual_len = len;
+    buffer = decode_str(buffer, *str, &actual_len);
+    if (buffer) *str = realloc(*str, actual_len);
+    return buffer;
 }
 
 // ---------- Receiving and sending actual packets
@@ -174,8 +177,6 @@ char *encode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
 
 // TODO: Fix memory leaks
 int decode_packet_cli_args(int sockfd, struct cli_args_t *packet) {
-    uint32_t len;
-
     uint32_t pkt_size;
     ssize_t n = read(sockfd, &pkt_size, sizeof(pkt_size));
     if (n < 0) {
@@ -227,10 +228,8 @@ int decode_packet_cli_args(int sockfd, struct cli_args_t *packet) {
         buffer = decode_uint32(buffer, &argv, MAX_ARGS);
         packet->command_and_args = calloc(argv + 1, sizeof(char *));
         for (size_t i = 0; i < argv; i++) {
-            packet->command_and_args[i] = malloc(PATH_MAX);
-            len = PATH_MAX - 1;
-            buffer = decode_str(buffer, packet->command_and_args[i], &len);
-            packet->command_and_args[i] = realloc(packet->command_and_args[i], len + 1);
+            buffer = alloc_decode_str(buffer, PATH_MAX,
+                                      &packet->command_and_args[i]);
         }
         packet->command_and_args[argv] = NULL;
         break;
@@ -251,16 +250,10 @@ int decode_packet_cli_args(int sockfd, struct cli_args_t *packet) {
 
         packet->trace.syms = calloc(packet->trace.num_syms, sizeof(char *));
         for (size_t i = 0; i < packet->trace.num_syms; i++) {
-            packet->trace.syms[i] = malloc(PATH_MAX);
-            len = PATH_MAX - 1;
-            buffer = decode_str(buffer, packet->trace.syms[i], &len);
-            packet->trace.syms[i] = realloc(packet->trace.syms[i], len + 1);
+            buffer = alloc_decode_str(buffer, PATH_MAX, &packet->trace.syms[i]);
         }
 
-        packet->trace.output = malloc(PATH_MAX);
-        len = PATH_MAX - 1;
-        buffer = decode_str(buffer, packet->trace.output, &len);
-        packet->trace.output = realloc(packet->trace.output, len + 1);
+        buffer = alloc_decode_str(buffer, PATH_MAX, &packet->trace.output);
 
         uint32_t mode;
         buffer = decode_uint32(buffer, &mode, STACKING);
@@ -269,10 +262,8 @@ int decode_packet_cli_args(int sockfd, struct cli_args_t *packet) {
         buffer = decode_bool(buffer, &packet->trace.to_reduce);
     } else {
         // Decode enforce information
-        packet->enforce.profiles_path = malloc(PATH_MAX);
-        len = PATH_MAX - 1;
-        buffer = decode_str(buffer, packet->enforce.profiles_path, &len);
-        packet->enforce.profiles_path = realloc(packet->enforce.profiles_path, len + 1);
+        buffer = alloc_decode_str(buffer, PATH_MAX,
+                                  &packet->enforce.profiles_path);
 
         uint32_t action;
         buffer = decode_uint32(buffer, &action, ERRNO);
