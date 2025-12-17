@@ -12,7 +12,7 @@
 // Returns `NULL` if the next position of `buffer` would be invalid.
 char *nextbuf(char *buffer, char *buffer_end, size_t size) {
     char *next = buffer + size;
-    if (buffer == NULL || next >= buffer_end)
+    if (buffer == NULL || next > buffer_end)
         return NULL;
     return next;
 }
