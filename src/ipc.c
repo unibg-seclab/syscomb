@@ -179,6 +179,11 @@ char *encode_packet_task_args(char *buffer, struct cli_args_t *packet) {
 int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
     char * buffer, *buffer_end;
 
+    // Initialize task_args_t pointers
+    packet->command_and_args = NULL;
+    packet->trace = NULL;
+    packet->enforce = NULL;
+
     // Read and decode packet size
     uint32_t pkt_size;
     ssize_t n = read(sockfd, &pkt_size, sizeof(pkt_size));
@@ -237,6 +242,7 @@ int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
     if (packet->tracing) {
         // Decode tracing information
         packet->trace = malloc(sizeof(struct trace_args_t));
+        packet->trace->syms = NULL;
 
         uint32_t mode;
         buffer = decode_uint32(buffer, buffer_end, &mode, STACKING);
@@ -258,6 +264,9 @@ int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
         buffer = decode_bool(buffer, buffer_end, &packet->trace->to_reduce);
     } else {
         // Decode enforce information
+        packet->enforce = malloc(sizeof(struct enforce_args_t));
+        packet->enforce->profiles = NULL;
+
         uint32_t action;
         buffer = decode_uint32(buffer, buffer_end, &action, ERRNO);
         packet->enforce->action = (enum action)action;
