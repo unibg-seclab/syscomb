@@ -2,7 +2,6 @@
 #define IPC_H
 
 #include "cli.h"
-#include <signal.h>
 #include <stddef.h>
 
 #define SERVER_RUNTIME_FOLDER "/run/syscomb"
