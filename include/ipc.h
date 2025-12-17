@@ -20,8 +20,9 @@
 // The remaining is the corresponding structure.
 
 enum packet_type {
-    PCK_ACK,
+    PCK_ACK = 0,
     PCK_TASK_ARGS,
+    PCK_TYPE_COUNT,
 };
 
 struct trace_args_t {

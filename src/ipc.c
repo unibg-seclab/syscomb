@@ -347,7 +347,7 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
         return 1;
     }
 
-    decode_uint32(buffer, buffer + sizeof(buffer), type, PCK_TASK_ARGS);
+    decode_uint32(buffer, buffer + sizeof(buffer), type, PCK_TYPE_COUNT);
     printf("Packet type: %d\n", *type);
 
     switch (*type) {
