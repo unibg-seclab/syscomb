@@ -11,5 +11,6 @@
 #define MAX_STATES 16
 #define MAX_STACK_DEPTH 64
 #define NOF_SYSCALLS 512
+#define MAX_ARGS 1024
 
 #endif /* __CONFIG_H */

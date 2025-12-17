@@ -1,12 +1,13 @@
 #include "ipc.h"
 
-#include <arpa/inet.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
+#include <arpa/inet.h>
+#include <linux/limits.h>
 
 // Note that, when we send integers, we have to convert between host and network
 // order to use the socket correctly (ntohl and htonl), because people could
@@ -25,10 +26,11 @@ char *encode_uint32(char *buffer, uint32_t value) {
 }
 // Decode a 32-bit unsigned integer from `buffer` into `value`.
 // Returns the new buffer address.
-char *decode_uint32(char *buffer, uint32_t *value) {
+char *decode_uint32(char *buffer, uint32_t *value, uint32_t max) {
+    if (!buffer) return NULL;
     *value = *(uint32_t *)buffer;
     *value = ntohl(*value);
-    return buffer + sizeof(*value);
+    return (*value <= max ? buffer + sizeof(*value) : NULL);
 }
 
 // Encode a 16-bit unsigned integer `value` to `buffer`
@@ -39,10 +41,11 @@ char *encode_uint16(char *buffer, uint16_t value) {
 }
 // Decode a 16-bit unsigned integer from `buffer` into `value`.
 // Returns the new buffer address.
-char *decode_uint16(char *buffer, uint16_t *value) {
+char *decode_uint16(char *buffer, uint16_t *value, uint16_t max) {
+    if (!buffer) return NULL;
     *value = *(uint16_t *)buffer;
     *value = ntohs(*value);
-    return buffer + sizeof(*value);
+    return (*value < max ? buffer + sizeof(*value) : NULL);
 }
 
 // Encodes a `char` as a single-byte.
@@ -54,6 +57,7 @@ char *encode_char(char *buffer, char value) {
 // Decodes a `char` as a single-byte.
 // Returns the new buffer address.
 char *decode_char(char *buffer, char *value) {
+    if (!buffer) return NULL;
     *value = *buffer;
     return buffer + sizeof(*value);
 }
@@ -67,7 +71,8 @@ char *encode_bool(char *buffer, bool value) {
 // Decodes a `bool` as a single-byte.
 // Returns the new buffer address.
 char *decode_bool(char *buffer, bool *value) {
-    char decoded = 0;
+    if (!buffer) return NULL;
+    char decoded;
     buffer = decode_char(buffer, &decoded);
     *value = (bool)decoded;
     return buffer;
@@ -90,12 +95,12 @@ char *encode_str(char *buffer, char *str) {
 
 // Decode a generic string `str` from `buffer`.
 // Returns the new buffer address.
-// We assume that `str` has already been initialized to a large-enough size,
-// and then we communicate `len` to the caller to have the correct length.
-// FIX: We cannot make this assumption, since the server has to function even if
-// a client sends malicous packets
+// We ensure `str` can fit the string encoded in the buffer, and then we
+// communicate `len` to the caller to have the correct length.
 char *decode_str(char *buffer, char *str, uint32_t *len) {
-    buffer = decode_uint32(buffer, len);
+    if (!buffer) return NULL;
+    buffer = decode_uint32(buffer, len, *len);
+    if (!buffer) return NULL;
     strncpy(str, buffer, *len);
     str[*len + 1] = '\0';
     return buffer + *len + 1;
@@ -166,7 +171,7 @@ char *decode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
 
     // Decode filtering information
     uint32_t filter_type;
-    buffer = decode_uint32(buffer, &filter_type);
+    buffer = decode_uint32(buffer, &filter_type, COMMAND);
     packet->filter_type = (enum filter_type_t)filter_type;
 
     switch (packet->filter_type) {
@@ -175,25 +180,26 @@ char *decode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
         break;
     case PID:
         uint32_t pid;
-        buffer = decode_uint32(buffer, &pid);
+        buffer = decode_uint32(buffer, &pid, INT32_MAX);
         packet->pid = (pid_t)pid;
         break;
     case TID:
         uint32_t tid;
-        buffer = decode_uint32(buffer, &tid);
+        buffer = decode_uint32(buffer, &tid, INT32_MAX);
         packet->tid = (pid_t)tid;
         break;
     case UID:
         uint32_t uid;
-        buffer = decode_uint32(buffer, &uid);
+        buffer = decode_uint32(buffer, &uid, UINT32_MAX);
         packet->uid = (uid_t)uid;
         break;
     case COMMAND:
         uint32_t argv;
-        buffer = decode_uint32(buffer, &argv);
+        buffer = decode_uint32(buffer, &argv, MAX_ARGS);
         packet->command_and_args = calloc(argv + 1, sizeof(char *));
         for (size_t i = 0; i < argv; i++) {
-            packet->command_and_args[i] = malloc(BUFFER_SIZE);
+            packet->command_and_args[i] = malloc(PATH_MAX);
+            len = PATH_MAX - 1;
             buffer = decode_str(buffer, packet->command_and_args[i], &len);
             packet->command_and_args[i] = realloc(packet->command_and_args[i], len + 1);
         }
@@ -207,41 +213,44 @@ char *decode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
     if (packet->tracing) {
         // Decode tracing information
         uint32_t duration;
-        buffer = decode_uint32(buffer, &duration);
+        buffer = decode_uint32(buffer, &duration, UINT32_MAX);
         packet->trace.duration = (long)duration;
 
         uint32_t num_syms;
-        buffer = decode_uint32(buffer, &num_syms);
+        buffer = decode_uint32(buffer, &num_syms, MAX_STATES);
         packet->trace.num_syms = (size_t)num_syms;
 
         packet->trace.syms = calloc(packet->trace.num_syms, sizeof(char *));
         for (size_t i = 0; i < packet->trace.num_syms; i++) {
-            packet->trace.syms[i] = malloc(BUFFER_SIZE);
+            packet->trace.syms[i] = malloc(PATH_MAX);
+            len = PATH_MAX - 1;
             buffer = decode_str(buffer, packet->trace.syms[i], &len);
             packet->trace.syms[i] = realloc(packet->trace.syms[i], len + 1);
         }
 
-        packet->trace.output = malloc(BUFFER_SIZE);
+        packet->trace.output = malloc(PATH_MAX);
+        len = PATH_MAX - 1;
         buffer = decode_str(buffer, packet->trace.output, &len);
         packet->trace.output = realloc(packet->trace.output, len + 1);
 
         uint32_t mode;
-        buffer = decode_uint32(buffer, &mode);
+        buffer = decode_uint32(buffer, &mode, STACKING);
         packet->trace.mode = (enum mode)mode;
 
         buffer = decode_bool(buffer, &packet->trace.to_reduce);
     } else {
         // Decode enforce information
-        packet->enforce.profiles_path = malloc(BUFFER_SIZE);
+        packet->enforce.profiles_path = malloc(PATH_MAX);
+        len = PATH_MAX - 1;
         buffer = decode_str(buffer, packet->enforce.profiles_path, &len);
         packet->enforce.profiles_path = realloc(packet->enforce.profiles_path, len + 1);
 
         uint32_t action;
-        buffer = decode_uint32(buffer, &action);
+        buffer = decode_uint32(buffer, &action, ERRNO);
         packet->enforce.action = (enum action)action;
 
         uint32_t error_code;
-        buffer = decode_uint32(buffer, &error_code);
+        buffer = decode_uint32(buffer, &error_code, INT32_MAX);
         packet->enforce.error_code = (int)error_code;
     }
 
@@ -262,7 +271,7 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
 
     // Understand what type of packet we received
     uint32_t header;
-    p = decode_uint32(p, &header);
+    p = decode_uint32(p, &header, PCK_CLI_ARGS);
     printf("Header is %d\n", header);
     *type = (enum packet_type)header;
 
@@ -272,10 +281,14 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
         break;
     case PCK_CLI_ARGS:
         *packet = malloc(sizeof(struct cli_args_t));
-        decode_packet_cli_args(p, (struct cli_args_t *)*packet);
+        p = decode_packet_cli_args(p, (struct cli_args_t *)*packet);
+        if (!p) {
+            fprintf(stderr, "Invalid packet: ignoring\n");
+            return 1;
+        }
         break;
     default:
-        fprintf(stderr, "Unrecognized message: packet type = %d\n", header);
+        fprintf(stderr, "Invalid packet type %d\n", header);
         *type = -1;
         return 1;
     }
