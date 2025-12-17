@@ -51,7 +51,6 @@ struct task_args_t {
 };
 
 char *encode_packet_task_args(char *buffer, struct cli_args_t *packet);
-int decode_packet_task_args(int sockfd, struct task_args_t *packet);
 void free_task_args(struct task_args_t *packet);
 
 // Receives a generic packet on `sockfd`.

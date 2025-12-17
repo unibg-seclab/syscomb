@@ -205,7 +205,7 @@ char *encode_packet_task_args(char *buffer, struct cli_args_t *packet) {
     return buffer;
 }
 
-int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
+int recv_packet_task_args(int sockfd, struct task_args_t *packet) {
     char *buffer, *buffer_end;
 
     // Initialize task_args_t pointers
@@ -220,6 +220,7 @@ int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
         perror("Could not read packet size");
         return 1;
     }
+
     buffer = (char *)&pkt_size;
     buffer_end = buffer + sizeof(pkt_size);
     if (!decode_uint32(buffer, buffer_end, &pkt_size, BUFFER_SIZE)) {
@@ -234,6 +235,7 @@ int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
     n = read(sockfd, buffer, pkt_size);
     if (n < 0) {
         perror("Could not read packet");
+        free(orig_buffer);
         return 1;
     }
 
@@ -356,7 +358,7 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
         break;
     case PCK_TASK_ARGS:
         *packet = malloc(sizeof(struct task_args_t));
-        err = decode_packet_task_args(sockfd, (struct task_args_t *)*packet);
+        err = recv_packet_task_args(sockfd, (struct task_args_t *)*packet);
         if (err) {
             fprintf(stderr, "Invalid packet: ignoring\n");
             return 1;
