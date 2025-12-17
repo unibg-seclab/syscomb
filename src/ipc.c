@@ -100,14 +100,19 @@ char *encode_str(char *buffer, char *str) {
 // Returns the new buffer address, and `len` is updated to the actual length of
 // the string (including the terminating null byte).
 char *decode_str(char *buffer, char *buffer_end, char *str, uint32_t *len) {
-    buffer = decode_uint32(buffer, buffer_end, len, (*len)--);
+    uint32_t max_len = *len - 1;
+    uint32_t str_len = 0;
 
-    if (!buffer || buffer_end < buffer + *len)
+    buffer = decode_uint32(buffer, buffer_end, &str_len, max_len);
+
+    if (!buffer || buffer_end < buffer + str_len)
         return NULL;
 
-    strncpy(str, buffer, *len);
-    str[*len] = '\0';
-    return buffer + (*len)++;
+    strncpy(str, buffer, str_len);
+    str[str_len] = '\0';
+
+    *len = str_len + 1; // Count the NULL terminator too
+    return buffer + str_len;
 }
 
 // Fit memory allocation of the decoded string `str` without exceeding maximum
