@@ -1,13 +1,13 @@
 #include "ipc.h"
 
+#include <arpa/inet.h>
+#include <linux/limits.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
-#include <arpa/inet.h>
-#include <linux/limits.h>
 
 // Note that, when we send integers, we have to convert between host and network
 // order to use the socket correctly (ntohl and htonl), because people could
@@ -26,13 +26,16 @@ char *encode_uint32(char *buffer, uint32_t value) {
 }
 // Decode a 32-bit unsigned integer from `buffer` into `value`.
 // Returns the new buffer address.
+// Returns `NULL` if `value` is greater than `max`, or if the next buffer address would be invalid.
 char *decode_uint32(char *buffer, char *buffer_end, uint32_t *value, uint32_t max) {
-    if (!buffer || buffer_end < buffer + sizeof(uint32_t)) return NULL;
+    if (!buffer || buffer_end < buffer + sizeof(uint32_t))
+        return NULL;
+
     *value = ntohl(*(uint32_t *)buffer);
     return (*value <= max ? buffer + sizeof(*value) : NULL);
 }
 
-// Encode a 16-bit unsigned integer `value` to `buffer`
+// Encode a 16-bit unsigned integer `value` to `buffer`.
 // Returns the new buffer address.
 char *encode_uint16(char *buffer, uint16_t value) {
     *(uint16_t *)buffer = htons(value);
@@ -40,10 +43,13 @@ char *encode_uint16(char *buffer, uint16_t value) {
 }
 // Decode a 16-bit unsigned integer from `buffer` into `value`.
 // Returns the new buffer address.
+// Returns `NULL` if `value` is greater than `max`, or if the next buffer address would be invalid.
 char *decode_uint16(char *buffer, char *buffer_end, uint16_t *value, uint16_t max) {
-    if (!buffer || buffer_end < buffer + sizeof(uint16_t)) return NULL;
+    if (!buffer || buffer_end < buffer + sizeof(uint16_t))
+        return NULL;
+
     *value = ntohs(*(uint16_t *)buffer);
-    return (*value < max ? buffer + sizeof(*value) : NULL);
+    return (*value <= max ? buffer + sizeof(*value) : NULL);
 }
 
 // Encodes a `char` as a single-byte.
@@ -54,8 +60,11 @@ char *encode_char(char *buffer, char value) {
 }
 // Decodes a `char` as a single-byte.
 // Returns the new buffer address.
+// Returns `NULL` if the next buffer address would be invalid.
 char *decode_char(char *buffer, char *buffer_end, char *value) {
-    if (!buffer || buffer_end < buffer + sizeof(char)) return NULL;
+    if (!buffer || buffer_end < buffer + sizeof(char))
+        return NULL;
+
     *value = *buffer;
     return buffer + sizeof(*value);
 }
@@ -67,6 +76,7 @@ char *encode_bool(char *buffer, bool value) {
 }
 // Decodes a `bool` as a single-byte.
 // Returns the new buffer address.
+// Returns `NULL` if the next buffer address would be invalid.
 char *decode_bool(char *buffer, char *buffer_end, bool *value) {
     return decode_char(buffer, buffer_end, (char *)value);
 }
@@ -92,7 +102,9 @@ char *encode_str(char *buffer, char *str) {
 char *decode_str(char *buffer, char *buffer_end, char *str, uint32_t *len) {
     buffer = decode_uint32(buffer, buffer_end, len, (*len)--);
 
-    if (!buffer || buffer_end < buffer + *len) return NULL;
+    if (!buffer || buffer_end < buffer + *len)
+        return NULL;
+
     strncpy(str, buffer, *len);
     str[*len] = '\0';
     return buffer + (*len)++;
@@ -105,7 +117,9 @@ char *alloc_decode_str(char *buffer, char *buffer_end, uint32_t len,
     *str = malloc(len);
     uint32_t actual_len = len;
     buffer = decode_str(buffer, buffer_end, *str, &actual_len);
-    if (buffer) *str = realloc(*str, actual_len);
+    if (buffer)
+        *str = realloc(*str, actual_len);
+
     return buffer;
 }
 
@@ -177,7 +191,7 @@ char *encode_packet_task_args(char *buffer, struct cli_args_t *packet) {
 }
 
 int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
-    char * buffer, *buffer_end;
+    char *buffer, *buffer_end;
 
     // Initialize task_args_t pointers
     packet->command_and_args = NULL;
