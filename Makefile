@@ -29,7 +29,7 @@ VMLINUX := third_party/vmlinux/$(ARCH)/vmlinux.h
 # libbpf to avoid dependency on system-wide headers, which could be missing or
 # outdated
 INCLUDES := -Iinclude -I$(OUTPUT) -I$(LIBBLAZESYM_INC) -I$(LIBSECCOMP_INC) -Ithird_party/libbpf/include/uapi -I$(dir $(VMLINUX))
-CFLAGS := -g -Wall
+CFLAGS := -g -Wall -std=gnu23
 ALL_LDFLAGS := $(LDFLAGS) $(EXTRA_LDFLAGS)
 
 CARGO ?= $(shell which cargo)
