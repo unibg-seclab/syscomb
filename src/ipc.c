@@ -117,8 +117,7 @@ char *decode_str(char *buffer, char *buffer_end, char *str, uint32_t *len) {
 
 // Fit memory allocation of the decoded string `str` without exceeding maximum
 // length `len`.
-char *alloc_decode_str(char *buffer, char *buffer_end, uint32_t len,
-                       char **str) {
+char *alloc_decode_str(char *buffer, char *buffer_end, char **str, uint32_t len) {
     *str = malloc(len);
     uint32_t actual_len = len;
     buffer = decode_str(buffer, buffer_end, *str, &actual_len);
@@ -248,8 +247,7 @@ int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
         buffer = decode_uint32(buffer, buffer_end, &argv, MAX_ARGS);
         packet->command_and_args = calloc(argv + 1, sizeof(char *));
         for (size_t i = 0; i < argv; i++) {
-            buffer = alloc_decode_str(buffer, buffer_end, PATH_MAX,
-                                      &packet->command_and_args[i]);
+            buffer = alloc_decode_str(buffer, buffer_end, &packet->command_and_args[i], PATH_MAX);
         }
         packet->command_and_args[argv] = NULL;
         break;
@@ -272,8 +270,7 @@ int decode_packet_task_args(int sockfd, struct task_args_t *packet) {
         packet->trace->num_syms = (size_t)num_syms;
         packet->trace->syms = calloc(packet->trace->num_syms, sizeof(char *));
         for (size_t i = 0; i < packet->trace->num_syms; i++) {
-            buffer = alloc_decode_str(buffer, buffer_end, PATH_MAX,
-                                      &packet->trace->syms[i]);
+            buffer = alloc_decode_str(buffer, buffer_end, &packet->trace->syms[i], PATH_MAX);
         }
 
         uint32_t duration;
