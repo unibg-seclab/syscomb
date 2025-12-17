@@ -30,7 +30,7 @@ enum packet_type {
 };
 
 char *encode_packet_cli_args(char *buffer, struct cli_args_t *packet);
-char *decode_packet_cli_args(char *buffer, struct cli_args_t *packet);
+int decode_packet_cli_args(int sockfd, struct cli_args_t *packet);
 
 // Receives a generic packet on `sockfd`.
 // It writes into `packet_type` what structure `packet` is.

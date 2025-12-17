@@ -111,6 +111,10 @@ char *decode_str(char *buffer, char *str, uint32_t *len) {
 char *encode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
     buffer = encode_uint32(buffer, (uint32_t)PCK_CLI_ARGS);
 
+    // Leave 4 bytes for the packet size
+    char *size_ptr = buffer;
+    buffer += sizeof(uint32_t);
+
     // Encode filtering information
     buffer = encode_uint32(buffer, (uint32_t)packet->filter_type);
     switch (packet->filter_type) {
@@ -161,13 +165,38 @@ char *encode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
         buffer = encode_uint32(buffer, (uint32_t)packet->enforce.error_code);
     }
 
+    // Now we can write the packet size
+    size_t pkt_size = (size_t)(buffer - size_ptr - sizeof(uint32_t));
+    encode_uint32(size_ptr, pkt_size);
+
     return buffer;
 }
 
-// TODO: Fix buffer consumption to avoid overflows
 // TODO: Fix memory leaks
-char *decode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
+int decode_packet_cli_args(int sockfd, struct cli_args_t *packet) {
     uint32_t len;
+
+    uint32_t pkt_size;
+    ssize_t n = read(sockfd, &pkt_size, sizeof(pkt_size));
+    if (n < 0) {
+        perror("Could not read packet size");
+        return 1;
+    }
+
+    if (!decode_uint32((char *)&pkt_size, &pkt_size, BUFFER_SIZE)) {
+        fprintf(stderr, "Packet size exceeds maximum buffer size\n");
+        return 1;
+    }
+
+    char *orig_buffer, *buffer;
+    orig_buffer = buffer = malloc(pkt_size);
+    n = read(sockfd, buffer, pkt_size);
+    if (n < 0) {
+        perror("Could not read packet");
+        return 1;
+    }
+
+    // TODO: Ensure we do not decode beyond buffer size
 
     // Decode filtering information
     uint32_t filter_type;
@@ -254,26 +283,22 @@ char *decode_packet_cli_args(char *buffer, struct cli_args_t *packet) {
         packet->enforce.error_code = (int)error_code;
     }
 
-    return buffer;
+    free(orig_buffer);
+    return (buffer == NULL);
 }
 
 int recv_packet(int sockfd, void **packet, enum packet_type *type) {
-    char buffer[BUFFER_SIZE];
-    char *p = buffer;
+    int err;
+    uint32_t buffer;
 
-    ssize_t n = read(sockfd, buffer, BUFFER_SIZE);
+    ssize_t n = read(sockfd, &buffer, sizeof(buffer));
     if (n < 0) {
         perror("Could not read from sockfd");
         return 1;
     }
 
-    printf("Read %zd bytes\n", n);
-
-    // Understand what type of packet we received
-    uint32_t header;
-    p = decode_uint32(p, &header, PCK_CLI_ARGS);
-    printf("Header is %d\n", header);
-    *type = (enum packet_type)header;
+    decode_uint32((char *)&buffer, type, PCK_CLI_ARGS);
+    printf("Packet type: %d\n", *type);
 
     switch (*type) {
     case PCK_ACK:
@@ -281,14 +306,14 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
         break;
     case PCK_CLI_ARGS:
         *packet = malloc(sizeof(struct cli_args_t));
-        p = decode_packet_cli_args(p, (struct cli_args_t *)*packet);
-        if (!p) {
+        err = decode_packet_cli_args(sockfd, (struct cli_args_t *)*packet);
+        if (err) {
             fprintf(stderr, "Invalid packet: ignoring\n");
             return 1;
         }
         break;
     default:
-        fprintf(stderr, "Invalid packet type %d\n", header);
+        fprintf(stderr, "Invalid packet type %d\n", *type);
         *type = -1;
         return 1;
     }
