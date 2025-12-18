@@ -27,7 +27,8 @@ enum packet_type {
     PCK_TYPE_COUNT,
 };
 
-char *encode_packet_task_args(char *buffer, struct task_t *packet);
+// NOTE: Exported only for testing from `test-client`
+char *encode_task(char *buffer, struct task_t *task);
 
 // Receives a generic packet on `sockfd`.
 // It writes into `packet_type` what structure `packet` is.

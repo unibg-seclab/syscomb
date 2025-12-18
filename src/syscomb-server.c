@@ -119,7 +119,7 @@ int handle_client(int clientfd, struct ucred *cred) {
     } else {
         printf("Action:      %d\n", task->enforce.action);
         printf("Error code:  %d\n", task->enforce.error_code);
-        // print_policy(packet->enforce->policy);
+        print_policy(task->enforce.policy);
     }
 
     // TODO: Use the requested task args to setup tracing/enforcement

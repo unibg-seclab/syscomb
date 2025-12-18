@@ -3,15 +3,16 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
+#include <bpf/bpf.h>
+#include <bpf/libbpf.h>
+#include <cJSON/cJSON.h>
 #include <errno.h>
+#include <seccomp.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <bpf/bpf.h>
-#include <bpf/libbpf.h>
-#include <cJSON/cJSON.h>
-#include <seccomp.h>
+
 #include "policy.h"
 #include "utils.h"
 
@@ -22,7 +23,7 @@ const char *ACTION_NAMES[] = {
 /*
  * Linux kernel error codes supported for the errno action
  * From include/uapi/asm-generic/errno-base.h and include/uapi/asm-generic/errno.h
-*/
+ */
 const char *ERROR_NAMES[] = {
     "EPERM", "ENOENT", "ESRCH", "EINTR", "EIO", "ENXIO", "E2BIG", "ENOEXEC",
     "EBADF", "ECHILD", "EAGAIN", "ENOMEM", "EACCES", "EFAULT", "ENOTBLK",
@@ -137,7 +138,7 @@ int get_states(struct bpf_map *state_map, struct app_state *states,
 
 /*
  * Retrieve reachable states within the state graph
-*/
+ */
 void get_unreachable_states(struct app_state *states, uint32_t nof_states,
                             bool *unreachable_states) {
     uint32_t queue[nof_states], n;
@@ -152,7 +153,7 @@ void get_unreachable_states(struct app_state *states, uint32_t nof_states,
         unreachable_states[curr_state] = false;
         for (next_state = 0; next_state < nof_states; next_state++) {
             if (states[curr_state].next[next_state] &&
-                    unreachable_states[next_state]) {
+                unreachable_states[next_state]) {
                 queue[n++] = next_state;
             }
         }
@@ -162,7 +163,7 @@ void get_unreachable_states(struct app_state *states, uint32_t nof_states,
 /*
  * Retrieve unnecessary states i.e., policy having all predecessors
  * with their same syscall profile
-*/
+ */
 void get_unnecessary_states(struct app_state *states, uint32_t nof_states,
                             bool *unnecessary_states) {
     uint32_t curr_state_id, prev_state_id;
@@ -178,7 +179,7 @@ void get_unnecessary_states(struct app_state *states, uint32_t nof_states,
         for (prev_state_id = 0; prev_state_id < nof_states; prev_state_id++) {
             prev_syscalls = states[prev_state_id].syscalls;
             if (states[prev_state_id].next[curr_state_id] &&
-                    memcmp(prev_syscalls, curr_syscalls, NOF_SYSCALLS)) {
+                memcmp(prev_syscalls, curr_syscalls, NOF_SYSCALLS)) {
                 unnecessary_states[curr_state_id] = false;
                 break;
             }
@@ -192,7 +193,7 @@ void get_unnecessary_states(struct app_state *states, uint32_t nof_states,
  * - remove edge to unnecessary state
  * - backpropagate outgoing edges of the unncessary state to the
  *   previous states
-*/
+ */
 void update_outgoing_edges(struct app_policy *policy, uint32_t curr) {
     uint32_t nof_states = policy->nof_states;
 
@@ -211,13 +212,13 @@ void update_outgoing_edges(struct app_policy *policy, uint32_t curr) {
 
 /*
  * Prune states preserving the consistency of the policy
-*/
+ */
 void prune_states(struct app_policy *policy,
                   void (*get_states_to_prune)(struct app_state *, uint32_t, bool *),
                   const char *msg,
                   void (*update_outgoing_edges)(struct app_policy *, uint32_t),
                   bool to_reduce) {
-    uint32_t nof_states = policy->nof_states, skip, i , j;
+    uint32_t nof_states = policy->nof_states, skip, i, j;
     bool to_prune[nof_states];
 
     get_states_to_prune(policy->states, policy->nof_states, to_prune);
@@ -256,11 +257,10 @@ void prune_states(struct app_policy *policy,
     }
 }
 
-
 /*
  * Step propagating the set of necessary syscall from the current syscall
  * profile to the previous one
-*/
+ */
 void backpropagation(uint8_t *prev, uint8_t *curr) {
     for (int i = 0; i < NOF_SYSCALLS; i++) {
         prev[i] |= curr[i];
@@ -270,7 +270,7 @@ void backpropagation(uint8_t *prev, uint8_t *curr) {
 /*
  * Depth-first search (DFS) algorithm to traverse the state graph
  * and collect the states in reverse topological order
-*/
+ */
 void dfs(uint32_t v, uint32_t n, bool adj[n][n], bool *visited,
          uint32_t *output, uint32_t *output_size) {
     visited[v] = true;
@@ -282,7 +282,7 @@ void dfs(uint32_t v, uint32_t n, bool adj[n][n], bool *visited,
 
 /*
  * Flow-based backpropagation of syscall profiles
-*/
+ */
 void flow_based_backpropagation(struct app_state *states, uint32_t num) {
     uint32_t state_id, next_state_id, tmp;
     bool adj[num][num], visited[num];
@@ -376,7 +376,7 @@ struct app_policy *get_policy(char *bin, enum mode mode,
     }
 
     if (!policy || !policy->paths || !policy->syms || !policy->offsets ||
-            !policy->states) {
+        !policy->states) {
         fprintf(stderr, "Out-of-memory error during policy allocation\n");
         free_policy(policy);
         return NULL;
@@ -489,49 +489,14 @@ void print_policy(struct app_policy *policy) {
     }
 }
 
-struct app_policy *import_policy(char *filepath) {
-    FILE *fp;
-    int err, mode;
-    uint64_t fsize;
-    char *json = NULL;
-    size_t n;
+struct app_policy *parse_policy(char *json) {
+    int mode;
     cJSON *policy = NULL, *binary, *mode_node, *states, *state, *id, *probe;
     cJSON *path, *addr, *symbol, *offset, *syscalls, *syscall, *nexts, *next;
     uint32_t nof_states, syscall_num;
     bool *ids = NULL;
     struct app_policy *app_policy = NULL, *ret = NULL;
     struct app_state *app_state = NULL;
-
-    fp = fopen(filepath, "r");
-    if(!fp) {
-        goto cleanup;
-    }
-
-    // Retrieve size of the file
-    err = fseek(fp, 0, SEEK_END);
-    if (err) {
-        fprintf(stderr, "failed to move file position indicator: %s\n",
-                strerror(errno));
-        goto cleanup;
-    }
-    fsize = ftell(fp);
-    if (fsize < 0) {
-        fprintf(stderr, "failed to retrieve file size: %s\n", strerror(errno));
-        goto cleanup;
-    }
-    rewind(fp);
-
-    json = malloc(fsize + 1);
-    n = fread(json, fsize, 1, fp);
-    if (!n) {
-        err = ferror(fp);
-        fprintf(stderr, "failed to read profiles from %s: %s\n", filepath,
-                strerror(err));
-        goto cleanup;
-    }
-    json[fsize] = '\0';
-
-    fclose(fp);
 
     policy = cJSON_Parse(json);
     if (!policy) {
@@ -590,7 +555,7 @@ struct app_policy *import_policy(char *filepath) {
     cJSON_ArrayForEach(state, states) {
         id = cJSON_GetObjectItemCaseSensitive(state, "id");
         if (!cJSON_IsNumber(id) ||
-                id->valueint < 0 || id->valueint > nof_states - 1) {
+            id->valueint < 0 || id->valueint > nof_states - 1) {
             fprintf(stderr, "missing/invalid state id value\n");
             goto cleanup;
         }
@@ -618,8 +583,7 @@ struct app_policy *import_policy(char *filepath) {
 
             path = cJSON_GetObjectItemCaseSensitive(probe, "path");
             if (!cJSON_IsString(path)) {
-                fprintf(stderr, "missing path in probe of state %d\n",
-                        id->valueint);
+                fprintf(stderr, "missing path in probe of state %d\n", id->valueint);
                 goto cleanup;
             }
             app_policy->paths[id->valueint - 1] = strdup(path->valuestring);
@@ -627,14 +591,12 @@ struct app_policy *import_policy(char *filepath) {
             if ((addr = cJSON_GetObjectItemCaseSensitive(probe, "address"))) {
                 // Handle address probes
                 if (!cJSON_IsString(addr)) {
-                    fprintf(stderr, "invalid address in probe of state %d\n",
-                            id->valueint);
+                    fprintf(stderr, "invalid address in probe of state %d\n", id->valueint);
                     goto cleanup;
                 }
 
                 if (mode == STACKING) {
-                    fprintf(stderr, "the use of address in stacking mode is "
-                            "unsupported\n");
+                    fprintf(stderr, "the use of address in stacking mode is unsupported\n");
                     goto cleanup;
                 }
 
@@ -647,8 +609,7 @@ struct app_policy *import_policy(char *filepath) {
                 // Handle func[+offset] probes
                 symbol = cJSON_GetObjectItemCaseSensitive(probe, "symbol");
                 if (!cJSON_IsString(symbol)) {
-                    fprintf(stderr, "invalid symbol in probe of state %d\n",
-                            id->valueint);
+                    fprintf(stderr, "invalid symbol in probe of state %d\n", id->valueint);
                     goto cleanup;
                 }
                 app_policy->syms[id->valueint - 1] = strdup(symbol->valuestring);
@@ -656,22 +617,18 @@ struct app_policy *import_policy(char *filepath) {
                 offset = cJSON_GetObjectItemCaseSensitive(probe, "offset" /* OPTIONAL*/);
                 if (offset) {
                     if (!cJSON_IsString(offset)) {
-                        fprintf(stderr, "invalid offset in probe of state %d\n",
-                                id->valueint);
+                        fprintf(stderr, "invalid offset in probe of state %d\n", id->valueint);
                         goto cleanup;
                     }
 
-                    if (parse_offset(offset->valuestring,
-                                     &app_policy->offsets[id->valueint - 1])) {
-                        fprintf(stderr, "invalid offset %s\n",
-                                offset->valuestring);
+                    if (parse_offset(offset->valuestring, &app_policy->offsets[id->valueint - 1])) {
+                        fprintf(stderr, "invalid offset %s\n", offset->valuestring);
                         goto cleanup;
                     }
 
                     if (mode == STACKING &&
-                            app_policy->offsets[id->valueint - 1]) {
-                        fprintf(stderr, "the use of offset in stacking mode is "
-                                "unsupported\n");
+                        app_policy->offsets[id->valueint - 1]) {
+                        fprintf(stderr, "the use of offset in stacking mode is unsupported\n");
                         goto cleanup;
                     }
                 }
@@ -689,8 +646,7 @@ struct app_policy *import_policy(char *filepath) {
         cJSON_ArrayForEach(syscall, syscalls) {
             if (cJSON_IsNumber(syscall)) {
                 if (syscall->valueint < 0 || syscall->valueint > NOF_SYSCALLS) {
-                    fprintf(stderr, "unknown syscall %d in state %d\n",
-                            syscall->valueint, id->valueint);
+                    fprintf(stderr, "unknown syscall %d in state %d\n", syscall->valueint, id->valueint);
                     goto cleanup;
                 }
 
@@ -698,8 +654,7 @@ struct app_policy *import_policy(char *filepath) {
             } else if (cJSON_IsString(syscall)) {
                 syscall_num = seccomp_syscall_resolve_name(syscall->valuestring);
                 if (syscall_num < 0) {
-                    fprintf(stderr, "unknown syscall %s in state %d\n",
-                            syscall->valuestring, id->valueint);
+                    fprintf(stderr, "unknown syscall %s in state %d\n", syscall->valuestring, id->valueint);
                     goto cleanup;
                 }
 
@@ -713,7 +668,7 @@ struct app_policy *import_policy(char *filepath) {
         nexts = cJSON_GetObjectItemCaseSensitive(state, "next" /* OPTIONAL*/);
         cJSON_ArrayForEach(next, nexts) {
             if (!cJSON_IsNumber(next) ||
-                    next->valueint < 0 || next->valueint > nof_states - 1) {
+                next->valueint < 0 || next->valueint > nof_states - 1) {
                 fprintf(stderr, "invalid next id in state %d\n", id->valueint);
                 goto cleanup;
             }
@@ -722,11 +677,12 @@ struct app_policy *import_policy(char *filepath) {
         }
     }
 
-ret = app_policy;
+    ret = app_policy;
 
 cleanup:
-    free(json);
     cJSON_Delete(policy);
+    // If ret is NULL, it means we jumped to cleanup without finishing
+    // So, we clean the partial and dirty app_policy
     if (!ret) {
         free_policy(app_policy);
     }
@@ -735,7 +691,47 @@ cleanup:
     return ret;
 }
 
-void export_policy(struct app_policy *app_policy, char *filepath) {
+struct app_policy *import_policy(char *filepath) {
+    int err;
+    char *json = NULL;
+    struct app_policy *app_policy = NULL;
+
+    FILE *fp = fopen(filepath, "r");
+    if (!fp) {
+        goto cleanup;
+    }
+
+    // Retrieve size of the file
+    err = fseek(fp, 0, SEEK_END);
+    if (err) {
+        perror("failed to move file position indicator");
+        goto cleanup;
+    }
+    uint64_t fsize = ftell(fp);
+    if (fsize < 0) {
+        perror("failed to retrieve file size");
+        goto cleanup;
+    }
+    rewind(fp);
+
+    json = malloc(fsize + 1);
+    size_t n = fread(json, fsize, 1, fp);
+    if (!n) {
+        fprintf(stderr, "failed to read profiles from %s: %s\n", filepath, strerror(ferror(fp)));
+        goto cleanup;
+    }
+    json[fsize] = '\0';
+
+    fclose(fp);
+
+    app_policy = parse_policy(json);
+
+cleanup:
+    free(json);
+    return app_policy;
+}
+
+char *serialize_policy(struct app_policy *app_policy) {
     enum mode mode = app_policy->mode;
     char **paths = app_policy->paths;
     char **syms = app_policy->syms;
@@ -757,7 +753,7 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
     }
 
     if (app_policy->bin &&
-            !cJSON_AddStringToObject(policy, "binary", app_policy->bin)) {
+        !cJSON_AddStringToObject(policy, "binary", app_policy->bin)) {
         goto cleanup;
     }
 
@@ -865,15 +861,23 @@ void export_policy(struct app_policy *app_policy, char *filepath) {
         goto cleanup;
     }
 
+cleanup:
+    cJSON_Delete(policy);
+    return json;
+}
+
+void export_policy(struct app_policy *app_policy, char *filepath) {
+    char *json = serialize_policy(app_policy);
+
     FILE *fp = fopen(filepath, "w");
-    if(!fp) {
+    if (!fp) {
         goto cleanup;
     }
+
     fputs(json, fp);
     fclose(fp);
 
 cleanup:
-    cJSON_Delete(policy);
     free(json);
 }
 

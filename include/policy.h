@@ -14,8 +14,13 @@
  * - kill-process: terminate the process (i.e., all threads in the thread group)
  * - kill-thread: terminate the thread that made the system call
  * - errno: override the return value without executing the system call
-*/
-enum action { LOG, KILL_PROCESS, KILL_THREAD, ERRNO };
+ */
+enum action {
+    LOG,
+    KILL_PROCESS,
+    KILL_THREAD,
+    ERRNO,
+};
 
 /*
  * Modes of operation supported by the tracer:
@@ -27,13 +32,17 @@ enum action { LOG, KILL_PROCESS, KILL_THREAD, ERRNO };
  * - stacking: syscall filters are activated upon function entry and deactivated
  *   upon function exit, and the transition between states is regulated by
  *   control-flow information
-*/
-enum mode { SECCOMP, PHASING, STACKING };
+ */
+enum mode {
+    SECCOMP,
+    PHASING,
+    STACKING,
+};
 
 /*
  * Bitmap-like arrays encoding the syscall profile and the next possible
  * states
-*/
+ */
 struct app_state {
     uint8_t syscalls[NOF_SYSCALLS];
     uint8_t next[MAX_STATES];
@@ -59,30 +68,26 @@ int init_empty_states(struct bpf_map *state_map, uint32_t num);
 
 int init_states(struct bpf_map *state_map, struct app_policy *policy);
 
-/*
- * Read eBPF map to construct the syscall profiles and recover the control-flow
- * information necessary for integrity check during enforcement
-*/
+// Read eBPF map to construct the syscall profiles and recover the control-flow
+// information necessary for integrity check during enforcement
 struct app_policy *get_policy(char *bin, enum mode mode, char **attachment_points,
                               struct bpf_map *state_map, uint32_t nof_states,
                               bool to_reduce);
 
-/*
- * Import syscall profiles and control-flow information from JSON file
-*/
-struct app_policy *import_policy(char *filepath);
+// Parse syscall profiles and control-flow information from JSON
+struct app_policy *parse_policy(char *json_str);
 
-/*
- * Export syscall profiles and control-flow information to JSON file
-*/
-void export_policy(struct app_policy *policy, char *filepath);
+// Encode syscall profiles and control-flow information to JSON
+char *serialize_policy(struct app_policy *policy);
 
-/*
- * Print syscall profiles and control-flow information
-*/
+// Print syscall profiles and control-flow information
 void print_policy(struct app_policy *policy);
+
+// Import syscall profiles and control-flow information from JSON file
+struct app_policy *import_policy(char *filepath);
+// Export syscall profiles and control-flow information to JSON file
+void export_policy(struct app_policy *policy, char *filepath);
 
 void free_policy(struct app_policy *policy);
 
 #endif /* __POLICY_H */
- 

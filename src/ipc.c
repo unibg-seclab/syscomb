@@ -1,4 +1,5 @@
 #include "ipc.h"
+#include "policy.h"
 
 #include <arpa/inet.h>
 #include <linux/limits.h>
@@ -138,9 +139,8 @@ char *alloc_decode_str(char *buffer, char *buffer_end, char **str, uint32_t len)
     return buffer;
 }
 
-// ---------- Receiving and sending actual packets
-
-char *encode_packet_task_args(char *buffer, struct task_t *packet) {
+// Encodes a `struct task_t` onto the buffer.
+char *encode_task(char *buffer, struct task_t *task) {
     size_t argv = 0;
 
     // Encode packet type
@@ -151,47 +151,50 @@ char *encode_packet_task_args(char *buffer, struct task_t *packet) {
     buffer += sizeof(uint32_t);
 
     // Encode filtering information
-    buffer = encode_uint32(buffer, (uint32_t)packet->filter_type);
-    switch (packet->filter_type) {
+    buffer = encode_uint32(buffer, (uint32_t)task->filter_type);
+    switch (task->filter_type) {
     case TASK_FILTER_NONE:
         // Nothing to encode
         break;
     case TASK_FILTER_PID:
     case TASK_FILTER_TID:
     case TASK_FILTER_UID:
-        buffer = encode_uint32(buffer, packet->id);
+        buffer = encode_uint32(buffer, task->id);
         break;
     case TASK_FILTER_COMMAND:
-        if (packet->command_and_args) {
-            while (packet->command_and_args[argv] != NULL) {
+        if (task->command_and_args) {
+            while (task->command_and_args[argv] != NULL) {
                 argv++;
             }
         }
         buffer = encode_uint32(buffer, (uint32_t)argv);
         for (size_t i = 0; i < argv; i++) {
-            buffer = encode_str(buffer, packet->command_and_args[i]);
+            buffer = encode_str(buffer, task->command_and_args[i]);
         }
         break;
     }
 
-    buffer = encode_bool(buffer, packet->keep_root);
-    buffer = encode_bool(buffer, packet->tracing);
+    buffer = encode_bool(buffer, task->keep_root);
+    buffer = encode_bool(buffer, task->tracing);
     // Skipping verbose (it only regulates the client's output)
 
-    if (packet->tracing) {
+    if (task->tracing) {
         // Encode tracing information
-        buffer = encode_uint32(buffer, (uint32_t)packet->trace.mode);
-        buffer = encode_uint32(buffer, (uint32_t)packet->trace.num_syms);
-        for (size_t i = 0; i < packet->trace.num_syms; i++) {
-            buffer = encode_str(buffer, packet->trace.syms[i]);
+        buffer = encode_uint32(buffer, (uint32_t)task->trace.mode);
+        buffer = encode_uint32(buffer, (uint32_t)task->trace.num_syms);
+        for (size_t i = 0; i < task->trace.num_syms; i++) {
+            buffer = encode_str(buffer, task->trace.syms[i]);
         }
-        buffer = encode_uint32(buffer, (uint32_t)packet->trace.duration);
-        buffer = encode_bool(buffer, packet->trace.to_reduce);
+        buffer = encode_uint32(buffer, (uint32_t)task->trace.duration);
+        buffer = encode_bool(buffer, task->trace.to_reduce);
     } else {
         // Encode enforce information
-        buffer = encode_uint32(buffer, (uint32_t)packet->enforce.action);
-        buffer = encode_uint32(buffer, (uint32_t)packet->enforce.error_code);
-        // TODO: Encode syscall profiles
+        buffer = encode_uint32(buffer, (uint32_t)task->enforce.action);
+        buffer = encode_uint32(buffer, (uint32_t)task->enforce.error_code);
+
+        char *json = serialize_policy(task->enforce.policy);
+        buffer = encode_str(buffer, json);
+        free(json);
     }
 
     // Now we can write the packet size
@@ -201,107 +204,126 @@ char *encode_packet_task_args(char *buffer, struct task_t *packet) {
     return buffer;
 }
 
-int recv_packet_task_args(int sockfd, struct task_t *packet) {
-    char *buffer, *buffer_end;
-
-    // Initialize task_args_t pointers
-    packet->command_and_args = NULL;
-
-    // Read and decode packet size
-    uint32_t pkt_size;
-    ssize_t n = read(sockfd, &pkt_size, sizeof(pkt_size));
-    if (n < 0) {
-        perror("Could not read packet size");
-        return 1;
-    }
-
-    buffer = (char *)&pkt_size;
-    buffer_end = buffer + sizeof(pkt_size);
-    if (!decode_uint32(buffer, buffer_end, &pkt_size, BUFFER_SIZE)) {
-        fprintf(stderr, "Packet size exceeds maximum buffer size\n");
-        return 1;
-    }
-
-    // Read entire packet
-    char *orig_buffer;
-    orig_buffer = buffer = malloc(pkt_size);
-    buffer_end = orig_buffer + pkt_size;
-    n = read(sockfd, buffer, pkt_size);
-    if (n < 0) {
-        perror("Could not read packet");
-        free(orig_buffer);
-        return 1;
-    }
-
-    // Decode filtering information
+char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
     uint32_t filter_type;
     buffer = decode_uint32(buffer, buffer_end, &filter_type, TASK_FILTER_COMMAND);
-    packet->filter_type = (enum task_filter_t)filter_type;
+    task->filter_type = (enum task_filter_t)filter_type;
 
     uint32_t argv;
-    switch (packet->filter_type) {
+    switch (task->filter_type) {
     case TASK_FILTER_NONE:
         // Nothing to decode
         break;
     case TASK_FILTER_PID:
     case TASK_FILTER_TID:
-        buffer = decode_uint32(buffer, buffer_end, &packet->id, INT32_MAX);
+        buffer = decode_uint32(buffer, buffer_end, &task->id, INT32_MAX);
         break;
     case TASK_FILTER_UID:
-        buffer = decode_uint32(buffer, buffer_end, &packet->id, UINT32_MAX);
+        buffer = decode_uint32(buffer, buffer_end, &task->id, UINT32_MAX);
         break;
     case TASK_FILTER_COMMAND:
         buffer = decode_uint32(buffer, buffer_end, &argv, MAX_ARGS);
-        packet->command_and_args = calloc(argv + 1, sizeof(char *));
+        task->command_and_args = calloc(argv + 1, sizeof(char *));
         for (size_t i = 0; i < argv; i++) {
-            buffer = alloc_decode_str(buffer, buffer_end, &packet->command_and_args[i], PATH_MAX);
+            buffer = alloc_decode_str(buffer, buffer_end, &task->command_and_args[i], PATH_MAX);
         }
-        packet->command_and_args[argv] = NULL;
+        task->command_and_args[argv] = NULL;
         break;
     }
 
-    buffer = decode_bool(buffer, buffer_end, &packet->keep_root);
-    buffer = decode_bool(buffer, buffer_end, &packet->tracing);
+    buffer = decode_bool(buffer, buffer_end, &task->keep_root);
+    buffer = decode_bool(buffer, buffer_end, &task->tracing);
 
-    if (packet->tracing) {
+    if (task->tracing) {
         // Decode tracing information
-        packet->trace.syms = NULL;
+        task->trace.syms = NULL;
 
         uint32_t mode;
         buffer = decode_uint32(buffer, buffer_end, &mode, STACKING);
-        packet->trace.mode = (enum mode)mode;
+        task->trace.mode = (enum mode)mode;
 
         uint32_t num_syms;
         buffer = decode_uint32(buffer, buffer_end, &num_syms, MAX_STATES);
-        packet->trace.num_syms = (size_t)num_syms;
+        task->trace.num_syms = (size_t)num_syms;
 
-        packet->trace.syms = calloc(packet->trace.num_syms, sizeof(char *));
-        for (size_t i = 0; i < packet->trace.num_syms; i++) {
-            buffer = alloc_decode_str(buffer, buffer_end, &packet->trace.syms[i], PATH_MAX);
+        task->trace.syms = calloc(task->trace.num_syms, sizeof(char *));
+        for (size_t i = 0; i < task->trace.num_syms; i++) {
+            buffer = alloc_decode_str(buffer, buffer_end, &task->trace.syms[i], PATH_MAX);
         }
 
         uint32_t duration;
         buffer = decode_uint32(buffer, buffer_end, &duration, UINT32_MAX);
-        packet->trace.duration = (long)duration;
+        task->trace.duration = (long)duration;
 
-        buffer = decode_bool(buffer, buffer_end, &packet->trace.to_reduce);
+        buffer = decode_bool(buffer, buffer_end, &task->trace.to_reduce);
     } else {
-        // Decode enforce information
-        packet->enforce.policy = NULL;
-
         uint32_t action;
         buffer = decode_uint32(buffer, buffer_end, &action, ERRNO);
-        packet->enforce.action = (enum action)action;
+        task->enforce.action = (enum action)action;
 
         uint32_t error_code;
         buffer = decode_uint32(buffer, buffer_end, &error_code, INT32_MAX);
-        packet->enforce.error_code = (int)error_code;
+        task->enforce.error_code = (int)error_code;
 
-        // TODO: Decode syscall profiles
+        char *json_str;
+        buffer = alloc_decode_str(buffer, buffer_end, &json_str, BUFFER_SIZE);
+
+        task->enforce.policy = parse_policy(json_str);
+
+        free(json_str);
     }
 
-    free(orig_buffer);
-    return (buffer == NULL);
+    return buffer;
+}
+
+// Receives a `struct task_t` on `sockfd`.
+// Returns `1` on error. Already prints helpful messages.
+int recv_task(int sockfd, struct task_t *task) {
+    char *buffer = NULL, *buffer_end = NULL;
+    int err = 0;
+
+    // Initialize task_args_t pointers
+    task->command_and_args = NULL;
+
+    // Read and decode packet size
+    uint32_t pkt_size;
+
+    buffer = malloc(sizeof(pkt_size));
+    buffer_end = buffer + sizeof(pkt_size);
+
+    ssize_t n = read(sockfd, buffer, sizeof(pkt_size));
+    if (n < 0) {
+        err = 1;
+        perror("Could not read packet size");
+        goto cleanup;
+    }
+
+    if (!decode_uint32(buffer, buffer_end, &pkt_size, BUFFER_SIZE)) {
+        err = 1;
+        fprintf(stderr, "Packet size exceeds maximum buffer size\n");
+        goto cleanup;
+    }
+
+    // Read entire packet
+    buffer = realloc(buffer, pkt_size);
+    buffer_end = buffer + pkt_size;
+    bzero(buffer, pkt_size);
+
+    char *b = buffer;
+    n = read(sockfd, buffer, pkt_size);
+    if (n < 0) {
+        err = 1;
+        perror("Could not read packet");
+        goto cleanup;
+    }
+
+    b = decode_task(b, buffer_end, task);
+
+    err = (buffer == NULL);
+
+cleanup:
+    free(buffer);
+    return err;
 }
 
 int recv_packet(int sockfd, void **packet, enum packet_type *type) {
@@ -323,7 +345,7 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
         break;
     case PCK_TASK_ARGS:
         *packet = malloc(sizeof(struct task_t));
-        err = recv_packet_task_args(sockfd, (struct task_t *)*packet);
+        err = recv_task(sockfd, (struct task_t *)*packet);
         if (err) {
             fprintf(stderr, "Invalid packet: ignoring\n");
             return 1;

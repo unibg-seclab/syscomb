@@ -11,14 +11,15 @@
 
 #include "cli.h"
 #include "ipc.h"
+#include "policy.h"
 #include "task.h"
 
 int main(int argc, char **argv) {
     int err = 0;
 
     // Initialize CLI arguments
-    struct task_t args;
-    task_set_defaults(&args);
+    struct task_t task;
+    task_set_defaults(&task);
 
     // Initialize argp for the syscomb command
     const struct argp argp = {
@@ -29,9 +30,16 @@ int main(int argc, char **argv) {
     };
 
     // Parse syscomb arguments and subcommands
-    err = argp_parse(&argp, argc, argv, ARGP_IN_ORDER, NULL, &args);
+    err = argp_parse(&argp, argc, argv, ARGP_IN_ORDER, NULL, &task);
     if (err) {
         goto cleanup;
+    }
+
+    if (!task.tracing) {
+        printf("Policy file: %s\n", task.enforce.profiles_path);
+        task.enforce.policy = import_policy(task.enforce.profiles_path);
+        printf("policy imported\n");
+        printf("%p\n", task.enforce.policy);
     }
 
     // Create communication socket
@@ -56,7 +64,7 @@ int main(int argc, char **argv) {
     char buffer[BUFFER_SIZE];
     size_t size = 0;
 
-    char *p = encode_packet_task_args(buffer, &args);
+    char *p = encode_task(buffer, &task);
     size = p - buffer;
 
     ssize_t n = write(sockfd, buffer, size);
@@ -68,7 +76,7 @@ int main(int argc, char **argv) {
 cleanup:
     if (sockfd)
         close(sockfd);
-    if (args.trace.syms)
-        free(args.trace.syms);
+    free(task.enforce.policy);
+    free(task.trace.syms);
     return err;
 }
