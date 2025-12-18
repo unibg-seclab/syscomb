@@ -122,10 +122,10 @@ int main(int argc, char **argv) {
     struct app_policy *policy = NULL;
 
     // Initialize CLI arguments
-    struct cli_args_t args = {
+    struct task_t args = {
         .id = INVALID_ID,
         .command_and_args = NULL,
-        .filter_type = NONE,
+        .filter_type = TASK_FILTER_NONE,
         .keep_root = false,
         .tracing = true,
         .verbose = false,
@@ -183,16 +183,16 @@ int main(int argc, char **argv) {
     // Initialize filtering options
     // NOTE: Here, we convert user space terminology to kernel space terminology
     switch (args.filter_type) {
-    case PID:
+    case TASK_FILTER_PID:
         skel->rodata->targ_tgid = args.id;
         break;
-    case TID:
+    case TASK_FILTER_TID:
         skel->rodata->targ_pid = args.id;
         break;
-    case UID:
+    case TASK_FILTER_UID:
         skel->rodata->targ_uid = args.id;
         break;
-    case COMMAND:
+    case TASK_FILTER_COMMAND:
         skel->rodata->is_child_process = args.command_and_args != NULL;
         break;
     default:
@@ -222,7 +222,7 @@ int main(int argc, char **argv) {
 
     // Avoid automatic loading of unnecessary programs
 
-    if (args.filter_type != COMMAND) {
+    if (args.filter_type != TASK_FILTER_COMMAND) {
         // Disable child process tracing program
         bpf_program__set_autoload(skel->progs.enable_child_process_tracing, false);
     }
@@ -266,7 +266,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    if (args.filter_type == COMMAND) {
+    if (args.filter_type == TASK_FILTER_COMMAND) {
         // Attach entry point uprobe
         // TODO: Limit attachment to the child process
         err = attach_entry_point_uprobe(
@@ -324,7 +324,7 @@ int main(int argc, char **argv) {
 
     printf("%s...\n", args.tracing ? "Tracing" : "Enforcement");
 
-    if (args.filter_type == COMMAND) {
+    if (args.filter_type == TASK_FILTER_COMMAND) {
         pid = fork();
         if (pid == -1) {
             err = errno;
@@ -416,7 +416,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    if (args.filter_type == COMMAND) {
+    if (args.filter_type == TASK_FILTER_COMMAND) {
         // Terminate child process
         kill_and_wait(pid);
     }

@@ -98,12 +98,12 @@ int handle_client(int clientfd, struct ucred *cred) {
         return err;
     }
 
-    struct cli_args_t *packet = (struct cli_args_t *)out;
+    struct task_t *packet = (struct task_t *)out;
 
     printf("Filter type: %d\n", packet->filter_type);
-    if (packet->filter_type != NONE && packet->filter_type != COMMAND)
+    if (packet->filter_type != TASK_FILTER_NONE && packet->filter_type != TASK_FILTER_COMMAND)
         printf("ID:          %d\n", packet->id);
-    if (packet->filter_type == COMMAND)
+    if (packet->filter_type == TASK_FILTER_COMMAND)
         printf("Command:     %s\n",
                packet->command_and_args ? packet->command_and_args[0] : NULL);
     printf("Keep root:   %d\n", packet->keep_root);

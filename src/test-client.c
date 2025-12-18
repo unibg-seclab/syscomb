@@ -1,5 +1,4 @@
 #include <arpa/inet.h>
-#include <errno.h>
 #include <linux/limits.h>
 #include <netinet/in.h>
 #include <stdint.h>
@@ -18,10 +17,10 @@ int main(int argc, char **argv) {
     int err = 0;
 
     // Initialize CLI arguments
-    struct cli_args_t args = {
+    struct task_t args = {
         .id = INVALID_ID,
         .command_and_args = NULL,
-        .filter_type = NONE,
+        .filter_type = TASK_FILTER_NONE,
         .keep_root = false,
         .tracing = true,
         .verbose = false,

@@ -8,7 +8,7 @@
 
 #define INVALID_ID (-1)
 
-struct trace_cli_args_t {
+struct task_trace_t {
     long duration;
     char **syms;
     size_t num_syms;
@@ -17,30 +17,30 @@ struct trace_cli_args_t {
     bool to_reduce;
 };
 
-struct enforce_cli_args_t {
+struct task_enforce_t {
     char *profiles_path;
     enum action action;
     int error_code;
     struct app_policy *policy;
 };
 
-enum filter_type_t {
-    NONE,
-    PID,
-    TID,
-    UID,
-    COMMAND,
+enum task_filter_t {
+    TASK_FILTER_NONE,
+    TASK_FILTER_PID,
+    TASK_FILTER_TID,
+    TASK_FILTER_UID,
+    TASK_FILTER_COMMAND,
 };
 
-struct cli_args_t {
+struct task_t {
     uint32_t id;
     char **command_and_args;
-    enum filter_type_t filter_type;
+    enum task_filter_t filter_type;
     bool keep_root;
     bool tracing;
     bool verbose;
-    struct trace_cli_args_t trace;
-    struct enforce_cli_args_t enforce;
+    struct task_trace_t trace;
+    struct task_enforce_t enforce;
 };
 
 #endif

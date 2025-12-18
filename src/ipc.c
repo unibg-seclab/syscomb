@@ -1,5 +1,4 @@
 #include "ipc.h"
-#include "cli.h"
 
 #include <arpa/inet.h>
 #include <linux/limits.h>
@@ -141,7 +140,7 @@ char *alloc_decode_str(char *buffer, char *buffer_end, char **str, uint32_t len)
 
 // ---------- Receiving and sending actual packets
 
-char *encode_packet_task_args(char *buffer, struct cli_args_t *packet) {
+char *encode_packet_task_args(char *buffer, struct task_t *packet) {
     size_t argv = 0;
 
     // Encode packet type
@@ -154,15 +153,15 @@ char *encode_packet_task_args(char *buffer, struct cli_args_t *packet) {
     // Encode filtering information
     buffer = encode_uint32(buffer, (uint32_t)packet->filter_type);
     switch (packet->filter_type) {
-    case NONE:
+    case TASK_FILTER_NONE:
         // Nothing to encode
         break;
-    case PID:
-    case TID:
-    case UID:
+    case TASK_FILTER_PID:
+    case TASK_FILTER_TID:
+    case TASK_FILTER_UID:
         buffer = encode_uint32(buffer, packet->id);
         break;
-    case COMMAND:
+    case TASK_FILTER_COMMAND:
         if (packet->command_and_args) {
             while (packet->command_and_args[argv] != NULL) {
                 argv++;
@@ -202,7 +201,7 @@ char *encode_packet_task_args(char *buffer, struct cli_args_t *packet) {
     return buffer;
 }
 
-int recv_packet_task_args(int sockfd, struct cli_args_t *packet) {
+int recv_packet_task_args(int sockfd, struct task_t *packet) {
     char *buffer, *buffer_end;
 
     // Initialize task_args_t pointers
@@ -236,22 +235,22 @@ int recv_packet_task_args(int sockfd, struct cli_args_t *packet) {
 
     // Decode filtering information
     uint32_t filter_type;
-    buffer = decode_uint32(buffer, buffer_end, &filter_type, COMMAND);
-    packet->filter_type = (enum filter_type_t)filter_type;
+    buffer = decode_uint32(buffer, buffer_end, &filter_type, TASK_FILTER_COMMAND);
+    packet->filter_type = (enum task_filter_t)filter_type;
 
     uint32_t argv;
     switch (packet->filter_type) {
-    case NONE:
+    case TASK_FILTER_NONE:
         // Nothing to decode
         break;
-    case PID:
-    case TID:
+    case TASK_FILTER_PID:
+    case TASK_FILTER_TID:
         buffer = decode_uint32(buffer, buffer_end, &packet->id, INT32_MAX);
         break;
-    case UID:
+    case TASK_FILTER_UID:
         buffer = decode_uint32(buffer, buffer_end, &packet->id, UINT32_MAX);
         break;
-    case COMMAND:
+    case TASK_FILTER_COMMAND:
         buffer = decode_uint32(buffer, buffer_end, &argv, MAX_ARGS);
         packet->command_and_args = calloc(argv + 1, sizeof(char *));
         for (size_t i = 0; i < argv; i++) {
@@ -305,8 +304,8 @@ int recv_packet_task_args(int sockfd, struct cli_args_t *packet) {
     return (buffer == NULL);
 }
 
-void free_task_args(struct cli_args_t *packet) {
-    if (packet->filter_type == COMMAND && packet->command_and_args) {
+void free_task_args(struct task_t *packet) {
+    if (packet->filter_type == TASK_FILTER_COMMAND && packet->command_and_args) {
         for (size_t i = 0; packet->command_and_args[i] != NULL; i++) {
             free(packet->command_and_args[i]);
         }
@@ -345,8 +344,8 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
         printf("Received an ACK. Ignoring.\n");
         break;
     case PCK_TASK_ARGS:
-        *packet = malloc(sizeof(struct cli_args_t));
-        err = recv_packet_task_args(sockfd, (struct cli_args_t *)*packet);
+        *packet = malloc(sizeof(struct task_t));
+        err = recv_packet_task_args(sockfd, (struct task_t *)*packet);
         if (err) {
             fprintf(stderr, "Invalid packet: ignoring\n");
             return 1;

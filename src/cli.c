@@ -179,7 +179,7 @@ int parse_uid(char *arg, long *uid) {
     return parse_pid(arg, uid) && *uid >= INVALID_UID;
 }
 bool parse_filter_type(int key, char *arg, struct argp_state *state) {
-    struct cli_args_t *cli_args = state->input;
+    struct task_t *cli_args = state->input;
     long pid, tid, uid;
 
     switch (key) {
@@ -188,36 +188,36 @@ bool parse_filter_type(int key, char *arg, struct argp_state *state) {
             fprintf(stderr, "Invalid process ID: %s\n", arg);
             argp_usage(state);
         }
-        if (cli_args->filter_type != NONE) {
+        if (cli_args->filter_type != TASK_FILTER_NONE) {
             fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be set at a time\n");
             argp_usage(state);
         }
         cli_args->id = pid;
-        cli_args->filter_type = PID;
+        cli_args->filter_type = TASK_FILTER_PID;
         break;
     case 't':
         if (parse_pid(arg, &tid)) {
             fprintf(stderr, "Invalid thread ID: %s\n", arg);
             argp_usage(state);
         }
-        if (cli_args->filter_type != NONE) {
+        if (cli_args->filter_type != TASK_FILTER_NONE) {
             fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be set at a time\n");
             argp_usage(state);
         }
         cli_args->id = tid;
-        cli_args->filter_type = TID;
+        cli_args->filter_type = TASK_FILTER_TID;
         break;
     case 'u':
         if (parse_uid(arg, &uid)) {
             fprintf(stderr, "Invalid UID %s\n", arg);
             argp_usage(state);
         }
-        if (cli_args->filter_type != NONE) {
+        if (cli_args->filter_type != TASK_FILTER_NONE) {
             fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be set at a time\n");
             argp_usage(state);
         }
         cli_args->id = uid;
-        cli_args->filter_type = UID;
+        cli_args->filter_type = TASK_FILTER_UID;
         break;
     default:
         return 0; // Found nothing, we continue
@@ -229,7 +229,7 @@ bool parse_filter_type(int key, char *arg, struct argp_state *state) {
 /** Parsing of the trace subcommand **/
 
 static error_t parse_trace(int key, char *arg, struct argp_state *state) {
-    struct cli_args_t *env = state->input;
+    struct task_t *env = state->input;
     int mode;
 
     env->tracing = true;
@@ -297,7 +297,7 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
         break;
     case ARGP_KEY_ARG:
         env->command_and_args = &state->argv[state->next - 1];
-        env->filter_type = COMMAND;
+        env->filter_type = TASK_FILTER_COMMAND;
         state->next = state->argc; /* force argp to stop parsing here */
         break;
     case ARGP_KEY_END:
@@ -317,7 +317,7 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
 /** Parsing of the enforce subcommand **/
 
 static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
-    struct cli_args_t *env = state->input;
+    struct task_t *env = state->input;
     int action;
     int error;
 
@@ -359,7 +359,7 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
         } else {
             env->command_and_args = &state->argv[state->next - 1];
             state->next = state->argc; /* force argp to stop parsing here */
-            env->filter_type = COMMAND;
+            env->filter_type = TASK_FILTER_COMMAND;
         }
         break;
     case ARGP_KEY_END:
