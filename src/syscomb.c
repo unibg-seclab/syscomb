@@ -4,12 +4,13 @@
  */
 
 #include <argp.h>
+#include <bpf/libbpf.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
-#include <bpf/libbpf.h>
-#include <sys/syscall.h>
+
 #include "bss.h"
 #include "cli.h"
 #include "config.h"
@@ -34,7 +35,7 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
     return vfprintf(stderr, format, args);
 }
 
-int attach_trace_uprobes(struct syscomb_bpf* skel, pid_t pid,
+int attach_trace_uprobes(struct syscomb_bpf *skel, pid_t pid,
                          char **attachment_points, size_t cnt,
                          bool is_stacking) {
     int err = 0;
@@ -78,7 +79,7 @@ cleanup:
     return err;
 }
 
-int attach_enforce_uprobes(struct syscomb_bpf* skel, pid_t pid,
+int attach_enforce_uprobes(struct syscomb_bpf *skel, pid_t pid,
                            struct app_policy *policy) {
     int err = 0;
 
@@ -107,7 +108,7 @@ static void sig_int(int signo) {
     exiting = 1;
 }
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     int err;
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     struct syscomb_bpf *skel = NULL;
@@ -121,11 +122,9 @@ int main(int argc, char** argv) {
 
     // Initialize CLI arguments
     struct cli_args_t args = {
-        .pid = -1,
-        .tid = -1,
-        .uid = INVALID_UID,
+        .id = INVALID_ID,
         .command_and_args = NULL,
-        .filter_type = 0,
+        .filter_type = NONE,
         .keep_root = false,
         .tracing = true,
         .verbose = false,
@@ -228,13 +227,13 @@ int main(int argc, char** argv) {
     }
 
     if (nof_states == 1 || (args.tracing && args.trace.mode == STACKING) ||
-            (!args.tracing && policy->mode == STACKING)) {
+        (!args.tracing && policy->mode == STACKING)) {
         // Disable basic state transition program
         bpf_program__set_autoload(skel->progs.trigger_state_transition, false);
     }
 
     if (nof_states == 1 || (args.tracing && args.trace.mode != STACKING) ||
-            (!args.tracing && policy->mode != STACKING)) {
+        (!args.tracing && policy->mode != STACKING)) {
         // Disable stacking state transition programs
         bpf_program__set_autoload(skel->progs.trigger_enter_state_transition, false);
         bpf_program__set_autoload(skel->progs.trigger_exit_state_transition, false);
@@ -273,8 +272,7 @@ int main(int argc, char** argv) {
             skel->progs.enable_child_process_tracing,
             -1 /* all pids */,
             args.command_and_args[0],
-            &skel->links.enable_child_process_tracing
-        );
+            &skel->links.enable_child_process_tracing);
         if (err) {
             fprintf(stderr, "failed to attach entry point uprobe\n");
             goto cleanup;
@@ -310,7 +308,7 @@ int main(int argc, char** argv) {
         // cookie settings, ensuring the right mapping between error injection
         // function and syscall number
         err = attach_kprobes(skel->progs.override_syscall_filter,
-                                &skel->links.override_syscall_filter);
+                             &skel->links.override_syscall_filter);
         if (err) {
             fprintf(stderr, "failed to attach program enforcing syscall filters\n");
             goto cleanup;
@@ -333,7 +331,7 @@ int main(int argc, char** argv) {
                     strerror(err));
             goto cleanup;
         }
-        
+
         if (pid == 0 /* child process */) {
             if (!args.keep_root) {
                 // Drop root permissions and try to revert changes to the
@@ -412,7 +410,7 @@ int main(int argc, char** argv) {
         // - we attached to the target task and all tracee tasks are terminated
         // - we reach the target duration
         if ((bss.is_attached && !bss.tracee_task_count) ||
-                (args.tracing && args.trace.duration && time(NULL) > time_end)) {
+            (args.tracing && args.trace.duration && time(NULL) > time_end)) {
             exiting = 1;
         }
     }

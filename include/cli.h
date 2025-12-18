@@ -7,11 +7,14 @@
 #define __CLI_H
 
 #include <argp.h>
-#include <stdint.h>
-#include <stdbool.h>
 #include <bpf/libbpf.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <sys/types.h>
+
 #include "policy.h"
+
+#define INVALID_ID (-1)
 
 struct trace_cli_args_t {
     long duration;
@@ -28,12 +31,16 @@ struct enforce_cli_args_t {
     int error_code;
 };
 
-enum filter_type_t { NONE, PID, TID, UID, COMMAND };
+enum filter_type_t {
+    NONE,
+    PID,
+    TID,
+    UID,
+    COMMAND,
+};
 
 struct cli_args_t {
-    pid_t pid;
-    pid_t tid;
-    uid_t uid;
+    uint32_t id;
     char **command_and_args;
     enum filter_type_t filter_type;
     bool keep_root;
@@ -45,6 +52,6 @@ struct cli_args_t {
 
 extern const char args_doc_global[];
 extern char doc_global[];
-error_t parse_global(int key, char* arg, struct argp_state* state);
+error_t parse_global(int key, char *arg, struct argp_state *state);
 
 #endif /* __CLI_H */
