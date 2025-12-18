@@ -304,28 +304,6 @@ int recv_packet_task_args(int sockfd, struct task_t *packet) {
     return (buffer == NULL);
 }
 
-void free_task_args(struct task_t *packet) {
-    if (packet->filter_type == TASK_FILTER_COMMAND && packet->command_and_args) {
-        for (size_t i = 0; packet->command_and_args[i] != NULL; i++) {
-            free(packet->command_and_args[i]);
-        }
-        free(packet->command_and_args);
-    }
-
-    if (packet->tracing) {
-        if (packet->trace.syms) {
-            for (size_t i = 0; i < packet->trace.num_syms; i++) {
-                free(packet->trace.syms[i]);
-            }
-            free(packet->trace.syms);
-        }
-    } else {
-        free_policy(packet->enforce.policy);
-    }
-
-    free(packet);
-}
-
 int recv_packet(int sockfd, void **packet, enum packet_type *type) {
     int err;
     char buffer[sizeof(uint32_t)];

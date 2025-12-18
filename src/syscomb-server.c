@@ -98,33 +98,33 @@ int handle_client(int clientfd, struct ucred *cred) {
         return err;
     }
 
-    struct task_t *packet = (struct task_t *)out;
+    struct task_t *task = (struct task_t *)out;
 
-    printf("Filter type: %d\n", packet->filter_type);
-    if (packet->filter_type != TASK_FILTER_NONE && packet->filter_type != TASK_FILTER_COMMAND)
-        printf("ID:          %d\n", packet->id);
-    if (packet->filter_type == TASK_FILTER_COMMAND)
+    printf("Filter type: %d\n", task->filter_type);
+    if (task->filter_type != TASK_FILTER_NONE && task->filter_type != TASK_FILTER_COMMAND)
+        printf("ID:          %d\n", task->id);
+    if (task->filter_type == TASK_FILTER_COMMAND)
         printf("Command:     %s\n",
-               packet->command_and_args ? packet->command_and_args[0] : NULL);
-    printf("Keep root:   %d\n", packet->keep_root);
-    printf("Tracing:     %d\n", packet->tracing);
-    if (packet->tracing) {
-        printf("Mode:        %d\n", packet->trace.mode);
-        printf("Num syms:    %zu\n", packet->trace.num_syms);
-        for (int i = 0; i < packet->trace.num_syms; i++) {
-            printf("  %s\n", packet->trace.syms[i]);
+               task->command_and_args ? task->command_and_args[0] : NULL);
+    printf("Keep root:   %d\n", task->keep_root);
+    printf("Tracing:     %d\n", task->tracing);
+    if (task->tracing) {
+        printf("Mode:        %d\n", task->trace.mode);
+        printf("Num syms:    %zu\n", task->trace.num_syms);
+        for (int i = 0; i < task->trace.num_syms; i++) {
+            printf("  %s\n", task->trace.syms[i]);
         }
-        printf("Duration:    %ld\n", packet->trace.duration);
-        printf("To reduce:   %d\n", packet->trace.to_reduce);
+        printf("Duration:    %ld\n", task->trace.duration);
+        printf("To reduce:   %d\n", task->trace.to_reduce);
     } else {
-        printf("Action:      %d\n", packet->enforce.action);
-        printf("Error code:  %d\n", packet->enforce.error_code);
+        printf("Action:      %d\n", task->enforce.action);
+        printf("Error code:  %d\n", task->enforce.error_code);
         // print_policy(packet->enforce->policy);
     }
 
     // TODO: Use the requested task args to setup tracing/enforcement
 
-    free_task_args(packet);
+    free_task(task);
     return err;
 }
 

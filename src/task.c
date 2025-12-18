@@ -1,0 +1,63 @@
+#include "task.h"
+
+#include <asm-generic/errno-base.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+struct task_t *make_task() {
+    struct task_t *task = malloc(sizeof(struct task_t));
+    if (task == NULL) {
+        perror("No memory left");
+        return NULL;
+    }
+
+    return task;
+}
+
+void task_set_defaults(struct task_t *task) {
+    if (!task)
+        return;
+
+    task->id = INVALID_ID;
+    task->command_and_args = NULL;
+    task->filter_type = TASK_FILTER_NONE;
+    task->keep_root = false;
+    task->tracing = true;
+    task->verbose = false;
+    task->trace = (struct task_trace_t){
+        .duration = 0,
+        .syms = NULL,
+        .num_syms = 0,
+        .output = NULL,
+        .mode = SECCOMP,
+        .to_reduce = false,
+    };
+    task->enforce = (struct task_enforce_t){
+        .profiles_path = NULL,
+        .action = ERRNO,
+        .error_code = EPERM,
+        .policy = NULL,
+    };
+}
+
+void free_task(struct task_t *packet) {
+    if (packet->filter_type == TASK_FILTER_COMMAND && packet->command_and_args) {
+        for (size_t i = 0; packet->command_and_args[i] != NULL; i++) {
+            free(packet->command_and_args[i]);
+        }
+        free(packet->command_and_args);
+    }
+
+    if (packet->tracing) {
+        if (packet->trace.syms) {
+            for (size_t i = 0; i < packet->trace.num_syms; i++) {
+                free(packet->trace.syms[i]);
+            }
+            free(packet->trace.syms);
+        }
+    } else {
+        free_policy(packet->enforce.policy);
+    }
+
+    free(packet);
+}

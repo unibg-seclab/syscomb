@@ -28,7 +28,6 @@ enum packet_type {
 };
 
 char *encode_packet_task_args(char *buffer, struct task_t *packet);
-void free_task_args(struct task_t *packet);
 
 // Receives a generic packet on `sockfd`.
 // It writes into `packet_type` what structure `packet` is.

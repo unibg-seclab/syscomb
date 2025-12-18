@@ -17,27 +17,8 @@ int main(int argc, char **argv) {
     int err = 0;
 
     // Initialize CLI arguments
-    struct task_t args = {
-        .id = INVALID_ID,
-        .command_and_args = NULL,
-        .filter_type = TASK_FILTER_NONE,
-        .keep_root = false,
-        .tracing = true,
-        .verbose = false,
-        .trace = {
-            .duration = 0,
-            .syms = NULL,
-            .num_syms = 0,
-            .output = NULL,
-            .mode = SECCOMP,
-            .to_reduce = false,
-        },
-        .enforce = {
-            .profiles_path = NULL,
-            .action = ERRNO,
-            .error_code = EPERM,
-        },
-    };
+    struct task_t args;
+    task_set_defaults(&args);
 
     // Initialize argp for the syscomb command
     const struct argp argp = {

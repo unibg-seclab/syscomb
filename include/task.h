@@ -43,4 +43,8 @@ struct task_t {
     struct task_enforce_t enforce;
 };
 
+struct task_t *make_task();
+void task_set_defaults(struct task_t *task);
+void free_task(struct task_t *packet);
+
 #endif
