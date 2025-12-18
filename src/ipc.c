@@ -244,6 +244,7 @@ int recv_packet_task_args(int sockfd, struct task_args_t *packet) {
     buffer = decode_uint32(buffer, buffer_end, &filter_type, COMMAND);
     packet->filter_type = (enum filter_type_t)filter_type;
 
+    uint32_t argv;
     switch (packet->filter_type) {
     case NONE:
         // Nothing to decode
@@ -256,7 +257,6 @@ int recv_packet_task_args(int sockfd, struct task_args_t *packet) {
         buffer = decode_uint32(buffer, buffer_end, &packet->id, UINT32_MAX);
         break;
     case COMMAND:
-        uint32_t argv;
         buffer = decode_uint32(buffer, buffer_end, &argv, MAX_ARGS);
         packet->command_and_args = calloc(argv + 1, sizeof(char *));
         for (size_t i = 0; i < argv; i++) {
@@ -294,7 +294,7 @@ int recv_packet_task_args(int sockfd, struct task_args_t *packet) {
     } else {
         // Decode enforce information
         packet->enforce = malloc(sizeof(struct enforce_args_t));
-        packet->enforce->profiles = NULL;
+        packet->enforce->policy = NULL;
 
         uint32_t action;
         buffer = decode_uint32(buffer, buffer_end, &action, ERRNO);
@@ -331,7 +331,7 @@ void free_task_args(struct task_args_t *packet) {
         }
     } else {
         if (packet->enforce) {
-            free_policy(packet->enforce->profiles);
+            free_policy(packet->enforce->policy);
             free(packet->enforce);
         }
     }

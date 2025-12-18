@@ -100,9 +100,11 @@ int handle_client(int clientfd, struct ucred *cred) {
     struct task_args_t *packet = (struct task_args_t *)out;
 
     printf("Filter type: %d\n", packet->filter_type);
-    printf("ID:          %d\n", packet->id);
-    printf("Command:     %s\n",
-           packet->command_and_args ? packet->command_and_args[0] : NULL);
+    if (packet->filter_type != NONE && packet->filter_type != COMMAND)
+        printf("ID:          %d\n", packet->id);
+    if (packet->filter_type == COMMAND)
+        printf("Command:     %s\n",
+               packet->command_and_args ? packet->command_and_args[0] : NULL);
     printf("Keep root:   %d\n", packet->keep_root);
     printf("Tracing:     %d\n", packet->tracing);
     if (packet->tracing) {
@@ -116,7 +118,7 @@ int handle_client(int clientfd, struct ucred *cred) {
     } else {
         printf("Action:      %d\n", packet->enforce->action);
         printf("Error code:  %d\n", packet->enforce->error_code);
-        // print_policy(packet->enforce->profiles);
+        // print_policy(packet->enforce->policy);
     }
 
     // TODO: Use the requested task args to setup tracing/enforcement
