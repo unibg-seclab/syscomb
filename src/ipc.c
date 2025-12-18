@@ -280,7 +280,6 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
 // Receives a `struct task_t` on `sockfd`.
 // Returns `1` on error. Already prints helpful messages.
 int recv_task(int sockfd, struct task_t *task) {
-    char *buffer = NULL, *buffer_end = NULL;
     int err = 0;
 
     // Initialize task_args_t pointers
@@ -289,8 +288,8 @@ int recv_task(int sockfd, struct task_t *task) {
     // Read and decode packet size
     uint32_t pkt_size;
 
-    buffer = malloc(sizeof(pkt_size));
-    buffer_end = buffer + sizeof(pkt_size);
+    char *buffer = malloc(sizeof(pkt_size));
+    char *buffer_end = buffer + sizeof(pkt_size);
 
     ssize_t n = read(sockfd, buffer, sizeof(pkt_size));
     if (n < 0) {
@@ -319,8 +318,7 @@ int recv_task(int sockfd, struct task_t *task) {
     }
 
     b = decode_task(b, buffer_end, task);
-
-    err = (buffer == NULL);
+    err = (b == NULL);
 
 cleanup:
     free(buffer);
