@@ -129,9 +129,10 @@ char *decode_str(char *buffer, char *buffer_end, char *str, uint32_t *len) {
 
 // Fit memory allocation of the decoded string `str` without exceeding maximum
 // length `len`.
-char *alloc_decode_str(char *buffer, char *buffer_end, char **str, uint32_t len) {
-    *str = malloc(len);
-    uint32_t actual_len = len;
+// This function allocates `str` and it is up to the caller to free the memory.
+char *alloc_decode_str(char *buffer, char *buffer_end, char **str, uint32_t max_len) {
+    *str = malloc(max_len);
+    uint32_t actual_len = max_len;
     buffer = decode_str(buffer, buffer_end, *str, &actual_len);
     if (buffer)
         *str = realloc(*str, actual_len);
