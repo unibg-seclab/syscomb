@@ -2,8 +2,7 @@ CompileFlags:
   Add:
     - -xc
     - -std=gnu23
+    - -I../.output
     - -I../include
-    - -I../tracing/kernelspace/.output
-    - -I../enforcement/kernelspace/.output
     - -I../third_party/vmlinux
     - -I../third_party/blazesym/capi/include
