@@ -1,6 +1,7 @@
 #include "cli.h"
 
 #include "config.h"
+#include "task.h"
 #include "utils.h"
 #include <stdlib.h>
 #include <string.h>

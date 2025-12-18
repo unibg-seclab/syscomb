@@ -12,17 +12,16 @@
 
 #include "cli.h"
 #include "ipc.h"
+#include "task.h"
 
 int main(int argc, char **argv) {
     int err = 0;
 
     // Initialize CLI arguments
     struct cli_args_t args = {
-        .pid = -1,
-        .tid = -1,
-        .uid = INVALID_UID,
+        .id = INVALID_ID,
         .command_and_args = NULL,
-        .filter_type = 0,
+        .filter_type = NONE,
         .keep_root = false,
         .tracing = true,
         .verbose = false,

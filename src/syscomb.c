@@ -18,6 +18,7 @@
 #include "policy.h"
 #include "probes.h"
 #include "syscomb.skel.h"
+#include "task.h"
 #include "utils.h"
 
 static const struct timespec sleep_duration = {
@@ -183,13 +184,13 @@ int main(int argc, char **argv) {
     // NOTE: Here, we convert user space terminology to kernel space terminology
     switch (args.filter_type) {
     case PID:
-        skel->rodata->targ_tgid = args.pid;
+        skel->rodata->targ_tgid = args.id;
         break;
     case TID:
-        skel->rodata->targ_pid = args.tid;
+        skel->rodata->targ_pid = args.id;
         break;
     case UID:
-        skel->rodata->targ_uid = args.uid;
+        skel->rodata->targ_uid = args.id;
         break;
     case COMMAND:
         skel->rodata->is_child_process = args.command_and_args != NULL;

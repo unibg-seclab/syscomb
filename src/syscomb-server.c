@@ -98,7 +98,7 @@ int handle_client(int clientfd, struct ucred *cred) {
         return err;
     }
 
-    struct task_args_t *packet = (struct task_args_t *)out;
+    struct cli_args_t *packet = (struct cli_args_t *)out;
 
     printf("Filter type: %d\n", packet->filter_type);
     if (packet->filter_type != NONE && packet->filter_type != COMMAND)
@@ -109,16 +109,16 @@ int handle_client(int clientfd, struct ucred *cred) {
     printf("Keep root:   %d\n", packet->keep_root);
     printf("Tracing:     %d\n", packet->tracing);
     if (packet->tracing) {
-        printf("Mode:        %d\n", packet->trace->mode);
-        printf("Num syms:    %zu\n", packet->trace->num_syms);
-        for (int i = 0; i < packet->trace->num_syms; i++) {
-            printf("  %s\n", packet->trace->syms[i]);
+        printf("Mode:        %d\n", packet->trace.mode);
+        printf("Num syms:    %zu\n", packet->trace.num_syms);
+        for (int i = 0; i < packet->trace.num_syms; i++) {
+            printf("  %s\n", packet->trace.syms[i]);
         }
-        printf("Duration:    %ld\n", packet->trace->duration);
-        printf("To reduce:   %d\n", packet->trace->to_reduce);
+        printf("Duration:    %ld\n", packet->trace.duration);
+        printf("To reduce:   %d\n", packet->trace.to_reduce);
     } else {
-        printf("Action:      %d\n", packet->enforce->action);
-        printf("Error code:  %d\n", packet->enforce->error_code);
+        printf("Action:      %d\n", packet->enforce.action);
+        printf("Error code:  %d\n", packet->enforce.error_code);
         // print_policy(packet->enforce->policy);
     }
 
