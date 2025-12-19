@@ -1,9 +1,12 @@
 #include "ipc.h"
+#include "config.h"
 #include "policy.h"
+#include "task.h"
 
 #include <arpa/inet.h>
 #include <linux/limits.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,14 +38,14 @@ char *encode_uint32(char *buffer, uint32_t value) {
 }
 // Decode a 32-bit unsigned integer from `buffer` into `value`.
 // Returns the new buffer address.
-// Returns `NULL` if `value` is greater than `max`, or if the next buffer address would be invalid.
-char *decode_uint32(char *buffer, char *buffer_end, uint32_t *value, uint32_t max) {
+// Returns `NULL` if the next buffer address would be invalid.
+char *decode_uint32(char *buffer, char *buffer_end, uint32_t *value) {
     char *next = nextbuf(buffer, buffer_end, sizeof(*value));
     if (next == NULL)
         return NULL;
 
     *value = ntohl(*(uint32_t *)buffer);
-    return (*value <= max ? next : NULL);
+    return next;
 }
 
 // Encode a 16-bit unsigned integer `value` to `buffer`.
@@ -54,13 +57,13 @@ char *encode_uint16(char *buffer, uint16_t value) {
 // Decode a 16-bit unsigned integer from `buffer` into `value`.
 // Returns the new buffer address.
 // Returns `NULL` if `value` is greater than `max`, or if the next buffer address would be invalid.
-char *decode_uint16(char *buffer, char *buffer_end, uint16_t *value, uint16_t max) {
+char *decode_uint16(char *buffer, char *buffer_end, uint16_t *value) {
     char *next = nextbuf(buffer, buffer_end, sizeof(*value));
     if (next == NULL)
         return NULL;
 
     *value = ntohs(*(uint16_t *)buffer);
-    return (*value <= max ? next : NULL);
+    return next;
 }
 
 // Encodes a `char` as a single-byte.
@@ -107,37 +110,26 @@ char *encode_str(char *buffer, char *str) {
     return buffer + len;
 }
 
-// Decode from `buffer` a string `str` of maximum lenght `len` (including the
-// terminating null byte).
-// Returns the new buffer address, and `len` is updated to the actual length of
-// the string (including the terminating null byte).
-char *decode_str(char *buffer, char *buffer_end, char *str, uint32_t *len) {
-    uint32_t max_len = *len - 1;
-    uint32_t str_len = 0;
-
-    buffer = decode_uint32(buffer, buffer_end, &str_len, max_len);
-
-    if (!buffer || buffer_end < buffer + str_len)
-        return NULL;
-
-    strncpy(str, buffer, str_len);
-    str[str_len] = '\0';
-
-    *len = str_len + 1; // Count the NULL terminator too
-    return buffer + str_len;
-}
-
 // Fit memory allocation of the decoded string `str` without exceeding maximum
 // length `len`.
 // This function allocates `str` and it is up to the caller to free the memory.
-char *alloc_decode_str(char *buffer, char *buffer_end, char **str, uint32_t max_len) {
-    *str = malloc(max_len);
-    uint32_t actual_len = max_len;
-    buffer = decode_str(buffer, buffer_end, *str, &actual_len);
-    if (buffer)
-        *str = realloc(*str, actual_len);
+char *alloc_decode_str(char *buffer, char *buffer_end, char **str) {
+    *str = NULL;
 
-    return buffer;
+    uint32_t len = 0;
+    buffer = decode_uint32(buffer, buffer_end, &len);
+    if (!buffer)
+        return NULL;
+
+    char *next = nextbuf(buffer, buffer_end, len);
+    if (next == NULL)
+        return NULL;
+
+    *str = malloc(len + 1);
+    strncpy(*str, buffer, len);
+    (*str)[len] = '\0';
+
+    return next;
 }
 
 // Encodes a `struct task_t` onto the buffer.
@@ -207,7 +199,10 @@ char *encode_task(char *buffer, struct task_t *task) {
 
 char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
     uint32_t filter_type;
-    buffer = decode_uint32(buffer, buffer_end, &filter_type, TASK_FILTER_COMMAND);
+    buffer = decode_uint32(buffer, buffer_end, &filter_type);
+    if (filter_type > TASK_FILTER_COMMAND)
+        return NULL;
+
     task->filter_type = (enum task_filter_t)filter_type;
 
     uint32_t argv;
@@ -215,18 +210,28 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
     case TASK_FILTER_NONE:
         // Nothing to decode
         break;
+
     case TASK_FILTER_PID:
     case TASK_FILTER_TID:
-        buffer = decode_uint32(buffer, buffer_end, &task->id, INT32_MAX);
+        buffer = decode_uint32(buffer, buffer_end, &task->id);
+        if (task->id > INT32_MAX)
+            return NULL;
         break;
+
     case TASK_FILTER_UID:
-        buffer = decode_uint32(buffer, buffer_end, &task->id, UINT32_MAX);
+        buffer = decode_uint32(buffer, buffer_end, &task->id);
+        if (task->id >= INVALID_UID)
+            return NULL;
         break;
+
     case TASK_FILTER_COMMAND:
-        buffer = decode_uint32(buffer, buffer_end, &argv, MAX_ARGS);
+        buffer = decode_uint32(buffer, buffer_end, &argv);
+        if (argv > MAX_ARGS)
+            return NULL;
+
         task->command_and_args = calloc(argv + 1, sizeof(char *));
         for (size_t i = 0; i < argv; i++) {
-            buffer = alloc_decode_str(buffer, buffer_end, &task->command_and_args[i], PATH_MAX);
+            buffer = alloc_decode_str(buffer, buffer_end, &task->command_and_args[i]);
         }
         task->command_and_args[argv] = NULL;
         break;
@@ -240,34 +245,42 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
         task->trace.syms = NULL;
 
         uint32_t mode;
-        buffer = decode_uint32(buffer, buffer_end, &mode, STACKING);
+        buffer = decode_uint32(buffer, buffer_end, &mode);
+        if (mode > STACKING)
+            return NULL;
         task->trace.mode = (enum mode)mode;
 
         uint32_t num_syms;
-        buffer = decode_uint32(buffer, buffer_end, &num_syms, MAX_STATES);
+        buffer = decode_uint32(buffer, buffer_end, &num_syms);
+        if (num_syms > MAX_STATES)
+            return NULL;
         task->trace.num_syms = (size_t)num_syms;
 
         task->trace.syms = calloc(task->trace.num_syms, sizeof(char *));
         for (size_t i = 0; i < task->trace.num_syms; i++) {
-            buffer = alloc_decode_str(buffer, buffer_end, &task->trace.syms[i], PATH_MAX);
+            buffer = alloc_decode_str(buffer, buffer_end, &task->trace.syms[i]);
         }
 
         uint32_t duration;
-        buffer = decode_uint32(buffer, buffer_end, &duration, UINT32_MAX);
+        buffer = decode_uint32(buffer, buffer_end, &duration);
         task->trace.duration = (long)duration;
 
         buffer = decode_bool(buffer, buffer_end, &task->trace.to_reduce);
     } else {
         uint32_t action;
-        buffer = decode_uint32(buffer, buffer_end, &action, ERRNO);
+        buffer = decode_uint32(buffer, buffer_end, &action);
+        if (action > ERRNO)
+            return NULL;
         task->enforce.action = (enum action)action;
 
         uint32_t error_code;
-        buffer = decode_uint32(buffer, buffer_end, &error_code, INT32_MAX);
+        buffer = decode_uint32(buffer, buffer_end, &error_code);
+        if (error_code > INT32_MAX)
+            return NULL;
         task->enforce.error_code = (int)error_code;
 
         char *json_str;
-        buffer = alloc_decode_str(buffer, buffer_end, &json_str, BUFFER_SIZE);
+        buffer = alloc_decode_str(buffer, buffer_end, &json_str);
 
         task->enforce.policy = parse_policy(json_str);
 
@@ -298,9 +311,9 @@ int recv_task(int sockfd, struct task_t *task) {
         goto cleanup;
     }
 
-    if (!decode_uint32(buffer, buffer_end, &pkt_size, BUFFER_SIZE)) {
+    if (!decode_uint32(buffer, buffer_end, &pkt_size)) {
         err = 1;
-        fprintf(stderr, "Packet size exceeds maximum buffer size\n");
+        fprintf(stderr, "Could not decode packet size\n");
         goto cleanup;
     }
 
@@ -335,24 +348,27 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
         return 1;
     }
 
-    decode_uint32(buffer, buffer + sizeof(buffer), type, PCK_TYPE_COUNT);
-    printf("Packet type: %d\n", *type);
+    decode_uint32(buffer, buffer + sizeof(buffer), type);
 
     switch (*type) {
     case PCK_ACK:
         printf("Received an ACK. Ignoring.\n");
         break;
     case PCK_TASK_ARGS:
+        printf("Received a TASK request.\n");
         *packet = malloc(sizeof(struct task_t));
         err = recv_task(sockfd, (struct task_t *)*packet);
         if (err) {
             fprintf(stderr, "Invalid packet: ignoring\n");
+            free(*packet);
+            *packet = NULL;
             return 1;
         }
         break;
     default:
         fprintf(stderr, "Invalid packet type %d\n", *type);
         *type = -1;
+        *packet = NULL;
         return 1;
     }
 
