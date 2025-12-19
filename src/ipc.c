@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 // Returns `NULL` if the next position of `buffer` would be invalid.
@@ -137,7 +138,7 @@ char *encode_task(char *buffer, struct task_t *task) {
     size_t argv = 0;
 
     // Encode packet type
-    buffer = encode_uint32(buffer, (uint32_t)PCK_TASK_ARGS);
+    buffer = encode_uint32(buffer, (uint32_t)PCK_TASK);
 
     // Leave 4 bytes for the packet size
     char *size_ptr = buffer;
@@ -341,9 +342,23 @@ cleanup:
     return err;
 }
 
+bool has_peer_closed_connection(int sockfd) {
+    char buffer;
+    // If, when trying to read (with a PEEK to not consume data), we get 0,
+    // then it means that the client has closed the connection.
+    ssize_t n = recv(sockfd, &buffer, 1, MSG_PEEK);
+    return n == 0;
+}
+
 int recv_packet(int sockfd, void **packet, enum packet_type *type) {
     int err;
     char buffer[sizeof(uint32_t)];
+
+    if (has_peer_closed_connection(sockfd)) {
+        *packet = NULL;
+        *type = PCK_BYE;
+        goto handle_packet;
+    }
 
     ssize_t n = read(sockfd, &buffer, sizeof(buffer));
     if (n < 0) {
@@ -353,11 +368,15 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
 
     decode_uint32(buffer, buffer + sizeof(buffer), type);
 
+handle_packet:
     switch (*type) {
     case PCK_ACK:
         printf("Received an ACK. Ignoring.\n");
         break;
-    case PCK_TASK_ARGS:
+    case PCK_BYE:
+        printf("Client has terminated the connection. Closing.\n");
+        break;
+    case PCK_TASK:
         printf("Received a TASK request.\n");
         *packet = malloc(sizeof(struct task_t));
         err = recv_task(sockfd, (struct task_t *)*packet);

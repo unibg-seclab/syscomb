@@ -22,10 +22,11 @@
 // The remaining is the corresponding structure.
 
 enum packet_type {
-    PCK_ACK = 0,
-    PCK_TASK_ARGS,
-    PCK_TYPE_COUNT,
+    PCK_ACK,
+    PCK_TASK,
+    PCK_BYE, // Used when a connection is closed by the other peer
 };
+#define PACKET_TYPE_COUNT 3
 
 // NOTE: Exported only for testing from `test-client`
 char *encode_task(char *buffer, struct task_t *task);

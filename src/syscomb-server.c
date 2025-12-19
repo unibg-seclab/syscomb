@@ -88,38 +88,44 @@ int setup_folders() {
 int handle_client(int clientfd, struct ucred *cred) {
     int err = 0;
 
-    void *out;
-
     enum packet_type type;
+    struct task_t *task = NULL;
 
-    err = recv_packet(clientfd, &out, &type);
-    if (err) {
-        fprintf(stderr, "Error parsing packet from client\n");
-        return err;
-    }
-
-    struct task_t *task = (struct task_t *)out;
-
-    printf("Filter type: %d\n", task->filter_type);
-    if (task->filter_type != TASK_FILTER_NONE && task->filter_type != TASK_FILTER_COMMAND)
-        printf("ID:          %d\n", task->id);
-    if (task->filter_type == TASK_FILTER_COMMAND)
-        printf("Command:     %s\n",
-               task->command_and_args ? task->command_and_args[0] : NULL);
-    printf("Keep root:   %d\n", task->keep_root);
-    printf("Tracing:     %d\n", task->tracing);
-    if (task->tracing) {
-        printf("Mode:        %d\n", task->trace.mode);
-        printf("Num syms:    %zu\n", task->trace.num_syms);
-        for (int i = 0; i < task->trace.num_syms; i++) {
-            printf("  %s\n", task->trace.syms[i]);
+    while (true) {
+        void *out;
+        err = recv_packet(clientfd, &out, &type);
+        if (err) {
+            fprintf(stderr, "Error parsing packet from client\n");
+            return err;
         }
-        printf("Duration:    %ld\n", task->trace.duration);
-        printf("To reduce:   %d\n", task->trace.to_reduce);
-    } else {
-        printf("Action:      %d\n", task->enforce.action);
-        printf("Error code:  %d\n", task->enforce.error_code);
-        print_policy(task->enforce.policy);
+        task = (struct task_t *)out;
+
+        if (type == PCK_BYE)
+            break;
+
+        printf("--- PCK START ---\n");
+        printf("Filter type: %d\n", task->filter_type);
+        if (task->filter_type != TASK_FILTER_NONE && task->filter_type != TASK_FILTER_COMMAND)
+            printf("ID:          %d\n", task->id);
+        if (task->filter_type == TASK_FILTER_COMMAND)
+            printf("Command:     %s\n",
+                   task->command_and_args ? task->command_and_args[0] : NULL);
+        printf("Keep root:   %d\n", task->keep_root);
+        printf("Tracing:     %d\n", task->tracing);
+        if (task->tracing) {
+            printf("Mode:        %d\n", task->trace.mode);
+            printf("Num syms:    %zu\n", task->trace.num_syms);
+            for (int i = 0; i < task->trace.num_syms; i++) {
+                printf("  %s\n", task->trace.syms[i]);
+            }
+            printf("Duration:    %ld\n", task->trace.duration);
+            printf("To reduce:   %d\n", task->trace.to_reduce);
+        } else {
+            printf("Action:      %d\n", task->enforce.action);
+            printf("Error code:  %d\n", task->enforce.error_code);
+            print_policy(task->enforce.policy);
+        }
+        printf("--- PCK END ---\n");
     }
 
     // TODO: Use the requested task args to setup tracing/enforcement
