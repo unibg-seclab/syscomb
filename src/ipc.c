@@ -186,6 +186,9 @@ char *encode_task(char *buffer, struct task_t *task) {
         buffer = encode_uint32(buffer, (uint32_t)task->enforce.error_code);
 
         char *json = serialize_policy(task->enforce.policy);
+        if (json == NULL)
+            return NULL;
+
         buffer = encode_str(buffer, json);
         free(json);
     }

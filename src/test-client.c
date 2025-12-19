@@ -65,6 +65,10 @@ int main(int argc, char **argv) {
     size_t size = 0;
 
     char *p = encode_task(buffer, &task);
+    if (p == NULL) {
+        perror("Failed to encode task");
+        goto cleanup;
+    }
     size = p - buffer;
 
     ssize_t n = write(sockfd, buffer, size);

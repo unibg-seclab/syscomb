@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
+#include <asm-generic/errno-base.h>
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include <cJSON/cJSON.h>
@@ -490,6 +491,12 @@ void print_policy(struct app_policy *policy) {
 }
 
 struct app_policy *parse_policy(char *json) {
+    if (json == NULL) {
+        errno = EINVAL;
+        perror("Cannot parse NULL json string");
+        return NULL;
+    }
+
     int mode;
     cJSON *policy = NULL, *binary, *mode_node, *states, *state, *id, *probe;
     cJSON *path, *addr, *symbol, *offset, *syscalls, *syscall, *nexts, *next;
@@ -692,6 +699,12 @@ cleanup:
 }
 
 struct app_policy *import_policy(char *filepath) {
+    if (filepath == NULL) {
+        errno = EINVAL;
+        perror("Policy filepath is null");
+        return NULL;
+    }
+
     int err;
     char *json = NULL;
     struct app_policy *app_policy = NULL;
@@ -732,6 +745,12 @@ cleanup:
 }
 
 char *serialize_policy(struct app_policy *app_policy) {
+    if (app_policy == NULL) {
+        errno = EINVAL;
+        perror("Cannot serialize NULL policy");
+        return NULL;
+    }
+
     enum mode mode = app_policy->mode;
     char **paths = app_policy->paths;
     char **syms = app_policy->syms;
@@ -866,19 +885,30 @@ cleanup:
     return json;
 }
 
-void export_policy(struct app_policy *app_policy, char *filepath) {
-    char *json = serialize_policy(app_policy);
+int export_policy(struct app_policy *app_policy, char *filepath) {
+    if (app_policy == NULL) {
+        errno = EINVAL;
+        perror("Cannot export NULL policy");
+        return 1;
+    }
+    if (filepath == NULL) {
+        errno = EINVAL;
+        perror("Cannot export policy to NULL file");
+        return 1;
+    }
 
     FILE *fp = fopen(filepath, "w");
     if (!fp) {
-        goto cleanup;
+        fprintf(stderr, "Could not open file: %s\n", strerror(ferror(fp)));
+        return 1;
     }
 
+    char *json = serialize_policy(app_policy);
     fputs(json, fp);
     fclose(fp);
 
-cleanup:
     free(json);
+    return 0;
 }
 
 void free_policy(struct app_policy *policy) {

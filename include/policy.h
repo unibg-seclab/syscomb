@@ -86,7 +86,7 @@ void print_policy(struct app_policy *policy);
 // Import syscall profiles and control-flow information from JSON file
 struct app_policy *import_policy(char *filepath);
 // Export syscall profiles and control-flow information to JSON file
-void export_policy(struct app_policy *policy, char *filepath);
+int export_policy(struct app_policy *policy, char *filepath);
 
 void free_policy(struct app_policy *policy);
 
