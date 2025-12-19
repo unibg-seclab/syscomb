@@ -84,7 +84,7 @@ int attach_enforce_uprobes(struct syscomb_bpf *skel, pid_t pid,
                            struct app_policy *policy) {
     int err = 0;
 
-    if (policy->mode == STACKING) {
+    if (policy->mode == MODE_STACKING) {
         // Attach uprobe implementing stacking state transition of the
         // application
         err = attach_uprobes(skel->progs.trigger_enter_state_transition,
@@ -183,11 +183,11 @@ int main(int argc, char **argv) {
     // Initialize mode of operation
     skel->rodata->is_tracing = args.tracing;
     if (args.tracing) {
-        skel->rodata->is_stacking = (args.trace.mode == STACKING);
+        skel->rodata->is_stacking = (args.trace.mode == MODE_STACKING);
     } else {
-        skel->rodata->is_stacking = (policy->mode == STACKING);
+        skel->rodata->is_stacking = (policy->mode == MODE_STACKING);
         skel->rodata->action = args.enforce.action;
-        if (args.enforce.action == ERRNO) {
+        if (args.enforce.action == ACTION_ERRNO) {
             skel->rodata->error_code = args.enforce.error_code;
         }
     }
@@ -208,20 +208,20 @@ int main(int argc, char **argv) {
         bpf_program__set_autoload(skel->progs.enable_child_process_tracing, false);
     }
 
-    if (nof_states == 1 || (args.tracing && args.trace.mode == STACKING) ||
-        (!args.tracing && policy->mode == STACKING)) {
+    if (nof_states == 1 || (args.tracing && args.trace.mode == MODE_STACKING) ||
+        (!args.tracing && policy->mode == MODE_STACKING)) {
         // Disable basic state transition program
         bpf_program__set_autoload(skel->progs.trigger_state_transition, false);
     }
 
-    if (nof_states == 1 || (args.tracing && args.trace.mode != STACKING) ||
-        (!args.tracing && policy->mode != STACKING)) {
+    if (nof_states == 1 || (args.tracing && args.trace.mode != MODE_STACKING) ||
+        (!args.tracing && policy->mode != MODE_STACKING)) {
         // Disable stacking state transition programs
         bpf_program__set_autoload(skel->progs.trigger_enter_state_transition, false);
         bpf_program__set_autoload(skel->progs.trigger_exit_state_transition, false);
     }
 
-    if (args.tracing || (!args.tracing && args.enforce.action == LOG)) {
+    if (args.tracing || (!args.tracing && args.enforce.action == ACTION_LOG)) {
         // Disable syscall filter override program
         bpf_program__set_autoload(skel->progs.override_syscall_filter, false);
     } else {
@@ -269,7 +269,7 @@ int main(int argc, char **argv) {
     if (args.tracing) {
         err = attach_trace_uprobes(skel, -1 /* all pids */, args.trace.syms,
                                    args.trace.num_syms,
-                                   (args.trace.mode == STACKING));
+                                   (args.trace.mode == MODE_STACKING));
     } else {
         err = attach_enforce_uprobes(skel, -1 /* all pids */, policy);
     }
@@ -285,7 +285,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    if (!args.tracing && args.enforce.action != LOG) {
+    if (!args.tracing && args.enforce.action != ACTION_LOG) {
         // Attach enforce program to error injection functions with proper
         // cookie settings, ensuring the right mapping between error injection
         // function and syscall number

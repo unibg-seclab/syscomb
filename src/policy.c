@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
-#include <asm-generic/errno-base.h>
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include <cJSON/cJSON.h>
@@ -412,7 +411,7 @@ struct app_policy *get_policy(char *bin, enum mode mode,
                  to_reduce);
 
     // Update syscall profiles with the use of backpropagation
-    if (mode == SECCOMP) {
+    if (mode == MODE_SECCOMP) {
         flow_based_backpropagation(policy->states, policy->nof_states);
     }
 
@@ -602,7 +601,7 @@ struct app_policy *parse_policy(char *json) {
                     goto cleanup;
                 }
 
-                if (mode == STACKING) {
+                if (mode == MODE_STACKING) {
                     fprintf(stderr, "the use of address in stacking mode is unsupported\n");
                     goto cleanup;
                 }
@@ -633,7 +632,7 @@ struct app_policy *parse_policy(char *json) {
                         goto cleanup;
                     }
 
-                    if (mode == STACKING &&
+                    if (mode == MODE_STACKING &&
                         app_policy->offsets[id->valueint - 1]) {
                         fprintf(stderr, "the use of offset in stacking mode is unsupported\n");
                         goto cleanup;

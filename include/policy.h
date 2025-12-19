@@ -16,11 +16,16 @@
  * - errno: override the return value without executing the system call
  */
 enum action {
-    LOG,
-    KILL_PROCESS,
-    KILL_THREAD,
-    ERRNO,
+    ACTION_LOG,
+    ACTION_KILL_PROCESS,
+    ACTION_KILL_THREAD,
+    ACTION_ERRNO,
+    _action_COUNT,
 };
+
+// Temporary: Left to not modify syscomb.bpf.c
+enum { KILL_PROCESS = ACTION_KILL_PROCESS,
+       KILL_THREAD = ACTION_KILL_THREAD };
 
 /*
  * Modes of operation supported by the tracer:
@@ -34,9 +39,10 @@ enum action {
  *   control-flow information
  */
 enum mode {
-    SECCOMP,
-    PHASING,
-    STACKING,
+    MODE_SECCOMP,
+    MODE_PHASING,
+    MODE_STACKING,
+    _mode_COUNT,
 };
 
 /*

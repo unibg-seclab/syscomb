@@ -29,12 +29,12 @@ void task_set_defaults(struct task_t *task) {
         .syms = NULL,
         .num_syms = 0,
         .output = NULL,
-        .mode = SECCOMP,
+        .mode = MODE_SECCOMP,
         .to_reduce = false,
     };
     task->enforce = (struct task_enforce_t){
         .profiles_path = NULL,
-        .action = ERRNO,
+        .action = ACTION_ERRNO,
         .error_code = EPERM,
         .policy = NULL,
     };

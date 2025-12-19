@@ -250,7 +250,7 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
 
         uint32_t mode;
         buffer = decode_uint32(buffer, buffer_end, &mode);
-        if (mode > STACKING)
+        if (mode >= _mode_COUNT)
             return NULL;
         task->trace.mode = (enum mode)mode;
 
@@ -273,7 +273,7 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
     } else {
         uint32_t action;
         buffer = decode_uint32(buffer, buffer_end, &action);
-        if (action > ERRNO)
+        if (action >= _action_COUNT)
             return NULL;
         task->enforce.action = (enum action)action;
 

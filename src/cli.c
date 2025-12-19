@@ -301,8 +301,8 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
         state->next = state->argc; /* force argp to stop parsing here */
         break;
     case ARGP_KEY_END:
-        if (env->trace.mode == STACKING && (exists_address(env->trace.syms, env->trace.num_syms) ||
-                                            exists_offset(env->trace.syms, env->trace.num_syms))) {
+        if (env->trace.mode == MODE_STACKING && (exists_address(env->trace.syms, env->trace.num_syms) ||
+                                                 exists_offset(env->trace.syms, env->trace.num_syms))) {
             printf("WARNING: the use of address or func+offset in stacking mode is unsupported\n");
             printf("         make sure the address you provided is a function\n");
             printf("         otherwise the program will break\n");
