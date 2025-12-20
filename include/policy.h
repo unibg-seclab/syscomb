@@ -6,6 +6,8 @@
 #ifndef __POLICY_H
 #define __POLICY_H
 
+#include <stdbool.h>
+#include <bpf/libbpf.h>
 #include "config.h"
 
 /*
@@ -23,9 +25,21 @@ enum action {
     _action_COUNT,
 };
 
-// Temporary: Left to not modify syscomb.bpf.c
-enum { KILL_PROCESS = ACTION_KILL_PROCESS,
-       KILL_THREAD = ACTION_KILL_THREAD };
+/*
+ * Filtering types supported by the tracer:
+ * - none: no filtering, trace all threads in the system
+ * - pid: filter by process ID, trace all threads in the process
+ * - tid: filter by thread ID
+ * - uid: filter by user ID, trace all threads belonging to the user
+ * - command: filter by child process running the command
+*/
+enum task_filter_t {
+    TASK_FILTER_NONE,
+    TASK_FILTER_PID,
+    TASK_FILTER_TID,
+    TASK_FILTER_UID,
+    TASK_FILTER_COMMAND,
+};
 
 /*
  * Modes of operation supported by the tracer:

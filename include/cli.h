@@ -12,8 +12,6 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-#define INVALID_ID (-1)
-
 extern const char args_doc_global[];
 extern char doc_global[];
 error_t parse_global(int key, char *arg, struct argp_state *state);

@@ -1,0 +1,39 @@
+/*
+ * Copyright 2025 Unibg Seclab (https://seclab.unibg.it)
+ * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+ */
+
+#ifndef __SESSION_H
+#define __SESSION_H
+
+#include "policy.h"
+
+/*
+ * Keep information relevant for the correct functioning of the tracing and
+ * enforcement session
+*/
+struct session {
+	uint32_t id; // Identifier of the session
+
+	/* Execution mode */
+	bool is_tracing; // tracing vs enforcement
+	bool is_stacking; // phases vs stacking
+
+	/* Filtering info */
+	enum task_filter_t filter_type; // Filtering criteria
+	uint32_t filter_id; // PID, TID, or UID
+
+	/* Enforcement info */
+	enum action action; // Enforcement action
+	uint8_t error_code; // Return value used by the error injection function
+
+	/*
+	 * These are used to determine when to stop tracing
+	 * If we have attached the tracer to the target task and there are no
+	 * tracee tasks left, we can stop tracing
+	*/
+	bool is_attached; // Marks whether we have attached to the target task
+	uint64_t tracee_task_count; // Number of tracee tasks
+};
+
+#endif /* __SESSION_H */

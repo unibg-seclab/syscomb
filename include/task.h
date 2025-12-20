@@ -24,14 +24,6 @@ struct task_enforce_t {
     struct app_policy *policy;
 };
 
-enum task_filter_t {
-    TASK_FILTER_NONE,
-    TASK_FILTER_PID,
-    TASK_FILTER_TID,
-    TASK_FILTER_UID,
-    TASK_FILTER_COMMAND,
-};
-
 struct task_t {
     uint32_t id;
     char **command_and_args;

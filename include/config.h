@@ -12,5 +12,6 @@
 #define MAX_STACK_DEPTH 64
 #define NOF_SYSCALLS 512
 #define MAX_ARGS 1024
+#define MAX_SESSIONS 4096
 
 #endif /* __CONFIG_H */
