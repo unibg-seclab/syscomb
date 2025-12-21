@@ -7,7 +7,10 @@
 #define __POLICY_H
 
 #include <stdbool.h>
+#ifndef __VMLINUX_H__
+#include <stdint.h>
 #include <bpf/libbpf.h>
+#endif /* __VMLINUX_H__ */
 #include "config.h"
 
 /*
@@ -22,7 +25,6 @@ enum action {
     ACTION_KILL_PROCESS,
     ACTION_KILL_THREAD,
     ACTION_ERRNO,
-    _action_COUNT,
 };
 
 /*
@@ -56,7 +58,6 @@ enum mode {
     MODE_SECCOMP,
     MODE_PHASING,
     MODE_STACKING,
-    _mode_COUNT,
 };
 
 /*
