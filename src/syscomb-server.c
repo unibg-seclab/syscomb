@@ -165,11 +165,11 @@ int main() {
         goto full_cleanup;
     }
 
-    // err = bpf_init(skel);
-    // if (err) {
-    //     fprintf(stderr, "failed to initialize BPF environment: %s\n", strerror(err));
-    //     goto full_cleanup;
-    // }
+    err = bpf_init(skel);
+    if (err) {
+        fprintf(stderr, "failed to initialize BPF environment: %s\n", strerror(err));
+        goto full_cleanup;
+    }
 
     if (signal(SIGINT, server_int_handler) == SIG_ERR) {
         err = errno;

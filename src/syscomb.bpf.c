@@ -610,7 +610,7 @@ int trigger_state_transition(struct pt_regs *ctx) {
  * Push next state on top of the current task stack
 */
 int push(struct session *session, struct task_struct *task,
-                u32 *head, u32 state_id) {
+         u32 *head, u32 state_id) {
     struct stack *stack = bpf_task_storage_get(&stack_map, task, NULL, 0);
     if (!stack) {
         bpf_printk("Error retrieving stack");
@@ -651,7 +651,7 @@ int push(struct session *session, struct task_struct *task,
 /*
  * Peek state on top of the current task stack
 */
-struct stack_item *peek(struct task_struct *task, u32 head) {
+static struct stack_item *peek(struct task_struct *task, u32 head) {
     struct stack *stack;
 
     // Retrieve stack
@@ -766,7 +766,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
     struct tracee_item *ids, new_ids, *success;
     struct session *session;
     struct stack_item *item;
-    u32 *head, state_id, next_state_id;
+    u32 *head, state_id, *count, next_state_id;
 
     err = get_task_info(&info);
     if (err) {
@@ -792,6 +792,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
         }
 
         state_id = item->state_id;
+        count = &item->count;
 
         if (state_id == 0 /* root state */) {
             if (session->filter_type == TASK_FILTER_COMMAND) {
@@ -824,10 +825,12 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
         // If and only if flow integrity checks are passed, we make changes to
         // the stack
 
-        // Decrement the count of consecutive calls into the current state
-        // If the count reaches 0, we pop the state from the stack
-        item->count--;
-        if (!item->count) {
+        // Decrement the count of consecutive calls into the current state If
+        // the count reaches 0, we pop the state from the stack
+        // NOTE: Here, we have been forced to work with a pointer to the count
+        // instead of the item->count itself to avoid BPF verifier shinnenigans
+        (*count)--;
+        if (!(*count)) {
             (*head)--;
         }
 
@@ -920,6 +923,11 @@ static __always_inline u8 *get_current_syscall_bitmap(struct task_info *info) {
     }
 
     inner_state_map = bpf_map_lookup_elem(&state_map, &session->id);
+    if (!inner_state_map) {
+        bpf_printk("Error retrieving inner state map");
+        return NULL;
+    }
+
     state = bpf_map_lookup_elem(inner_state_map, &state_id);
     if (!state) {
         bpf_printk("Error retrieving application state");
