@@ -34,10 +34,14 @@ char *nextbuf(char *buffer, char *buffer_end, size_t size) {
 // we should be fine.
 
 // Encode a 32-bit unsigned integer `value` to `buffer`
-// Returns the new buffer address.
-char *encode_uint32(char *buffer, uint32_t value) {
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
+char *encode_uint32(char *buffer, char *buffer_end, uint32_t value) {
+    char *next = nextbuf(buffer, buffer_end, sizeof(value));
+    if (next == NULL)
+        return NULL;
+
     *(uint32_t *)buffer = htonl(value);
-    return buffer + sizeof(value);
+    return next;
 }
 // Decode a 32-bit unsigned integer from `buffer` into `value`.
 // Returns the new buffer address.
@@ -52,10 +56,14 @@ char *decode_uint32(char *buffer, char *buffer_end, uint32_t *value) {
 }
 
 // Encode a 16-bit unsigned integer `value` to `buffer`.
-// Returns the new buffer address.
-char *encode_uint16(char *buffer, uint16_t value) {
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
+char *encode_uint16(char *buffer, char *buffer_end, uint16_t value) {
+    char *next = nextbuf(buffer, buffer_end, sizeof(value));
+    if (next == NULL)
+        return NULL;
+
     *(uint16_t *)buffer = htons(value);
-    return buffer + sizeof(value);
+    return next;
 }
 // Decode a 16-bit unsigned integer from `buffer` into `value`.
 // Returns the new buffer address.
@@ -70,10 +78,13 @@ char *decode_uint16(char *buffer, char *buffer_end, uint16_t *value) {
 }
 
 // Encodes a `char` as a single-byte.
-// Returns the new buffer address.
-char *encode_char(char *buffer, char value) {
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
+char *encode_char(char *buffer, char *buffer_end, char value) {
+    char *next = nextbuf(buffer, buffer_end, sizeof(value));
+    if (next == NULL)
+        return NULL;
     *buffer = value;
-    return buffer + sizeof(value);
+    return next;
 }
 // Decodes a `char` as a single-byte.
 // Returns the new buffer address.
@@ -88,9 +99,9 @@ char *decode_char(char *buffer, char *buffer_end, char *value) {
 }
 
 // Encodes a `bool` as a single-byte.
-// Returns the new buffer address.
-char *encode_bool(char *buffer, bool value) {
-    return encode_char(buffer, (char)value);
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
+char *encode_bool(char *buffer, char *buffer_end, bool value) {
+    return encode_char(buffer, buffer_end, (char)value);
 }
 // Decodes a `bool` as a single-byte.
 // Returns the new buffer address.
@@ -101,14 +112,15 @@ char *decode_bool(char *buffer, char *buffer_end, bool *value) {
 
 // Encodes a size as a `uint16_t`, so to restrict the maximum size of allocation
 // in order to reduce DoS attacks.
-// Returns the new buffer address, or `NULL` if the requested size is too great.
-char *encode_size(char *buffer, size_t value) {
+// Returns the new buffer address, or `NULL` if the requested size is too great
+// and/or the new address would be invalid.
+char *encode_size(char *buffer, char *buffer_end, size_t value) {
     if (value > MAX_PACKET_SIZE) {
         errno = EINVAL;
         fprintf(stderr, "Size too big (%zu), maximum is %d\n", value, MAX_PACKET_SIZE);
         return NULL;
     }
-    return encode_uint16(buffer, (uint16_t)value);
+    return encode_uint16(buffer, buffer_end, (uint16_t)value);
 }
 // Decods a size as a `uint16_t`, so to restrict the maximum size of allocation
 // in order to reduce DoS attacks.
@@ -127,12 +139,15 @@ char *decode_size(char *buffer, char *buffer_end, size_t *value) {
 // For example, to send "ABC", we send 3ABC.
 
 // Encode a generic string `str` in `buffer`.
-// Returns the new buffer address.
-char *encode_str(char *buffer, char *str) {
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
+char *encode_str(char *buffer, char *buffer_end, char *str) {
     size_t len = strlen(str);
-    buffer = encode_size(buffer, len);
-    if (!buffer)
+    buffer = encode_size(buffer, buffer_end, len);
+    if (buffer == NULL)
         return NULL;
+    if (buffer + len > buffer_end)
+        return NULL;
+
     strncpy(buffer, str, len);
     return buffer + len;
 }
@@ -140,6 +155,7 @@ char *encode_str(char *buffer, char *str) {
 // Fit memory allocation of the decoded string `str` without exceeding maximum
 // length `len`.
 // This function allocates `str` and it is up to the caller to free the memory.
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
 char *alloc_decode_str(char *buffer, char *buffer_end, char **str) {
     *str = NULL;
 
@@ -161,11 +177,13 @@ char *alloc_decode_str(char *buffer, char *buffer_end, char **str) {
 // ---------------------------------------- Encoding and decoding of different enums
 
 // Encodes a `enum packet_type` as a `uint16_t`.
-char *encode_packet_type(char *buffer, enum packet_type value) {
-    return encode_uint16(buffer, (uint16_t)value);
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
+char *encode_packet_type(char *buffer, char *buffer_end, enum packet_type value) {
+    return encode_uint16(buffer, buffer_end, (uint16_t)value);
 }
 
 // Encodes a `enum packet_type` as a `uint16_t`.
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
 char *decode_packet_type(char *buffer, char *buffer_end, enum packet_type *value) {
     uint16_t tmp = 0;
     char *next = decode_uint16(buffer, buffer_end, &tmp);
@@ -184,11 +202,13 @@ char *decode_packet_type(char *buffer, char *buffer_end, enum packet_type *value
 }
 
 // Encodes a `enum task_filter_t` as a `uint16_t`.
-char *encode_task_filter(char *buffer, enum task_filter_t value) {
-    return encode_uint16(buffer, (uint16_t)value);
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
+char *encode_task_filter(char *buffer, char *buffer_end, enum task_filter_t value) {
+    return encode_uint16(buffer, buffer_end, (uint16_t)value);
 }
 
 // Encodes a `enum task_filter_t` as a `uint16_t`.
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
 char *decode_task_filter(char *buffer, char *buffer_end, enum task_filter_t *value) {
     uint16_t tmp = 0;
     char *next = decode_uint16(buffer, buffer_end, &tmp);
@@ -209,11 +229,13 @@ char *decode_task_filter(char *buffer, char *buffer_end, enum task_filter_t *val
 }
 
 // Encodes a `enum mode` as a `uint16_t`.
-char *encode_mode(char *buffer, enum mode value) {
-    return encode_uint16(buffer, (uint16_t)value);
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
+char *encode_mode(char *buffer, char *buffer_end, enum mode value) {
+    return encode_uint16(buffer, buffer_end, (uint16_t)value);
 }
 
 // Encodes a `enum mode` as a `uint16_t`.
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
 char *decode_mode(char *buffer, char *buffer_end, enum mode *value) {
     uint16_t tmp = 0;
     char *next = decode_uint16(buffer, buffer_end, &tmp);
@@ -233,11 +255,13 @@ char *decode_mode(char *buffer, char *buffer_end, enum mode *value) {
 }
 
 // Encodes a `enum action` as a `uint16_t`.
-char *encode_action(char *buffer, enum action value) {
-    return encode_uint16(buffer, (uint16_t)value);
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
+char *encode_action(char *buffer, char *buffer_end, enum action value) {
+    return encode_uint16(buffer, buffer_end, (uint16_t)value);
 }
 
 // Encodes a `enum action` as a `uint16_t`.
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
 char *decode_action(char *buffer, char *buffer_end, enum action *value) {
     uint16_t tmp = 0;
     char *next = decode_uint16(buffer, buffer_end, &tmp);
@@ -260,15 +284,17 @@ char *decode_action(char *buffer, char *buffer_end, enum action *value) {
 // ---------------------------------------- Encoding and decoding of `struct task_t`
 
 // Encodes a `struct task_t` onto the buffer.
-char *encode_task(char *buffer, struct task_t *task) {
+// Returns the new buffer address, or `NULL` if the new address would be invalid.
+char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
     size_t argv = 0;
 
     // Leave 2 bytes for the packet size
     char *size_ptr = buffer;
     buffer += SIZE_FIELD_BYTES;
+    char *size_ptr_end = buffer;
 
     // Encode filtering information
-    buffer = encode_task_filter(buffer, task->filter_type);
+    buffer = encode_task_filter(buffer, buffer_end, task->filter_type);
     switch (task->filter_type) {
     case TASK_FILTER_NONE:
         // Nothing to encode
@@ -276,7 +302,7 @@ char *encode_task(char *buffer, struct task_t *task) {
     case TASK_FILTER_PID:
     case TASK_FILTER_TID:
     case TASK_FILTER_UID:
-        buffer = encode_uint32(buffer, task->id);
+        buffer = encode_uint32(buffer, buffer_end, task->id);
         break;
     case TASK_FILTER_COMMAND:
         if (task->command_and_args) {
@@ -284,42 +310,42 @@ char *encode_task(char *buffer, struct task_t *task) {
                 argv++;
             }
         }
-        buffer = encode_size(buffer, argv);
+        buffer = encode_size(buffer, buffer_end, argv);
         for (size_t i = 0; i < argv; i++) {
-            buffer = encode_str(buffer, task->command_and_args[i]);
+            buffer = encode_str(buffer, buffer_end, task->command_and_args[i]);
         }
         break;
     }
 
-    buffer = encode_bool(buffer, task->keep_root);
-    buffer = encode_bool(buffer, task->tracing);
+    buffer = encode_bool(buffer, buffer_end, task->keep_root);
+    buffer = encode_bool(buffer, buffer_end, task->tracing);
     // Skipping verbose (it only regulates the client's output)
 
     if (task->tracing) {
         // Encode tracing information
-        buffer = encode_mode(buffer, task->trace.mode);
-        buffer = encode_size(buffer, task->trace.num_syms);
+        buffer = encode_mode(buffer, buffer_end, task->trace.mode);
+        buffer = encode_size(buffer, buffer_end, task->trace.num_syms);
         for (size_t i = 0; i < task->trace.num_syms; i++) {
-            buffer = encode_str(buffer, task->trace.syms[i]);
+            buffer = encode_str(buffer, buffer_end, task->trace.syms[i]);
         }
-        buffer = encode_uint32(buffer, (uint32_t)task->trace.duration);
-        buffer = encode_bool(buffer, task->trace.to_reduce);
+        buffer = encode_uint32(buffer, buffer_end, (uint32_t)task->trace.duration);
+        buffer = encode_bool(buffer, buffer_end, task->trace.to_reduce);
     } else {
         // Encode enforce information
-        buffer = encode_action(buffer, task->enforce.action);
-        buffer = encode_uint32(buffer, (uint32_t)task->enforce.error_code);
+        buffer = encode_action(buffer, buffer_end, task->enforce.action);
+        buffer = encode_uint32(buffer, buffer_end, (uint32_t)task->enforce.error_code);
 
         char *json = serialize_policy(task->enforce.policy);
         if (json == NULL)
             return NULL;
 
-        buffer = encode_str(buffer, json);
+        buffer = encode_str(buffer, buffer_end, json);
         free(json);
     }
 
     // Now we can write the packet size
     size_t pkt_size = (size_t)(buffer - size_ptr - SIZE_FIELD_BYTES);
-    encode_size(size_ptr, pkt_size);
+    encode_size(size_ptr, size_ptr_end, pkt_size);
 
     return buffer;
 }
@@ -514,8 +540,9 @@ handle_packet:
 int send_packet(int sockfd, void *packet, enum packet_type type) {
     char buffer[PACKET_TYPE_BYTES + PACKET_TYPE_COUNT + MAX_PACKET_SIZE];
     char *p = buffer;
+    char *buffer_end = buffer + sizeof(buffer);
 
-    p = encode_packet_type(p, type);
+    p = encode_packet_type(p, buffer_end, type);
 
     switch (type) {
     case PCK_ACK:
@@ -524,7 +551,7 @@ int send_packet(int sockfd, void *packet, enum packet_type type) {
         break;
 
     case PCK_TASK:
-        p = encode_task(p, (struct task_t *)packet);
+        p = encode_task(p, buffer_end, (struct task_t *)packet);
         break;
     }
 

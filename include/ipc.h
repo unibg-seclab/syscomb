@@ -32,9 +32,6 @@ enum packet_type {
 };
 #define PACKET_TYPE_COUNT 3
 
-// NOTE: Exported only for testing from `test-client`
-char *encode_task(char *buffer, struct task_t *task);
-
 // Receives a generic packet on `sockfd`.
 // It writes into `packet_type` what structure `packet` is.
 // `packet` is allocated by this function, and must be freed by the caller.
