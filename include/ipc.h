@@ -41,4 +41,8 @@ char *encode_task(char *buffer, struct task_t *task);
 // Returns `1` on error and sets `errno`. Already prints helpful messages.
 int recv_packet(int sockfd, void **packet, enum packet_type *type);
 
+// Send a generic packet on `sockfd`, based on the packet's type in `type`.
+// Returns `1` on error and sets `errno`. Already prints helpful messages.
+int send_packet(int sockfd, void *packet, enum packet_type type);
+
 #endif

@@ -263,9 +263,6 @@ char *decode_action(char *buffer, char *buffer_end, enum action *value) {
 char *encode_task(char *buffer, struct task_t *task) {
     size_t argv = 0;
 
-    // Encode packet type
-    buffer = encode_packet_type(buffer, PCK_TASK);
-
     // Leave 2 bytes for the packet size
     char *size_ptr = buffer;
     buffer += SIZE_FIELD_BYTES;
@@ -508,6 +505,40 @@ handle_packet:
         fprintf(stderr, "Invalid packet type %d\n", *type);
         *type = -1;
         *packet = NULL;
+        return 1;
+    }
+
+    return 0;
+}
+
+int send_packet(int sockfd, void *packet, enum packet_type type) {
+    char buffer[PACKET_TYPE_BYTES + PACKET_TYPE_COUNT + MAX_PACKET_SIZE];
+    char *p = buffer;
+
+    p = encode_packet_type(p, type);
+
+    switch (type) {
+    case PCK_ACK:
+    case PCK_BYE:
+        // Nothing to encode
+        break;
+
+    case PCK_TASK:
+        p = encode_task(p, (struct task_t *)packet);
+        break;
+    }
+
+    if (p == NULL) {
+        errno = EINVAL;
+        fprintf(stderr, "Could not encode packet.\n");
+        return 1;
+    }
+
+    size_t size = p - buffer;
+
+    ssize_t n = write(sockfd, buffer, size);
+    if (n < 0) {
+        perror("write");
         return 1;
     }
 
