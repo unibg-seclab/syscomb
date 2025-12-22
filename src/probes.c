@@ -5,10 +5,11 @@
 
 #include "probes.h"
 
-#include <errno.h>
-#include <unistd.h>
-#include <sys/utsname.h>
 #include <blazesym.h>
+#include <errno.h>
+#include <sys/utsname.h>
+#include <unistd.h>
+
 #include "config.h"
 #include "hashmap.h"
 #include "utils.h"
@@ -18,12 +19,12 @@ const char *ERROR_INJECTION_PATH = "/sys/kernel/debug/error_injection/list";
 
 // Path to the Linux kernel syscalls headers
 // /usr/src/linux-headers-$(uname -r)/arch/x86/include/generated/asm
-const char *PATH_PREFIX = "/usr/src/linux-headers-";
-const char *SUBDIR = "arch/x86/include/generated/asm";
+const char *PATH_PREFIXES[] = { "/usr/lib/modules/", "/usr/src/linux-headers-" };
+const char *SUBDIRS[] = { "build/arch/x86/include/generated/asm", "arch/x86/include/generated/asm" };
 
 /*
  * Attach generic uprobe/uretprobe program to multiple symbols
-*/
+ */
 int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
                            char **paths, char **syms, size_t *offsets,
                            size_t cnt, bool is_retprobe,
@@ -125,8 +126,8 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             // Moreover with debug_syms set it falls back to debug information
             // installed in the /usr/lib/debug and /lib/debug directories
             syms_info = blaze_inspect_syms_elf(inspector, &src,
-                                            (const char *const *)curr_syms,
-                                            func_cnt);
+                                               (const char *const *)curr_syms,
+                                               func_cnt);
             if (!syms_info) {
                 err = blaze_err_last();
                 fprintf(stderr, "failed inspect symbols: %s\n",
@@ -157,18 +158,17 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         }
 
         LIBBPF_OPTS(bpf_uprobe_multi_opts, opts,
-            .offsets = (const uint64_t*)curr_offsets,
-            .cookies = (const long long unsigned int *)cookies,
-            .cnt = curr_cnt,
-            .retprobe = is_retprobe,
-        );
+                    .offsets = (const uint64_t *)curr_offsets,
+                    .cookies = (const long long unsigned int *)cookies,
+                    .cnt = curr_cnt,
+                    .retprobe = is_retprobe, );
 
         *link = bpf_program__attach_uprobe_multi(prog, pid, paths[i], NULL,
                                                  &opts);
         if (!(*link)) {
             err = errno;
             fprintf(stderr, "failed to attach %s to %s: %s\n",
-                    (is_retprobe ? "uretprobes": "uprobes"), paths[i],
+                    (is_retprobe ? "uretprobes" : "uprobes"), paths[i],
                     strerror(err));
             goto cleanup;
         }
@@ -291,7 +291,7 @@ cleanup:
 
 /*
  * List of kernel symbols supporting error injection primitives
-*/
+ */
 struct Symbols {
     char **syms;
     int n;
@@ -313,7 +313,7 @@ void free_error_injection_syms(struct Symbols *error_injection_syms) {
 
 /*
  * Get list of kernel symbols supporing error injection primitives
-*/
+ */
 struct Symbols *get_error_injection_syms() {
     FILE *file;
     int err;
@@ -372,7 +372,7 @@ struct Symbols *get_error_injection_syms() {
     }
 
     res->n = 0;
-    res->syms = calloc(unique_symbols->size, sizeof(char*));
+    res->syms = calloc(unique_symbols->size, sizeof(char *));
     if (!res->syms) {
         fprintf(stderr, "failed to allocate memory for symbols array\n");
         free(res);
@@ -404,7 +404,7 @@ cleanup:
     free(line);
     hashmap_free(unique_symbols);
     fclose(file);
-    
+
     return res;
 }
 
@@ -454,17 +454,21 @@ int parse_syscalls_header(const char *arch, const char *path,
         // __SYSCALL(<num>, <name>, ...)
 
         open_paren = strchr(line, '(');
-        if (!open_paren) continue;
+        if (!open_paren)
+            continue;
         close_paren = strchr(open_paren, ')');
-        if (!close_paren) continue;
+        if (!close_paren)
+            continue;
         *close_paren = '\0';
 
         // Parse syscall number
         token = strtok(open_paren + 1 /* skip open parenthesis */, ", ");
-        if (!token) continue;
+        if (!token)
+            continue;
         errno = 0;
         syscall_nr = strtol(token, &endptr, 10);
-        if (endptr == token || *endptr != '\0' || errno) continue;
+        if (endptr == token || *endptr != '\0' || errno)
+            continue;
 
         // Parse function names
         while ((token = strtok(NULL, ", ")) != NULL) {
@@ -499,7 +503,7 @@ int parse_syscalls_header(const char *arch, const char *path,
 
 /*
  * Get syscall number from the kernel error injection function symbol name
-*/
+ */
 uint64_t get_syscall_number(HashMap *map, const char *symbol) {
     uint64_t *value = hashmap_get(map, symbol);
     return value ? *value : INVALID_SYSCALL;
@@ -516,8 +520,8 @@ int attach_kprobes(struct bpf_program *prog_enforce,
 
     // NOTE: At the moment we only support the tracing and enforcement of
     // syscall filters on the x86_64 architecture
-    const char *arch[] = { /* "i386", */ "x86_64"};
-    const char *filenames[] = { /* "syscalls_32.h", */ "syscalls_64.h"};
+    const char *arch[] = { /* "i386", */ "x86_64" };
+    const char *filenames[] = { /* "syscalls_32.h", */ "syscalls_64.h" };
 
     func_to_syscall = hashmap_create();
     if (!func_to_syscall) {
@@ -532,19 +536,37 @@ int attach_kprobes(struct bpf_program *prog_enforce,
         goto cleanup;
     }
 
+    bool found = false;
+
     // Parse syscalls headers for the x86_64 architecture
-    for (int i = 0; i < sizeof(arch) / sizeof(*arch); i++) {
-        len = strlen(PATH_PREFIX) + strlen(kernel.release) + strlen(SUBDIR) +
-              strlen(filenames[i]) + 3 /* slashes and null terminator */;
-        char header[len];
-        snprintf(header, len, "%s%s/%s/%s", PATH_PREFIX, kernel.release, SUBDIR,
-                 filenames[i]);
-        err = parse_syscalls_header(arch[i], header, func_to_syscall);
-        if (err) {
-            fprintf(stderr, "failed to parse syscalls header %s: %s\n", header,
-                    strerror(err));
-            goto cleanup;
+    for (int i = 0; i < sizeof(PATH_PREFIXES) / sizeof(*PATH_PREFIXES); i++) {
+        const char *path_prefix = PATH_PREFIXES[i];
+
+        for (int j = 0; j < sizeof(SUBDIRS) / sizeof(*SUBDIRS); j++) {
+            const char *subdir = SUBDIRS[j];
+
+            for (int k = 0; k < sizeof(arch) / sizeof(*arch); k++) {
+                len = strlen(path_prefix) + strlen(kernel.release) + strlen(subdir) + strlen(filenames[k]) + 3 /* slashes and null terminator */;
+                char header[len];
+                snprintf(header, len, "%s%s/%s/%s", path_prefix, kernel.release, subdir, filenames[k]);
+                if (access(header, F_OK))
+                    continue; // File not found, check the next
+
+                found = true;
+                err = parse_syscalls_header(arch[k], header, func_to_syscall);
+                if (err) {
+                    fprintf(stderr, "failed to parse syscalls header %s: %s\n", header,
+                            strerror(err));
+                    goto cleanup;
+                }
+            }
         }
+    }
+
+    if (!found) {
+        err = 1;
+        fprintf(stderr, "failed to find a syscall header\n");
+        goto cleanup;
     }
 
     error_injection_syms = get_error_injection_syms();
@@ -575,10 +597,9 @@ int attach_kprobes(struct bpf_program *prog_enforce,
     // syscall number
 
     LIBBPF_OPTS(bpf_kprobe_multi_opts, opts,
-        .syms = (const char**)error_injection_syms->syms,
-        .cookies = (const long long unsigned int *)cookies,
-        .cnt = error_injection_syms->n,
-    );
+                .syms = (const char **)error_injection_syms->syms,
+                .cookies = (const long long unsigned int *)cookies,
+                .cnt = error_injection_syms->n, );
 
     *link_enforce = bpf_program__attach_kprobe_multi_opts(prog_enforce, NULL, &opts);
     if (!(*link_enforce)) {
