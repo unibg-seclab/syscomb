@@ -7,6 +7,7 @@
 
 #include <blazesym.h>
 #include <errno.h>
+#include <stdio.h>
 #include <sys/utsname.h>
 #include <unistd.h>
 
@@ -17,10 +18,14 @@
 // Path to the Linux kernel error injection functions
 const char *ERROR_INJECTION_PATH = "/sys/kernel/debug/error_injection/list";
 
-// Path to the Linux kernel syscalls headers
-// /usr/src/linux-headers-$(uname -r)/arch/x86/include/generated/asm
-const char *PATH_PREFIXES[] = { "/usr/lib/modules/", "/usr/src/linux-headers-" };
-const char *SUBDIRS[] = { "build/arch/x86/include/generated/asm", "arch/x86/include/generated/asm" };
+// Path to the Linux kernel syscalls headers.
+// There MSUT be two %s in the fstring:
+// - The first is for the kernel release (e.g., 6.18.2-arch2-1)
+// - The second is for the syscall filename (e.g., syscalls_64.h)
+const char *HEADERS_FSTRINGS[] = {
+    "/usr/lib/modules/%s/build/arch/x86/include/generated/asm/%s", // Arch Linux
+    "/usr/src/linux-headers-%s/arch/x86/include/generated/asm/%s", // Ubuntu and similar
+};
 
 /*
  * Attach generic uprobe/uretprobe program to multiple symbols
@@ -516,7 +521,6 @@ int attach_kprobes(struct bpf_program *prog_enforce,
     struct Symbols *error_injection_syms = NULL;
     uint64_t *cookies = NULL;
     int err = 0;
-    size_t len;
 
     // NOTE: At the moment we only support the tracing and enforcement of
     // syscall filters on the x86_64 architecture
@@ -538,31 +542,35 @@ int attach_kprobes(struct bpf_program *prog_enforce,
 
     bool found = false;
 
+    char *header = NULL;
+
     // Parse syscalls headers for the x86_64 architecture
-    for (int i = 0; i < ARRAY_SIZE(PATH_PREFIXES); i++) {
-        const char *path_prefix = PATH_PREFIXES[i];
+    for (int i = 0; i < ARRAY_SIZE(HEADERS_FSTRINGS); i++) {
+        const char *fstring = HEADERS_FSTRINGS[i];
 
-        for (int j = 0; j < ARRAY_SIZE(SUBDIRS); j++) {
-            const char *subdir = SUBDIRS[j];
+        for (int j = 0; j < ARRAY_SIZE(arch); j++) {
+            size_t len = (strlen(fstring) - 4)                                // 4 = The two %s in the fstring
+                         + strlen(kernel.release) + strlen(filenames[j]) + 1; // 1 = NULL terminator
 
-            for (int k = 0; k < ARRAY_SIZE(arch); k++) {
-                len = strlen(path_prefix) + strlen(kernel.release) + strlen(subdir) + strlen(filenames[k]) + 3 /* slashes and null terminator */;
-                char header[len];
-                snprintf(header, len, "%s%s/%s/%s", path_prefix, kernel.release, subdir, filenames[k]);
-                if (access(header, F_OK))
-                    continue; // File not found, check the next
+            header = realloc(header, len);
+            snprintf(header, len, fstring, kernel.release, filenames[j]);
 
-                found = true;
-                err = parse_syscalls_header(arch[k], header, func_to_syscall);
-                if (err) {
-                    fprintf(stderr, "failed to parse syscalls header %s: %s\n", header,
-                            strerror(err));
-                    goto cleanup;
-                }
+            if (access(header, F_OK))
+                continue; // File not found, check the next
+
+            found = true;
+            err = parse_syscalls_header(arch[j], header, func_to_syscall);
+            if (err) {
+                free(header);
+                fprintf(stderr, "failed to parse system call header %s: %s", header, strerror(err));
+                goto cleanup;
             }
+
+            break;
         }
     }
 
+    free(header);
     if (!found) {
         err = 1;
         fprintf(stderr, "failed to find a syscall header\n");
