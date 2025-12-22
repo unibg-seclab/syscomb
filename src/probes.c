@@ -561,8 +561,8 @@ int attach_kprobes(struct bpf_program *prog_enforce,
             found = true;
             err = parse_syscalls_header(arch[j], header, func_to_syscall);
             if (err) {
-                free(header);
                 fprintf(stderr, "failed to parse system call header %s: %s", header, strerror(err));
+                free(header);
                 goto cleanup;
             }
 
