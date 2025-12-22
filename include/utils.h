@@ -11,61 +11,69 @@
 #include <stdint.h>
 #include <sys/types.h>
 
+// Taken from the kernel https://lkml.org/lkml/2007/3/9/10.
+// This macro calculates an array size and gives an error if we pass
+// a pointer to it.
+#define ARRAY_SIZE(arr)                                                                                              \
+    (sizeof(arr) / sizeof((arr)[0]) + sizeof(typeof(int[1 - 2 * !!__builtin_types_compatible_p(typeof(arr),          \
+                                                                                               typeof(&arr[0]))])) * \
+                                          0)
+
 /*
  * Get absolute binary path (it is up to the callee to free the returned
  * pointer)
-*/
+ */
 char *get_absolute_binary_path(char *path);
 
 /*
  * Check if the string is a hex number
-*/
+ */
 bool is_hex_string(char *str);
 
 /*
  * Parse hex encoded offset to integer value. Returns 0 if the string is a valid
  * integer
-*/
+ */
 int parse_offset(const char *str, size_t *result);
 
 /*
  * Get binary paths, symbols, and offsets from the attachment points
-*/
+ */
 int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
                                char **paths, char **syms, size_t *offsets);
 
 /*
  * Get user id of the original user (i.e., the user before the execution of
  * sudo)
-*/
+ */
 uid_t get_original_uid();
 
 /*
  * Get group id of the original group (i.e., the group before the execution of
  * sudo)
-*/
+ */
 uid_t get_original_gid();
 
 /*
  * Resume UNIX permissions and home directory to what they were before running
  * sudo
-*/
+ */
 int resume_unix_permissions(uid_t uid, uid_t gid);
 
 /*
  * Resume environment variables to what they were before running sudo
-*/
+ */
 int resume_env_variables();
 
 /*
  * Get memory address where the ELF binary starts the execution of the code
-*/
+ */
 int get_elf_entry_point(char *path, uint64_t *ep);
 
 /*
  * Send signal to the child process and wait for it to exit.
  * This is necessary to ensure no loss of syscall events.
-*/
+ */
 int kill_and_wait(pid_t pid);
 
 #endif /* __UTILS_H */

@@ -539,13 +539,13 @@ int attach_kprobes(struct bpf_program *prog_enforce,
     bool found = false;
 
     // Parse syscalls headers for the x86_64 architecture
-    for (int i = 0; i < sizeof(PATH_PREFIXES) / sizeof(*PATH_PREFIXES); i++) {
+    for (int i = 0; i < ARRAY_SIZE(PATH_PREFIXES); i++) {
         const char *path_prefix = PATH_PREFIXES[i];
 
-        for (int j = 0; j < sizeof(SUBDIRS) / sizeof(*SUBDIRS); j++) {
+        for (int j = 0; j < ARRAY_SIZE(SUBDIRS); j++) {
             const char *subdir = SUBDIRS[j];
 
-            for (int k = 0; k < sizeof(arch) / sizeof(*arch); k++) {
+            for (int k = 0; k < ARRAY_SIZE(arch); k++) {
                 len = strlen(path_prefix) + strlen(kernel.release) + strlen(subdir) + strlen(filenames[k]) + 3 /* slashes and null terminator */;
                 char header[len];
                 snprintf(header, len, "%s%s/%s/%s", path_prefix, kernel.release, subdir, filenames[k]);

@@ -5,6 +5,7 @@
 
 #include "utils.h"
 
+#include "config.h"
 #include <ctype.h>
 #include <elf.h>
 #include <errno.h>
@@ -13,11 +14,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #include <sys/wait.h>
-#include "config.h"
+#include <unistd.h>
 
-const char *TO_RESTORE[] = {"LOGNAME", "USER"};
+const char *TO_RESTORE[] = { "LOGNAME", "USER" };
 const char *TO_REMOVE[] = {
     "MAIL", "SUDO_COMMAND", "SUDO_GID", "SUDO_USER", "SUDO_UID"
 };
@@ -25,7 +25,7 @@ const char *TO_REMOVE[] = {
 /*
  * Suffix check
  * (from https://github.com/libbpf/libbpf/blob/master/src/libbpf_internal.h#L123)
-*/
+ */
 static inline bool str_has_sfx(const char *str, const char *sfx) {
     size_t str_len = strlen(str);
     size_t sfx_len = strlen(sfx);
@@ -38,9 +38,8 @@ static inline bool str_has_sfx(const char *str, const char *sfx) {
 /*
  * Get architecture specific library paths
  * (from https://github.com/libbpf/libbpf/blob/master/src/libbpf.c#L12010)
-*/
-static const char *arch_specific_lib_paths(void)
-{
+ */
+static const char *arch_specific_lib_paths(void) {
     /*
      * Based on https://packages.debian.org/sid/libc6.
      *
@@ -79,7 +78,7 @@ static const char *arch_specific_lib_paths(void)
 /*
  * Get full path to program/shared library
  * (from https://github.com/libbpf/libbpf/blob/master/src/libbpf.c#L12048)
-*/
+ */
 static char *resolve_full_path(const char *file) {
     const char *search_paths[3] = {};
     int i, perm;
@@ -97,7 +96,7 @@ static char *resolve_full_path(const char *file) {
         perm = R_OK | X_OK;
     }
 
-    for (i = 0; i < sizeof(search_paths)/sizeof(*search_paths); i++) {
+    for (i = 0; i < ARRAY_SIZE(search_paths); i++) {
         const char *s;
 
         if (!search_paths[i])
@@ -147,7 +146,8 @@ char *get_absolute_binary_path(char *bin) {
 }
 
 bool is_hex_string(char *str) {
-    if (!str) return false;
+    if (!str)
+        return false;
 
     if (strlen(str) >= 3 && str[0] == '0' && (str[1] == 'x' || str[1] == 'X')) {
         // Skip "0x" or "0X" prefix
@@ -155,7 +155,8 @@ bool is_hex_string(char *str) {
     }
 
     while (*str) {
-        if (!isxdigit(*str)) return false;
+        if (!isxdigit(*str))
+            return false;
         str++;
     }
 
@@ -186,8 +187,7 @@ int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
         // NOTE: Not strictly necessary, but avoids inefficiencies when
         // referencing the same binary with different paths
         paths[i] = get_absolute_binary_path(
-            strtok_r(attachment_points[i], ":", &saveptr)
-        );
+            strtok_r(attachment_points[i], ":", &saveptr));
         if (!paths[i]) {
             err = errno;
             fprintf(stderr, "Cannot resolve path %s: %s\n",
@@ -301,7 +301,7 @@ int resume_env_variables() {
     }
 
     // Resume logname and user environment variables
-    for (i = 0; i < sizeof(TO_RESTORE) / sizeof(*TO_RESTORE); i++) {
+    for (i = 0; i < ARRAY_SIZE(TO_RESTORE); i++) {
         err = setenv(TO_RESTORE[i], pw->pw_name, true);
         if (err) {
             fprintf(stderr, "failed to resume %s env variable: %s\n",
@@ -311,7 +311,7 @@ int resume_env_variables() {
     }
 
     // Remove sudo environment variables
-    for (i = 0; i < sizeof(TO_REMOVE) / sizeof(*TO_REMOVE); i++) {
+    for (i = 0; i < ARRAY_SIZE(TO_REMOVE); i++) {
         err = unsetenv(TO_REMOVE[i]);
         if (err) {
             fprintf(stderr, "failed to unset %s env variable: %s\n",
@@ -324,7 +324,7 @@ int resume_env_variables() {
 }
 
 int get_elf_entry_point(char *path, uint64_t *ep) {
-    FILE* file = NULL;
+    FILE *file = NULL;
     int err = 0;
 
     Elf64_Ehdr ehdr64;
@@ -343,7 +343,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
     // Step 1: Check if it is a valid ELF and get the architecture
 
     uint8_t elfmag[sizeof(ELFMAG)];
-    if (!fread(elfmag, sizeof(ELFMAG)-1, 1, file)) {
+    if (!fread(elfmag, sizeof(ELFMAG) - 1, 1, file)) {
         err = ferror(file);
         fprintf(stderr, "failed to read ELF file from %s: %s\n", path,
                 strerror(err));
@@ -427,8 +427,6 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
         err = EINVAL;
         goto cleanup;
     }
-
-
 
 cleanup:
     if (file)
