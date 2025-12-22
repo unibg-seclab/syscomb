@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    char buffer[BUFFER_SIZE];
+    char buffer[MAX_PACKET_SIZE];
     size_t size = 0;
 
     char *p = encode_task(buffer, &task);

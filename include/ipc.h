@@ -12,9 +12,13 @@
 // socket files should be put under /run
 #define SERVER_SOCKET "/run/syscomb/server.sock"
 
-// Should be large enough for all messages
-// TODO: Fix buffer size to accomodate any valid packet
-#define BUFFER_SIZE 8192
+// We encode sizes in uint16_t, so that we have a maximum of 65KiB for packet
+// and strings. In this way, we put a higher effort on clients wanting to
+// do a DoS.
+#define MAX_PACKET_SIZE (UINT16_MAX)
+#define MAX_STR_SIZE (UINT16_MAX)
+#define SIZE_FIELD_BYTES 2
+#define PACKET_TYPE_BYTES 2
 
 // Generic structure of a packet
 //
