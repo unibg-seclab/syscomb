@@ -8,8 +8,9 @@
 
 #include <stdbool.h>
 #ifndef __VMLINUX_H__
-#include <stdint.h>
 #include <bpf/libbpf.h>
+#include <stddef.h>
+#include <stdint.h>
 #endif /* __VMLINUX_H__ */
 #include "config.h"
 
@@ -34,7 +35,7 @@ enum action {
  * - tid: filter by thread ID
  * - uid: filter by user ID, trace all threads belonging to the user
  * - command: filter by child process running the command
-*/
+ */
 enum task_filter_t {
     TASK_FILTER_NONE,
     TASK_FILTER_PID,

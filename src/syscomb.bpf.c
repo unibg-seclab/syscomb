@@ -4,8 +4,10 @@
  */
 
 #include <vmlinux.h>
+
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
+
 #include "config.h"
 #include "policy.h"
 #include "session.h"
@@ -31,7 +33,7 @@ struct no_filter_session {
  * such as the validity of the global tracing/enforcement session, effectively
  * disabling the tracing and enforcement. To prevent this security issue, we
  * define a custom bss section that is not memory mappable.
-*/
+ */
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
     __type(key, u32 /* constant zero value */);
@@ -41,7 +43,7 @@ struct {
 
 struct filter {
     enum task_filter_t filter_type; // Filtering criteria
-    u32 id; // PID, TID, or UID
+    u32 id;                         // PID, TID, or UID
 };
 
 /*
@@ -57,7 +59,7 @@ struct {
 
 /*
  * Keep information about the tracing/enforcement sessions
-*/
+ */
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
     __type(key, u32 /* session id */);
@@ -67,7 +69,7 @@ struct {
 
 /*
  * Necessary information about the tracee task
-*/
+ */
 struct tracee_item {
     /* Identifier of the tracing/enforcement session */
     u32 session_id;
@@ -76,7 +78,7 @@ struct tracee_item {
      * For seccomp mode: a reference to the syscall profile (i.e., an identifier
      * of the current application state)
      * For stacking mode: head of the syscall profile stack for stacking mode
-    */
+     */
     u32 state_id;
 };
 
@@ -86,7 +88,7 @@ struct tracee_item {
  * NOTE: In the current version of the code we are assuming that each task is
  * associated with a single tracing/enforcement session. If multiple sessions
  * are needed, the value type should be changed to an array of tracee items.
-*/
+ */
 struct {
     __uint(type, BPF_MAP_TYPE_TASK_STORAGE);
     __uint(map_flags, (BPF_F_NO_PREALLOC));
@@ -99,7 +101,7 @@ struct {
  * times we entered it due to recursive calls
  * This is an attempt to avoid consuming the entire stack with recursive state
  * transitions functions
-*/
+ */
 struct stack_item {
     u32 state_id;
     u32 count;
@@ -108,7 +110,7 @@ struct stack_item {
 /*
  * Wrapper structure necessary to inform the verifier about the use of an array
  * to hold the stack of the application state identifiers
-*/
+ */
 struct stack {
     struct stack_item items[MAX_STACK_DEPTH];
 };
@@ -119,7 +121,7 @@ struct stack {
  * NOTE: In the current version of the code we are assuming that each task is
  * associated with a single tracing/enforcement session. If multiple sessions
  * are needed, the value type should be changed to an array of stacks.
-*/
+ */
 struct {
     __uint(type, BPF_MAP_TYPE_TASK_STORAGE);
     __uint(map_flags, (BPF_F_NO_PREALLOC));
@@ -130,7 +132,7 @@ struct {
 /*
  * Keep information about the application states (i.e., syscalls and next
  * possible states)
-*/
+ */
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
     __type(key, u32 /* session id */);
@@ -141,13 +143,12 @@ struct {
         __uint(type, BPF_MAP_TYPE_ARRAY);
         __uint(key_size, sizeof(u32 /* state id */));
         __uint(value_size, sizeof(struct app_state));
-        __uint(max_entries, MAX_STATES);
-    });
+        __uint(max_entries, MAX_STATES); });
 } state_map SEC(".maps");
 
 /*
  * Add task to the tracee task set (seccomp mode)
-*/
+ */
 struct tracee_item *add_seccomp_tracee(struct task_struct *task,
                                        struct task_struct *parent,
                                        struct tracee_item *ids) {
@@ -167,7 +168,7 @@ struct tracee_item *add_seccomp_tracee(struct task_struct *task,
 
 /*
  * Add task to the tracee task set (stacking mode)
-*/
+ */
 struct tracee_item *add_stacking_tracee(struct task_struct *task,
                                         struct task_struct *parent,
                                         struct tracee_item *ids) {
@@ -227,7 +228,7 @@ struct tracee_item *add_stacking_tracee(struct task_struct *task,
 
 /*
  * Add task to the tracee task set
-*/
+ */
 static struct tracee_item *add_tracee(struct session *session,
                                       struct task_struct *task,
                                       struct task_struct *parent,
@@ -250,7 +251,7 @@ static struct tracee_item *add_tracee(struct session *session,
 
 /*
  * Enable tracing at the entry point of the child process
-*/
+ */
 SEC("uprobe")
 int enable_child_process_tracing(struct pt_regs *ctx) {
     u32 session_id;
@@ -286,7 +287,7 @@ int enable_child_process_tracing(struct pt_regs *ctx) {
 
 /*
  * Inherit tracee status from the parent task
-*/
+ */
 SEC("tp_btf/sched_process_fork")
 int BPF_PROG(inherit_state_info, struct task_struct *parent,
              struct task_struct *child) {
@@ -318,7 +319,7 @@ int BPF_PROG(inherit_state_info, struct task_struct *parent,
  * deleted, the entry for that task is automatically removed.
  *
  * See: https://docs.ebpf.io/linux/map-type/BPF_MAP_TYPE_TASK_STORAGE/
-*/
+ */
 SEC("tp_btf/sched_process_exit")
 int BPF_PROG(decrease_tracee_task_count, struct task_struct *task) {
     struct tracee_item *ids;
@@ -350,7 +351,7 @@ static __always_inline bool valid_uid(uid_t uid) {
  * task can be associated with a single tracing/enforcement session. If multiple
  * sessions are needed, we should continue the search and return an array of
  * session ids.
-*/
+ */
 static u32 *to_trace(struct task_struct *task) {
     u32 zero = 0;
     struct no_filter_session *no_filter_session;
@@ -369,18 +370,18 @@ static u32 *to_trace(struct task_struct *task) {
          filter_type++) {
         key.filter_type = filter_type;
         switch (filter_type) {
-            case TASK_FILTER_PID:
-                key.id = (u32)task->tgid;
-                break;
-            case TASK_FILTER_TID:
-                key.id = (u32)task->pid;
-                break;
-            case TASK_FILTER_UID:
-                key.id = (u32)bpf_get_current_uid_gid();
-                break;
-            default:
-                // Skip filter types unrelated with the reverse index
-                continue;
+        case TASK_FILTER_PID:
+            key.id = (u32)task->tgid;
+            break;
+        case TASK_FILTER_TID:
+            key.id = (u32)task->pid;
+            break;
+        case TASK_FILTER_UID:
+            key.id = (u32)bpf_get_current_uid_gid();
+            break;
+        default:
+            // Skip filter types unrelated with the reverse index
+            continue;
         }
 
         return bpf_map_lookup_elem(&rev_idx_session_map, &key);
@@ -391,7 +392,7 @@ static u32 *to_trace(struct task_struct *task) {
 
 /*
  * Keep track of the transition between application states
-*/
+ */
 int register_transition(u32 session_id, u32 from, u32 to) {
     struct bpf_map *inner_state_map;
     struct app_state *state;
@@ -409,8 +410,9 @@ int register_transition(u32 session_id, u32 from, u32 to) {
     }
 
     if (to >= MAX_STATES) {
-        bpf_printk("Error state identifier exceeds the maximum number of "
-                   "states");
+        bpf_printk(
+            "Error state identifier exceeds the maximum number of "
+            "states");
         return 1;
     }
 
@@ -421,7 +423,7 @@ int register_transition(u32 session_id, u32 from, u32 to) {
 
 /*
  * Check validity of the application state transition
-*/
+ */
 int is_valid_transition(u32 session_id, u32 from, u32 to) {
     struct bpf_map *inner_state_map;
     struct app_state *state;
@@ -439,15 +441,18 @@ int is_valid_transition(u32 session_id, u32 from, u32 to) {
     }
 
     if (to >= MAX_STATES) {
-        bpf_printk("Error state identifier exceeds the maximum number of "
-                   "states");
+        bpf_printk(
+            "Error state identifier exceeds the maximum number of "
+            "states");
         return 0;
     }
 
     return state->next[to];
 }
 
-enum task_type { NOT_TO_TRACE, EXISTING_TRACEE, NEW_TRACEE };
+enum task_type { NOT_TO_TRACE,
+                 EXISTING_TRACEE,
+                 NEW_TRACEE };
 
 struct task_info {
     enum task_type type;
@@ -488,7 +493,7 @@ int get_task_info(struct task_info *info) {
 /*
  * Based on the tracing/enforcement mode of operation register/validate the
  * application state transition
-*/
+ */
 static int register_and_validate_transition(struct task_info *info, u32 state_id,
                                             u32 next_state_id) {
     int err;
@@ -518,16 +523,20 @@ static int register_and_validate_transition(struct task_info *info, u32 state_id
         // inconsistent state stack, so we only warn the user.
 
         if (info->type == EXISTING_TRACEE &&
-                !is_valid_transition(session->id, state_id, next_state_id)) {
-            if (session->filter_type == TASK_FILTER_COMMAND || state_id ) {
-                bpf_printk("Flow integrity violation: invalid transition from "
-                           "%d to %d", state_id, next_state_id);
+            !is_valid_transition(session->id, state_id, next_state_id)) {
+            if (session->filter_type == TASK_FILTER_COMMAND || state_id) {
+                bpf_printk(
+                    "Flow integrity violation: invalid transition from "
+                    "%d to %d",
+                    state_id, next_state_id);
                 bpf_send_signal_thread(SIGKILL);
                 return 1;
             } else {
                 // The root state might be set by a syscall
-                bpf_printk("Flow integrity warning: invalid transition from 0 "
-                           "to %d", next_state_id);
+                bpf_printk(
+                    "Flow integrity warning: invalid transition from 0 "
+                    "to %d",
+                    next_state_id);
             }
         }
     }
@@ -542,7 +551,7 @@ static int register_and_validate_transition(struct task_info *info, u32 state_id
  * the expected behavior of seccomp. Specifically, we can enforce syscall
  * filters that go from broader to stricter never allowing to acquire privileges
  * by moving to the next filter
-*/
+ */
 SEC("uprobe.multi")
 // SEC("uprobe")
 int trigger_state_transition(struct pt_regs *ctx) {
@@ -605,10 +614,9 @@ int trigger_state_transition(struct pt_regs *ctx) {
     return 0;
 }
 
-
 /*
  * Push next state on top of the current task stack
-*/
+ */
 int push(struct session *session, struct task_struct *task,
          u32 *head, u32 state_id) {
     struct stack *stack = bpf_task_storage_get(&stack_map, task, NULL, 0);
@@ -624,8 +632,9 @@ int push(struct session *session, struct task_struct *task,
 
     if (stack->items[*head].state_id != state_id) {
         if (*head >= MAX_STACK_DEPTH - 1) {
-            bpf_printk("Error inserting application state into the stack: the "
-                       "stack is full");
+            bpf_printk(
+                "Error inserting application state into the stack: the "
+                "stack is full");
             if (!session->is_tracing) {
                 // This is probably too harsh, but it is better to kill the process
                 // than to let it continue with an inconsistent state stack
@@ -650,7 +659,7 @@ int push(struct session *session, struct task_struct *task,
 
 /*
  * Peek state on top of the current task stack
-*/
+ */
 static struct stack_item *peek(struct task_struct *task, u32 head) {
     struct stack *stack;
 
@@ -676,7 +685,7 @@ static struct stack_item *peek(struct task_struct *task, u32 head) {
  * This allows us to generate and enforce tighter syscalls filters bound to
  * specific functions, but does not replicate the expected behavior of seccomp.
  * Indeed, on function exit, we go back to the previous filter
-*/
+ */
 SEC("uprobe.multi")
 // SEC("uprobe")
 int trigger_enter_state_transition(struct pt_regs *ctx) {
@@ -756,7 +765,7 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
  * This allows us to generate and enforce tighter syscalls filters bound to
  * specific functions, but does not replicate the expected behavior of seccomp.
  * Indeed, on function exit, we go back to the previous filter
-*/
+ */
 SEC("uretprobe.multi")
 // SEC("uretprobe")
 int trigger_exit_state_transition(struct pt_regs *ctx) {
@@ -807,9 +816,10 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
                 // When tracing an existing process, we cannot make assumptions
                 // on the correctness of our application state stack. So, we
                 // only warn the user
-                bpf_printk("Flow integrity warning: exiting unexpected "
-                           "application state %d (assume going back to 0)",
-                           bpf_get_attach_cookie(ctx) + 1);
+                bpf_printk(
+                    "Flow integrity warning: exiting unexpected "
+                    "application state %d (assume going back to 0)",
+                    bpf_get_attach_cookie(ctx) + 1);
                 return 0;
             }
         }
@@ -868,8 +878,10 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
 
         state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
 
-        bpf_printk("Flow integrity warning: exiting unexpected application "
-                   "state %d (assume going back to 0)", state_id);
+        bpf_printk(
+            "Flow integrity warning: exiting unexpected application "
+            "state %d (assume going back to 0)",
+            state_id);
     }
 
     return 0;
@@ -942,7 +954,7 @@ static __always_inline u8 *get_current_syscall_bitmap(struct task_info *info) {
  *
  * We attach this program to the syscall entry tracepoint only when generating
  * the filters, and when enforcing them with the log action.
-*/
+ */
 SEC("tp_btf/sys_enter")
 void BPF_PROG(monitor_syscall_event, struct pt_regs *regs, long syscall_id) {
     int err;
@@ -969,8 +981,9 @@ void BPF_PROG(monitor_syscall_event, struct pt_regs *regs, long syscall_id) {
     // (see: arch/x86/include/asm/syscall.h#L167)
     if (task->thread_info.status & TS_COMPAT) {
         // i386 ABI
-        bpf_printk("Syscalls belonging to the i386 architecture are not "
-                   "supported");
+        bpf_printk(
+            "Syscalls belonging to the i386 architecture are not "
+            "supported");
         return;
     }
 
@@ -992,7 +1005,7 @@ void BPF_PROG(monitor_syscall_event, struct pt_regs *regs, long syscall_id) {
  * We always execute the override return function to ensure the code of
  * the system call is never being executed
  * (see https://www.elastic.co/security-labs/signaling-from-within-how-ebpf-interacts-with-signals)
-*/
+ */
 static __always_inline void apply_enforce_action(struct pt_regs *ctx, struct session *session) {
     switch (session->action) {
     case ACTION_LOG:
@@ -1019,7 +1032,7 @@ static __always_inline void apply_enforce_action(struct pt_regs *ctx, struct ses
  * We attach this program to error injection functions only when necessary
  * (i.e., when enforcing syscall filters with actions that must prevent the
  * execution of the syscall code).
-*/
+ */
 SEC("kprobe.multi")
 int override_syscall_filter(struct pt_regs *ctx) {
     int err = 0;
@@ -1052,17 +1065,20 @@ int override_syscall_filter(struct pt_regs *ctx) {
     // (see: arch/x86/include/asm/syscall.h#L167)
     if (task->thread_info.status & TS_COMPAT) {
         // i386 ABI
-        bpf_printk("Syscalls belonging to the i386 architecture are not "
-                   "allowed");
+        bpf_printk(
+            "Syscalls belonging to the i386 architecture are not "
+            "allowed");
         apply_enforce_action(ctx, session);
         return 0;
     }
-    
+
     // x86_64 or x32 ABI
 
     if (syscall_id >= NOF_SYSCALLS) {
-        bpf_printk("Error during syscall filter evaluation: invalid syscall "
-                   "number: %ld", syscall_id);
+        bpf_printk(
+            "Error during syscall filter evaluation: invalid syscall "
+            "number: %ld",
+            syscall_id);
         apply_enforce_action(ctx, session);
         return 1;
     }
