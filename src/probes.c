@@ -261,6 +261,81 @@ int attach_uprobes(struct bpf_program *prog_entry,
     return err;
 }
 
+int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
+                              struct task_t *task) {
+    size_t cnt;
+    char **paths = NULL, **syms = NULL;
+    size_t *offsets = NULL;
+    struct bpf_program *entry, *exit;
+    struct bpf_link **link_entry, **link_exit;
+    int err = 0;
+
+    // Setup paths, symbols, and offsets
+    if (task->tracing) {
+        cnt = task->trace.num_syms;
+
+        paths = calloc(cnt, sizeof(char *));
+        syms = calloc(cnt, sizeof(char *));
+        offsets = calloc(cnt, sizeof(size_t));
+        if (!paths || !syms || !offsets) {
+            fprintf(stderr, "Out-of-memory error during attachment setup\n");
+            err = ENOMEM;
+            goto cleanup;
+        }
+
+        // Split binary paths, symbols, and offsets
+        err = get_paths_syms_and_offsets(task->trace.syms, cnt, paths, syms,
+                                         offsets);
+        if (err) {
+            goto cleanup;
+        }
+    } else if (task->enforce.policy) {
+        cnt = task->enforce.policy->nof_states - 1;
+        paths = task->enforce.policy->paths;
+        syms = task->enforce.policy->syms;
+        offsets = task->enforce.policy->offsets;
+    } else {
+        err = -EINVAL;
+        fprintf(stderr, "No policy found for enforcement mode\n");
+        goto cleanup;
+    }
+
+    // Setup uprobe programs based on the mode of operation
+    if (!is_stacking(task)) {
+        entry = skel->progs.trigger_state_transition;
+        link_entry = &skel->links.trigger_state_transition;
+        exit = NULL;
+        link_exit = NULL;
+    } else {
+        entry = skel->progs.trigger_enter_state_transition;
+        link_entry = &skel->links.trigger_enter_state_transition;
+        exit = skel->progs.trigger_exit_state_transition;
+        link_exit = &skel->links.trigger_exit_state_transition;
+    }
+
+    err = attach_uprobes(entry, exit, -1 /* all pids */, paths, syms, offsets,
+                         cnt, link_entry, link_exit);
+    if (err) {
+        fprintf(stderr, "failed to attach transition uprobes: %s\n",
+                strerror(err));
+        goto cleanup;
+    }
+
+cleanup:
+    if (task->tracing) {
+        for (int i = 0; i < cnt; i++) {
+            free(paths[i]); // memory allocated by realpath
+            free(syms[i]);
+        }
+
+        free(paths);
+        free(syms);
+        free(offsets);
+    }
+
+    return err;
+}
+
 int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid, char *bin,
                               struct bpf_link **link) {
     char *path;

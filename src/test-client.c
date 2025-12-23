@@ -68,7 +68,7 @@ int main(int argc, char **argv) {
     }
 
 cleanup:
-    if (sockfd)
+    if (sockfd >= 0)
         close(sockfd);
     free(task.enforce.policy);
     free(task.trace.syms);

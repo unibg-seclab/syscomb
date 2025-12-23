@@ -9,6 +9,22 @@
 #include "policy.h"
 
 /*
+ * Information about the tracing/enforcement session with no filtering
+ */
+struct no_filter_session {
+    bool is_active; 	 // Marks whether there is an active no-filter session
+    uint32_t session_id; // Identifier of the session
+};
+
+/*
+ * Existing task filtering criteria
+ */
+struct filter {
+    enum task_filter_t filter_type; // Filtering criteria
+    uint32_t id;                    // PID, TID, or UID
+};
+
+/*
  * Keep information relevant for the correct functioning of the tracing and
  * enforcement session
 */
@@ -34,6 +50,8 @@ struct session {
 	*/
 	bool is_attached; // Marks whether we have attached to the target task
 	uint64_t tracee_task_count; // Number of tracee tasks
+
+	bool is_active; // Marks whether the session is currently active
 };
 
 #endif /* __SESSION_H */

@@ -37,6 +37,8 @@ struct task_t {
 
 struct task_t *make_task();
 void task_set_defaults(struct task_t *task);
-void free_task(struct task_t *packet);
+void free_task(struct task_t *task);
+uint32_t get_nof_states(const struct task_t *task);
+bool is_stacking(const struct task_t *task);
 
 #endif

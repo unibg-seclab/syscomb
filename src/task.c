@@ -40,24 +40,48 @@ void task_set_defaults(struct task_t *task) {
     };
 }
 
-void free_task(struct task_t *packet) {
-    if (packet->filter_type == TASK_FILTER_COMMAND && packet->command_and_args) {
-        for (size_t i = 0; packet->command_and_args[i] != NULL; i++) {
-            free(packet->command_and_args[i]);
+void free_task(struct task_t *task) {
+    if (task->filter_type == TASK_FILTER_COMMAND && task->command_and_args) {
+        for (size_t i = 0; task->command_and_args[i] != NULL; i++) {
+            free(task->command_and_args[i]);
         }
-        free(packet->command_and_args);
+        free(task->command_and_args);
     }
 
-    if (packet->tracing) {
-        if (packet->trace.syms) {
-            for (size_t i = 0; i < packet->trace.num_syms; i++) {
-                free(packet->trace.syms[i]);
+    if (task->tracing) {
+        if (task->trace.syms) {
+            for (size_t i = 0; i < task->trace.num_syms; i++) {
+                free(task->trace.syms[i]);
             }
-            free(packet->trace.syms);
+            free(task->trace.syms);
         }
     } else {
-        free_policy(packet->enforce.policy);
+        free_policy(task->enforce.policy);
     }
 
-    free(packet);
+    free(task);
+}
+
+uint32_t get_nof_states(const struct task_t *task) {
+    if (!task)
+        return 0;
+
+    if (task->tracing)
+        return task->trace.num_syms + 1 /* root state */;
+    else if (task->enforce.policy)
+        return task->enforce.policy->nof_states;
+
+    return 0;
+}
+
+bool is_stacking(const struct task_t *task) {
+    if (!task)
+        return false;
+
+    if (task->tracing)
+        return task->trace.mode == MODE_STACKING;
+    else if (task->enforce.policy)
+        return task->enforce.policy->mode == MODE_STACKING;
+
+    return false;
 }

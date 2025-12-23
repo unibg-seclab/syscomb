@@ -1,0 +1,204 @@
+/*
+ * Copyright 2025 Unibg Seclab (https://seclab.unibg.it)
+ * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+ */
+
+#include <unistd.h>
+#include <bpf/bpf.h>
+#include <bpf/libbpf.h>
+#include "bpf.h"
+#include "probes.h"
+#include "session.h"
+
+int add_session_info(struct bpf_map *session_map, uint32_t session_id,
+                        struct task_t *task) {
+    struct session session = {
+        .id = session_id,
+        .is_tracing = task->tracing,
+        .is_stacking = is_stacking(task),
+        .filter_type = task->filter_type,
+        .filter_id = task->id,
+        .action = task->enforce.action,
+        .error_code = task->enforce.error_code,
+        .is_attached = false,
+        .tracee_task_count = 0,
+        .is_active = true,
+    };
+
+    return bpf_map__update_elem(session_map, &session_id, sizeof(session_id),
+                                &session, sizeof(session), 0);
+}
+
+int add_session_states(struct bpf_map *state_map, uint32_t session_id,
+                          struct task_t *task) {
+    int inner_state_map_fd = -1;
+    int err = 0;
+    uint32_t nof_states;
+
+    // Create session-dedicated state map
+    // TODO: Evaluate the performance vs resource usage trade-off of setting
+    // BPF_F_INNER_MAP flag on the inner map to only allocate the exact number
+    // of states needed
+    // (see https://docs.ebpf.io/linux/syscall/BPF_MAP_CREATE/#bpf_f_inner_map)
+    inner_state_map_fd = bpf_map_create(BPF_MAP_TYPE_ARRAY, NULL,
+                                        sizeof(uint32_t),
+                                        sizeof(struct app_state),
+                                        MAX_STATES, NULL);
+    if (inner_state_map_fd < 0) {
+        err = inner_state_map_fd;
+        fprintf(stderr, "failed to create session-dedicated state map: %s\n",
+                strerror(-err));
+        goto cleanup;
+    }
+
+    // Initialize states
+    if (task->tracing) {
+        nof_states = get_nof_states(task);
+        err = init_empty_states(inner_state_map_fd, nof_states);
+    } else if (task->enforce.policy) {
+        err = init_states(inner_state_map_fd, task->enforce.policy);
+    } else {
+        err = -EINVAL; // Enforcement mode without a valid policy
+    }
+    if (err) {
+        fprintf(stderr, "failed to initialize session-dedicated state map: %s\n",
+                strerror(-err));
+        goto cleanup;
+    }
+
+    // Insert session-dedicated state map into the state map
+    err = bpf_map__update_elem(state_map, &session_id, sizeof(session_id),
+                               &inner_state_map_fd, sizeof(inner_state_map_fd), 0);
+    if (err) {
+        fprintf(stderr, "failed to insert session-dedicated state map: %s\n",
+                strerror(-err));
+        goto cleanup;
+    }
+
+cleanup:
+    if (inner_state_map_fd >= 0) {
+        close(inner_state_map_fd);
+    }
+
+    return err;
+}
+
+int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
+                    struct task_t *task) {
+    int err = 0;
+    struct no_filter_session no_filter_session;
+    struct filter filter;
+
+    switch (task->filter_type) {
+    case TASK_FILTER_NONE: {
+        // No filtering, trace all processes        
+        no_filter_session = (struct no_filter_session){
+            .is_active = true,
+            .session_id = session_id,
+        };
+        err = bpf_map__update_elem(skel->maps.no_filter_session_map,
+                                   &(uint32_t){0}, sizeof(uint32_t),
+                                   &no_filter_session, sizeof(no_filter_session), 0);
+        if (err) {
+            fprintf(stderr, "failed to activate no-filter session: %s\n",
+                    strerror(-err));
+        }
+        break;
+    }
+    case TASK_FILTER_PID:
+    case TASK_FILTER_TID:
+    case TASK_FILTER_UID: {
+        filter = (struct filter){
+            .filter_type = task->filter_type,
+            .id = task->id,
+        };
+        err = bpf_map__update_elem(skel->maps.rev_idx_session_map,
+                                   &filter, sizeof(filter),
+                                   &session_id, sizeof(session_id), 0);
+        if (err) {
+            fprintf(stderr, "failed to activate filtering session: %s\n",
+                    strerror(-err));
+        }
+        break;
+    }
+    case TASK_FILTER_COMMAND:
+        // Trace by command name
+        // Attach uprobe to the entry point of the command
+        // TODO: Encode session id information in the uprobe cookies
+        // TODO: Limit attachment to the child process
+        err = attach_entry_point_uprobe(
+            skel->progs.enable_child_process_tracing,
+            -1 /* all pids */,
+            task->command_and_args[0],
+            &skel->links.enable_child_process_tracing);
+        if (err) {
+            fprintf(stderr, "failed to attach entry point uprobe: %s\n",
+                    strerror(-err));
+        }
+        break;
+    }
+
+    return err;
+}
+
+int update_filter_info(struct bpf_map *session_map, uint32_t session_id,
+                       uint32_t new_filter_id) {
+    struct session session;
+    int err = 0;
+
+    // Lookup session information
+    err = bpf_map__lookup_elem(session_map, &session_id,
+                               sizeof(session_id), &session, sizeof(session), 0);
+    if (err) {
+        fprintf(stderr, "failed to lookup session information: %s\n",
+                strerror(-err));
+        return err;
+    }
+    
+    // Update filter id
+    session.filter_id = new_filter_id;
+
+    // Update contents of the session map
+    err = bpf_map__update_elem(session_map, &session_id,
+                               sizeof(session_id), &session, sizeof(session), 0);
+    if (err) {
+        fprintf(stderr, "failed to update session information: %s\n",
+                strerror(-err));
+        return err;
+    }
+
+    return err;
+}
+
+struct app_policy *get_session_policy(struct bpf_map *state_map,
+                                  uint32_t session_id, struct task_t *task) {
+    int err, inner_map_id, inner_map_fd;
+    struct app_policy *policy = NULL;
+
+    // Get session-specific state map
+    err = bpf_map__lookup_elem(state_map,
+                               &session_id, sizeof(session_id),
+                               &inner_map_id, sizeof(inner_map_id), 0);
+    if (err) {
+        errno = -err;
+        fprintf(stderr, "failed to retrieve inner state map id: %s\n",
+                strerror(-err));
+        return NULL;
+    }
+
+    inner_map_fd = bpf_map_get_fd_by_id(inner_map_id);
+    if (inner_map_fd < 0) {
+        errno = -inner_map_fd;
+        fprintf(stderr, "failed to retrieve inner state map fd: %s\n",
+                strerror(-inner_map_fd));
+        return NULL;
+    }
+
+    // Export traced policy
+    policy = get_policy(task->command_and_args ? task->command_and_args[0] : NULL,
+                        task->trace.mode, task->trace.syms, inner_map_fd,
+                        get_nof_states(task), task->trace.to_reduce);
+
+    close(inner_map_fd);
+    return policy;
+}

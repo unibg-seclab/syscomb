@@ -19,14 +19,6 @@
 #define TS_COMPAT 0x0002 /* 32bit syscall active (64BIT) */
 
 /*
- * No filtering session information
- */
-struct no_filter_session {
-    bool is_valid_session;
-    u32 session_id;
-};
-
-/*
  * By default libbpf loads non-constant eBPF global variables into a bss map
  * that is memory mappable and writable by user-space. This allows any process
  * with access to the file descriptor of the map to update critical variables
@@ -40,11 +32,6 @@ struct {
     __type(value, struct no_filter_session);
     __uint(max_entries, 1);
 } no_filter_session_map SEC(".maps");
-
-struct filter {
-    enum task_filter_t filter_type; // Filtering criteria
-    u32 id;                         // PID, TID, or UID
-};
 
 /*
  * Reverse index to identify if a task is associated with a tracing/enforcing
@@ -133,6 +120,8 @@ struct {
  * Keep information about the application states (i.e., syscalls and next
  * possible states)
  */
+// TODO: Evaluate the performance vs resource usage trade-off of using
+// per-session inner maps vs a single global map with composite keys
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
     __type(key, u32 /* session id */);
@@ -269,7 +258,7 @@ int enable_child_process_tracing(struct pt_regs *ctx) {
 
     if (!session->is_attached) {
         task = bpf_get_current_task_btf();
-        if ((pid_t)session->id == task->pid) {
+        if ((pid_t)session->filter_id == task->pid) {
             // Mark current task as a tracee
             ids = (struct tracee_item){
                 .session_id = session_id,
@@ -357,10 +346,11 @@ static u32 *to_trace(struct task_struct *task) {
     struct no_filter_session *no_filter_session;
     enum task_filter_t filter_type;
     struct filter key;
+    u32 *session_id;
 
     // Handle no filtering tracing/enforcement session
     no_filter_session = bpf_map_lookup_elem(&no_filter_session_map, &zero);
-    if (no_filter_session && no_filter_session->is_valid_session) {
+    if (no_filter_session && no_filter_session->is_active) {
         return &no_filter_session->session_id;
     }
 
@@ -384,7 +374,12 @@ static u32 *to_trace(struct task_struct *task) {
             continue;
         }
 
-        return bpf_map_lookup_elem(&rev_idx_session_map, &key);
+        // Lookup reverse index for a matching filter
+        session_id = bpf_map_lookup_elem(&rev_idx_session_map, &key);
+        if (session_id) {
+            // Exit on the first matching filter
+            return session_id;
+        }
     }
 
     return NULL;
@@ -463,7 +458,7 @@ struct task_info {
 
 // TODO: Check matching between the session id of the task and the one encoded
 // in the attach cookie
-int get_task_info(struct task_info *info) {
+static int get_task_info(struct task_info *info) {
     u32 *session_id;
 
     info->task = bpf_get_current_task_btf();
@@ -481,7 +476,7 @@ int get_task_info(struct task_info *info) {
     }
 
     // Lookup session information
-    info->session = bpf_map_lookup_elem(&session_map, &session_id);
+    info->session = bpf_map_lookup_elem(&session_map, session_id);
     if (!info->session) {
         bpf_printk("Error looking up session information");
         return 1;
@@ -940,7 +935,7 @@ static __always_inline u8 *get_current_syscall_bitmap(struct task_info *info) {
         return NULL;
     }
 
-    state = bpf_map_lookup_elem(inner_state_map, &state_id);
+    state = bpf_map_lookup_elem(inner_state_map, state_id);
     if (!state) {
         bpf_printk("Error retrieving application state");
         return NULL;
@@ -988,9 +983,9 @@ void BPF_PROG(monitor_syscall_event, struct pt_regs *regs, long syscall_id) {
     }
 
     // x86_64 or x32 ABI
-    if (syscall_id >= NOF_SYSCALLS) {
+    if (syscall_id < 0 || syscall_id >= NOF_SYSCALLS) {
         bpf_printk("Error invalid syscall number: %ld", syscall_id);
-    } else if (syscall_id >= 0 && syscall_id < NOF_SYSCALLS) {
+    } else {
         if (session->is_tracing) {
             syscalls[syscall_id] = true;
         } else if (!syscalls[syscall_id]) {

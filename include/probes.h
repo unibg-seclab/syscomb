@@ -7,14 +7,14 @@
 #define __PROBES_H
 
 #include <bpf/libbpf.h>
+#include "syscomb.skel.h"
+#include "task.h"
 
 /*
  * Attach uprobes implementing state transition of the application
 */
-int attach_uprobes(struct bpf_program *prog_entry,
-                   struct bpf_program *prog_exit, pid_t pid, char **paths,
-                   char **syms, size_t *offsets, size_t cnt,
-                   struct bpf_link **link_entry, struct bpf_link **link_exit);
+int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
+                              struct task_t *task);
 
 /*
  * Attach uprobe to the entry point of the child process

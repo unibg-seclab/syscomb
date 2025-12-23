@@ -4,7 +4,6 @@
  */
 
 #include <bpf/bpf.h>
-#include <bpf/libbpf.h>
 #include <cJSON/cJSON.h>
 #include <errno.h>
 #include <seccomp.h>
@@ -79,7 +78,7 @@ int get_mode(char *str) {
     return find(MODE_NAMES, str);
 }
 
-int init_empty_states(struct bpf_map *state_map, uint32_t num) {
+int init_empty_states(int inner_state_map_fd, uint32_t num) {
     struct app_state empty_state;
     uint32_t state_id;
     int err;
@@ -87,8 +86,7 @@ int init_empty_states(struct bpf_map *state_map, uint32_t num) {
     memset(&empty_state, 0, sizeof(empty_state));
 
     for (state_id = 0; state_id < num; state_id++) {
-        err = bpf_map__update_elem(state_map, &state_id, sizeof(state_id),
-                                   &empty_state, sizeof(empty_state), 0);
+        err = bpf_map_update_elem(inner_state_map_fd, &state_id, &empty_state, 0);
         if (err) {
             fprintf(stderr, "failed to initialize syscalls map: %s\n",
                     strerror(-err));
@@ -99,15 +97,21 @@ int init_empty_states(struct bpf_map *state_map, uint32_t num) {
     return 0;
 }
 
-int init_states(struct bpf_map *state_map, struct app_policy *policy) {
+int init_states(int inner_state_map_fd, struct app_policy *policy) {
     struct app_state *curr_state;
     uint32_t state_id;
     int err;
 
+    if (!policy) {
+        err = EINVAL;
+        fprintf(stderr, "cannot initialize states with null policy: %s\n",
+                strerror(err));
+        return -err;
+    }
+
     for (state_id = 0; state_id < policy->nof_states; state_id++) {
         curr_state = &policy->states[state_id];
-        err = bpf_map__update_elem(state_map, &state_id, sizeof(state_id),
-                                   curr_state, sizeof(*curr_state), 0);
+        err = bpf_map_update_elem(inner_state_map_fd, &state_id, curr_state, 0);
         if (err) {
             fprintf(stderr, "failed to initialize syscalls map: %s\n",
                     strerror(-err));
@@ -118,14 +122,12 @@ int init_states(struct bpf_map *state_map, struct app_policy *policy) {
     return 0;
 }
 
-int get_states(struct bpf_map *state_map, struct app_state *states,
-               uint32_t num) {
+int get_states(int inner_map_fd, struct app_state *states, uint32_t num) {
     uint32_t state_id;
     int err;
 
     for (state_id = 0; state_id < num; state_id++) {
-        err = bpf_map__lookup_elem(state_map, &state_id, sizeof(state_id),
-                                   &states[state_id], sizeof(states[state_id]), 0);
+        err = bpf_map_lookup_elem(inner_map_fd, &state_id, &states[state_id]);
         if (err) {
             fprintf(stderr, "failed to lookup element with key = %d: %s\n",
                     state_id, strerror(-err));
@@ -348,9 +350,8 @@ void flow_based_backpropagation(struct app_state *states, uint32_t num) {
 }
 
 struct app_policy *get_policy(char *bin, enum mode mode,
-                              char **attachment_points,
-                              struct bpf_map *state_map, uint32_t nof_states,
-                              bool to_reduce) {
+                              char **attachment_points, int inner_map_fd,
+                              uint32_t nof_states, bool to_reduce) {
     struct app_policy *policy = malloc(sizeof(*policy));
     uint32_t nof_syms = nof_states - 1 /* root */, i;
     int err;
@@ -398,7 +399,7 @@ struct app_policy *get_policy(char *bin, enum mode mode,
         return NULL;
     }
 
-    err = get_states(state_map, policy->states, nof_states);
+    err = get_states(inner_map_fd, policy->states, nof_states);
     if (err) {
         free_policy(policy);
         return NULL;
@@ -425,10 +426,19 @@ struct app_policy *get_policy(char *bin, enum mode mode,
 }
 
 void print_policy(struct app_policy *policy) {
-    struct app_state *states = policy->states;
-    uint32_t num = policy->nof_states;
+    struct app_state *states;
+    uint32_t num;
     uint32_t arch, state_id, syscall_num, next_state_id;
     char *syscall_name;
+
+    // Handle null policy
+    if (!policy) {
+        printf("(null)\n");
+        return;
+    }
+
+    states = policy->states;
+    num = policy->nof_states;
 
     // Retrieve current architecture token
     arch = seccomp_arch_native();

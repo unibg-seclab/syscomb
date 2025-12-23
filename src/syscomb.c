@@ -11,12 +11,13 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "bss.h"
+#include "bpf.h"
 #include "cli.h"
 #include "config.h"
 #include "pinning.h"
 #include "policy.h"
 #include "probes.h"
+#include "session.h"
 #include "syscomb.skel.h"
 #include "task.h"
 #include "utils.h"
@@ -36,90 +37,21 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
     return vfprintf(stderr, format, args);
 }
 
-int attach_trace_uprobes(struct syscomb_bpf *skel, pid_t pid,
-                         char **attachment_points, size_t cnt,
-                         bool is_stacking) {
-    int err = 0;
-    char *paths[cnt];
-    char *syms[cnt];
-    size_t offsets[cnt];
-
-    memset(paths, 0, sizeof(paths));
-    memset(syms, 0, sizeof(syms));
-
-    // Split binary paths, symbols, and offsets
-    err = get_paths_syms_and_offsets(attachment_points, cnt, paths, syms,
-                                     offsets);
-    if (err) {
-        goto cleanup;
-    }
-
-    if (is_stacking) {
-        // Attach uprobe implementing stacking state transition of the
-        // application
-        err = attach_uprobes(skel->progs.trigger_enter_state_transition,
-                             skel->progs.trigger_exit_state_transition,
-                             pid, paths, syms, offsets, cnt,
-                             &skel->links.trigger_enter_state_transition,
-                             &skel->links.trigger_exit_state_transition);
-        goto cleanup;
-    }
-
-    // Attach uprobe implementing seccomp-like state transition of the
-    // application
-    err = attach_uprobes(skel->progs.trigger_state_transition, NULL, pid, paths,
-                         syms, offsets, cnt,
-                         &skel->links.trigger_state_transition, NULL);
-
-cleanup:
-    for (int i = 0; i < cnt; i++) {
-        free(paths[i]); // memory allocated by realpath
-        free(syms[i]);
-    }
-
-    return err;
-}
-
-int attach_enforce_uprobes(struct syscomb_bpf *skel, pid_t pid,
-                           struct app_policy *policy) {
-    int err = 0;
-
-    if (policy->mode == MODE_STACKING) {
-        // Attach uprobe implementing stacking state transition of the
-        // application
-        err = attach_uprobes(skel->progs.trigger_enter_state_transition,
-                             skel->progs.trigger_exit_state_transition,
-                             pid, policy->paths, policy->syms, policy->offsets,
-                             policy->nof_states - 1,
-                             &skel->links.trigger_enter_state_transition,
-                             &skel->links.trigger_exit_state_transition);
-    } else {
-        // Attach uprobe implementing seccomp-like state transition of the
-        // application
-        err = attach_uprobes(skel->progs.trigger_state_transition, NULL, pid,
-                             policy->paths, policy->syms, policy->offsets,
-                             policy->nof_states - 1,
-                             &skel->links.trigger_state_transition, NULL);
-    }
-
-    return err;
-}
-
 static void sig_int(int signo) {
     exiting = 1;
 }
 
 int main(int argc, char **argv) {
     int err;
+    struct app_policy *policy = NULL;
+    uint32_t nof_states;
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     struct syscomb_bpf *skel = NULL;
-    uint32_t nof_states;
+    uint32_t session_id = 0;
     pid_t pid;
     uid_t original_uid, original_gid;
-    struct bss bss;
-    uint32_t zero = 0;
+    struct session session;
     time_t time_end;
-    struct app_policy *policy = NULL;
 
     // Initialize CLI arguments
     struct task_t args;
@@ -143,7 +75,7 @@ int main(int argc, char **argv) {
     verbose = args.verbose;
 
     if (!args.tracing) {
-        policy = import_policy(args.enforce.profiles_path);
+        policy = args.enforce.policy = import_policy(args.enforce.profiles_path);
         if (!policy) {
             fprintf(stderr, "Failed to import policy from %s\n",
                     args.enforce.profiles_path);
@@ -151,6 +83,8 @@ int main(int argc, char **argv) {
             goto cleanup;
         }
     }
+
+    nof_states = get_nof_states(&args);
 
     libbpf_set_print(libbpf_print_fn);
 
@@ -161,40 +95,8 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    // Initialize filtering options
-    // NOTE: Here, we convert user space terminology to kernel space terminology
-    switch (args.filter_type) {
-    case TASK_FILTER_PID:
-        skel->rodata->targ_tgid = args.id;
-        break;
-    case TASK_FILTER_TID:
-        skel->rodata->targ_pid = args.id;
-        break;
-    case TASK_FILTER_UID:
-        skel->rodata->targ_uid = args.id;
-        break;
-    case TASK_FILTER_COMMAND:
-        skel->rodata->is_child_process = args.command_and_args != NULL;
-        break;
-    default:
-        break;
-    }
-
-    // Initialize mode of operation
-    skel->rodata->is_tracing = args.tracing;
-    if (args.tracing) {
-        skel->rodata->is_stacking = (args.trace.mode == MODE_STACKING);
-    } else {
-        skel->rodata->is_stacking = (policy->mode == MODE_STACKING);
-        skel->rodata->action = args.enforce.action;
-        if (args.enforce.action == ACTION_ERRNO) {
-            skel->rodata->error_code = args.enforce.error_code;
-        }
-    }
-
-    // Set syscall map size equal to the number of application states
-    nof_states = args.tracing ? args.trace.num_syms + 1 : policy->nof_states;
-    err = bpf_map__set_max_entries(skel->maps.state_map, nof_states);
+    // Set the number of concurrent session supported
+    err = bpf_map__set_max_entries(skel->maps.state_map, 1);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to set syscall map size: %s\n", strerror(err));
@@ -236,45 +138,34 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    // Initialize syscalls map
-    if (args.tracing) {
-        err = init_empty_states(skel->maps.state_map, nof_states);
-    } else {
-        err = init_states(skel->maps.state_map, policy);
+    // Initialize mode of operation
+    err = add_session_info(skel->maps.session_map, session_id, &args);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to add session info: %s\n", strerror(err));
+        goto cleanup;
     }
+
+    // Initialize filtering options
+    err = add_filter_info(skel, session_id, &args);
     if (err) {
         err = -err;
         goto cleanup;
     }
 
-    if (args.filter_type == TASK_FILTER_COMMAND) {
-        // Attach entry point uprobe
-        // TODO: Limit attachment to the child process
-        err = attach_entry_point_uprobe(
-            skel->progs.enable_child_process_tracing,
-            -1 /* all pids */,
-            args.command_and_args[0],
-            &skel->links.enable_child_process_tracing);
-        if (err) {
-            fprintf(stderr, "failed to attach entry point uprobe\n");
-            goto cleanup;
-        }
+    // Initialize syscalls map
+    err = add_session_states(skel->maps.state_map, session_id, &args);
+    if (err) {
+        err = -err;
+        goto cleanup;
     }
-
-    // TODO: Merge attach_trace_uprobes and attach_enforce_uprobes functions
 
     // Attach state transition uprobes to all processes
     // Unfortunately this is necessary if we want to support state transitions
     // also on child processes of the inital tracee
-    if (args.tracing) {
-        err = attach_trace_uprobes(skel, -1 /* all pids */, args.trace.syms,
-                                   args.trace.num_syms,
-                                   (args.trace.mode == MODE_STACKING));
-    } else {
-        err = attach_enforce_uprobes(skel, -1 /* all pids */, policy);
-    }
+    err = attach_transition_uprobes(skel, -1 /* all pids */, &args);
     if (err) {
-        fprintf(stderr, "failed to attach state transition uprobes\n");
+        err = -err;
         goto cleanup;
     }
 
@@ -337,17 +228,11 @@ int main(int argc, char **argv) {
             }
 
             // Enable tracing by setting the target task identifier
-            bss = (struct bss){
-                .target_task_id = ((uint64_t)getpid() << 32) + syscall(SYS_gettid),
-                .is_attached = false,
-                .tracee_task_count = 0
-            };
-            err = bpf_map__update_elem(skel->maps.secure_bss_map,
-                                       &zero, sizeof(zero), &bss, sizeof(bss),
-                                       BPF_ANY);
+            err = update_filter_info(skel->maps.session_map, session_id,
+                                     getpid());
             if (err) {
                 err = -err;
-                fprintf(stderr, "failed to update global variables map: %s\n",
+                fprintf(stderr, "failed to update filter information: %s\n",
                         strerror(err));
                 goto cleanup;
             }
@@ -379,11 +264,12 @@ int main(int argc, char **argv) {
         nanosleep(&sleep_duration, NULL);
 
         // Lookup global variables
-        err = bpf_map__lookup_elem(skel->maps.secure_bss_map,
-                                   &zero, sizeof(zero), &bss, sizeof(bss), 0);
+        err = bpf_map__lookup_elem(skel->maps.session_map,
+                                   &session_id, sizeof(session_id),
+                                   &session, sizeof(session), 0);
         if (err) {
             err = -err;
-            fprintf(stderr, "failed to update global variables map: %s\n",
+            fprintf(stderr, "failed to lookup session information: %s\n",
                     strerror(err));
             goto cleanup;
         }
@@ -391,7 +277,7 @@ int main(int argc, char **argv) {
         // Terminate tracing when:
         // - we attached to the target task and all tracee tasks are terminated
         // - we reach the target duration
-        if ((bss.is_attached && !bss.tracee_task_count) ||
+        if ((session.is_attached && !session.tracee_task_count) ||
             (args.tracing && args.trace.duration && time(NULL) > time_end)) {
             exiting = 1;
         }
@@ -404,9 +290,7 @@ int main(int argc, char **argv) {
 
     if (args.tracing) {
         // Export traced policy
-        policy = get_policy(args.command_and_args ? args.command_and_args[0] : NULL,
-                            args.trace.mode, args.trace.syms, skel->maps.state_map,
-                            nof_states, args.trace.to_reduce);
+        policy = get_session_policy(skel->maps.state_map, session_id, &args);
         if (!policy) {
             err = errno;
             goto cleanup;
