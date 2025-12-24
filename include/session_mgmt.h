@@ -29,6 +29,19 @@ int add_session_states(struct bpf_map *state_map, uint32_t session_id,
 
 /*
  * Init session filtering according to the task settings
+
+ * Specifically, it activates one of the following filtering modes:
+ * 1) no filters by updating the no filter hash map
+ * 2) filtering by PID, TID, and UID updating the reverse index hash map
+ * 3) filtering by the specific command execution by attaching an entry-point
+ *    uprobe
+ *
+ * In client-server mode the BPF programs that use the filtering information for
+ * 1) and 2) are already attached, so this update may potentially introduce
+ * concurrency issues. However, according to the BPF manual page
+ * (https://www.man7.org/linux/man-pages/man2/bpf.2.html), updates on hash maps
+ * are atomic, so no additional synchronization mechanism is needed.
+ *
  * Returns 0 on success, a negative value on error
  */
 int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
@@ -36,6 +49,10 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
 
 /*
  * Update session filtering id
+ *
+ * To avoid concurrency issues, this function must only be used when the session
+ * is not yet active (i.e., before launching the tracee process).
+ *
  * Returns 0 on success, a negative value on error
  */
 int update_session_info(struct bpf_map *session_map, uint32_t session_id,

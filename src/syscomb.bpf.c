@@ -25,9 +25,11 @@
  * such as the validity of the global tracing/enforcement session, effectively
  * disabling the tracing and enforcement. To prevent this security issue, we
  * define a custom bss section that is not memory mappable.
+ * Moreover, to ensure replacing existing elements is done atomically, we use
+ * BPF_MAP_TYPE_HASH (see https://www.man7.org/linux/man-pages/man2/bpf.2.html)
  */
 struct {
-    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(type, BPF_MAP_TYPE_HASH);
     __type(key, u32 /* constant zero value */);
     __type(value, struct no_filter_session);
     __uint(max_entries, 1);
@@ -342,14 +344,14 @@ static __always_inline bool valid_uid(uid_t uid) {
  * session ids.
  */
 static u32 *to_trace(struct task_struct *task) {
-    u32 zero = 0;
     struct no_filter_session *no_filter_session;
     enum task_filter_t filter_type;
     struct filter key;
     u32 *session_id;
 
     // Handle no filtering tracing/enforcement session
-    no_filter_session = bpf_map_lookup_elem(&no_filter_session_map, &zero);
+    no_filter_session = bpf_map_lookup_elem(&no_filter_session_map,
+                                            &(uint32_t){0});
     if (no_filter_session && no_filter_session->is_active) {
         return &no_filter_session->session_id;
     }
@@ -987,6 +989,8 @@ void BPF_PROG(monitor_syscall_event, struct pt_regs *regs, long syscall_id) {
         bpf_printk("Error invalid syscall number: %ld", syscall_id);
     } else {
         if (session->is_tracing) {
+            // TODO: Investigate why the clang build process crashes when using
+            // __sync_fetch_and_or(&syscalls[syscall_id], true);
             syscalls[syscall_id] = true;
         } else if (!syscalls[syscall_id]) {
             bpf_printk("Syscall filter violation: syscall %d", syscall_id);
