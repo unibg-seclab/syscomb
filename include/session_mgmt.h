@@ -38,8 +38,8 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
  * Update session filtering id
  * Returns 0 on success, a negative value on error
  */
-int update_filter_info(struct bpf_map *session_map, uint32_t session_id,
-                       uint32_t new_filter_id);
+int update_session_info(struct bpf_map *session_map, uint32_t session_id,
+                        uint32_t new_filter_id);
 
 /*
  * Get policy associated with the given session id

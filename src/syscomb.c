@@ -11,13 +11,13 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "bpf.h"
 #include "cli.h"
 #include "config.h"
 #include "pinning.h"
 #include "policy.h"
 #include "probes.h"
 #include "session.h"
+#include "session_mgmt.h"
 #include "syscomb.skel.h"
 #include "task.h"
 #include "utils.h"
@@ -228,8 +228,8 @@ int main(int argc, char **argv) {
             }
 
             // Enable tracing by setting the target task identifier
-            err = update_filter_info(skel->maps.session_map, session_id,
-                                     getpid());
+            err = update_session_info(skel->maps.session_map, session_id,
+                                      getpid());
             if (err) {
                 err = -err;
                 fprintf(stderr, "failed to update filter information: %s\n",

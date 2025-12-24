@@ -6,9 +6,9 @@
 #include <unistd.h>
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
-#include "bpf.h"
 #include "probes.h"
 #include "session.h"
+#include "session_mgmt.h"
 
 int add_session_info(struct bpf_map *session_map, uint32_t session_id,
                         struct task_t *task) {
@@ -141,7 +141,7 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
     return err;
 }
 
-int update_filter_info(struct bpf_map *session_map, uint32_t session_id,
+int update_session_info(struct bpf_map *session_map, uint32_t session_id,
                        uint32_t new_filter_id) {
     struct session session;
     int err = 0;
