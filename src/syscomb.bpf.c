@@ -458,13 +458,8 @@ struct task_info {
     struct session *session;
 };
 
-// TODO: Check matching between the session id of the task and the one encoded
-// in the attach cookie
-static int get_task_info(struct task_info *info) {
+static int get_task_type_and_session(struct task_info *info) {
     u32 *session_id;
-
-    info->task = bpf_get_current_task_btf();
-    info->ids = bpf_task_storage_get(&tracee_map, info->task, NULL, 0);
 
     // Determine current task type
     if (info->ids /* is tracee */) {
@@ -487,8 +482,37 @@ static int get_task_info(struct task_info *info) {
     return 0;
 }
 
-// TODO: Reset tracee map information upon execution of transitions/syscalls
-// associated with an inactive session to prevent inconsistent states
+// TODO: Check matching between the session id of the task and the one encoded
+// in the attach cookie
+static int get_task_info(struct task_info *info) {
+    int err;
+
+    info->task = bpf_get_current_task_btf();
+    info->ids = bpf_task_storage_get(&tracee_map, info->task, NULL, 0);
+    err = get_task_type_and_session(info);
+    if (err) {
+        return 1;
+    }
+
+    if (info->type == EXISTING_TRACEE && !info->session->is_active) {
+        // Delete tracee and stack map information associated with an inactive
+        // session to prevent inconsistent states
+        // NOTE: This is relevant when tracing/enforcing existing processes
+        // previously associated with another, now inactive, session
+        bpf_task_storage_delete(&tracee_map, info->task);
+        bpf_task_storage_delete(&stack_map, info->task);
+
+        // We cannot assume the task is not to be traced by another active
+        // session, so we re-evaluate its tracee status
+        info->ids = NULL;
+        err = get_task_type_and_session(info);
+        if (err) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
 
 /*
  * Based on the tracing/enforcement mode of operation register/validate the
