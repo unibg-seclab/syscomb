@@ -487,6 +487,9 @@ static int get_task_info(struct task_info *info) {
     return 0;
 }
 
+// TODO: Reset tracee map information upon execution of transitions/syscalls
+// associated with an inactive session to prevent inconsistent states
+
 /*
  * Based on the tracing/enforcement mode of operation register/validate the
  * application state transition

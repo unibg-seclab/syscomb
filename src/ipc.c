@@ -190,8 +190,11 @@ char *decode_packet_type(char *buffer, char *buffer_end, enum packet_type *value
 
     switch (tmp) {
     case PCK_ACK:
-    case PCK_TASK:
     case PCK_BYE:
+    case PCK_ERR:
+    case PCK_POL:
+    case PCK_TASK:
+    case PCK_TERM:
         *value = tmp;
         return next;
 
@@ -281,17 +284,31 @@ char *decode_action(char *buffer, char *buffer_end, enum action *value) {
     }
 }
 
+// ---------------------------------------- Encoding and decoding of `struct app_policy`
+
+char *encode_policy(char *buffer, char *buffer_end, struct app_policy *policy) {
+    char *json = serialize_policy(policy);
+    if (json == NULL)
+        return NULL;
+    buffer = encode_str(buffer, buffer_end, json);
+    free(json);
+    return buffer;
+}
+
+char *decode_policy(char *buffer, char *buffer_end, struct app_policy **policy) {
+    char *json_str = NULL;
+    buffer = alloc_decode_str(buffer, buffer_end, &json_str);
+    *policy = parse_policy(json_str);
+    free(json_str);
+    return buffer;
+}
+
 // ---------------------------------------- Encoding and decoding of `struct task_t`
 
 // Encodes a `struct task_t` onto the buffer.
 // Returns the new buffer address, or `NULL` if the new address would be invalid.
 char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
     size_t argv = 0;
-
-    // Leave 2 bytes for the packet size
-    char *size_ptr = buffer;
-    buffer += SIZE_FIELD_BYTES;
-    char *size_ptr_end = buffer;
 
     // Encode filtering information
     buffer = encode_task_filter(buffer, buffer_end, task->filter_type);
@@ -334,18 +351,8 @@ char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
         // Encode enforce information
         buffer = encode_action(buffer, buffer_end, task->enforce.action);
         buffer = encode_uint32(buffer, buffer_end, (uint32_t)task->enforce.error_code);
-
-        char *json = serialize_policy(task->enforce.policy);
-        if (json == NULL)
-            return NULL;
-
-        buffer = encode_str(buffer, buffer_end, json);
-        free(json);
+        buffer = encode_policy(buffer, buffer_end, task->enforce.policy);
     }
-
-    // Now we can write the packet size
-    size_t pkt_size = (size_t)(buffer - size_ptr - SIZE_FIELD_BYTES);
-    encode_size(size_ptr, size_ptr_end, pkt_size);
 
     return buffer;
 }
@@ -414,7 +421,7 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
         buffer = decode_bool(buffer, buffer_end, &task->trace.to_reduce);
     } else {
         buffer = decode_action(buffer, buffer_end, &task->enforce.action);
-        if (!task->enforce.action)
+        if (!buffer)
             return NULL;
 
         uint32_t error_code;
@@ -423,24 +430,24 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
             return NULL;
         task->enforce.error_code = (int)error_code;
 
-        char *json_str;
-        buffer = alloc_decode_str(buffer, buffer_end, &json_str);
-
-        task->enforce.policy = parse_policy(json_str);
-
-        free(json_str);
+        buffer = decode_policy(buffer, buffer_end, &task->enforce.policy);
     }
 
     return buffer;
 }
 
-// Receives a `struct task_t` on `sockfd`.
-// Returns `1` on error. Already prints helpful messages.
-int recv_task(int sockfd, struct task_t *task) {
-    int err = 0;
+bool has_peer_closed_connection(int sockfd) {
+    char buffer;
+    // If, when trying to read (with a PEEK to not consume data), we get 0,
+    // then it means that the client has closed the connection.
+    ssize_t n = recv(sockfd, &buffer, 1, MSG_PEEK);
+    return n == 0;
+}
 
-    // Initialize task_args_t pointers
-    task->command_and_args = NULL;
+// Receives a variable-size packet on `sockfd`.
+// Returns `1` on error. Already prints helpful messages.
+int recv_varsize_packet(int sockfd, enum packet_type type, void **out) {
+    int err = 0;
 
     // Read and decode packet size
     size_t pkt_size = 0;
@@ -474,20 +481,25 @@ int recv_task(int sockfd, struct task_t *task) {
         goto cleanup;
     }
 
-    b = decode_task(b, buffer_end, task);
+    switch (type) {
+    case PCK_POL:
+        b = decode_policy(b, buffer_end, (struct app_policy **)out);
+        break;
+    case PCK_TASK:
+        *out = calloc(1, sizeof(struct task_t));
+        b = decode_task(b, buffer_end, (struct task_t *)*out);
+        break;
+    default:
+        err = 1;
+        fprintf(stderr, "Invalid variable-size packet type: %d\n", type);
+        goto cleanup;
+    }
+
     err = (b == NULL);
 
 cleanup:
     free(buffer);
     return err;
-}
-
-bool has_peer_closed_connection(int sockfd) {
-    char buffer;
-    // If, when trying to read (with a PEEK to not consume data), we get 0,
-    // then it means that the client has closed the connection.
-    ssize_t n = recv(sockfd, &buffer, 1, MSG_PEEK);
-    return n == 0;
 }
 
 int recv_packet(int sockfd, void **packet, enum packet_type *type) {
@@ -511,17 +523,15 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type) {
 handle_packet:
     switch (*type) {
     case PCK_ACK:
-        printf("Received an ACK. Ignoring.\n");
-        break;
     case PCK_BYE:
-        printf("Client has terminated the connection. Closing.\n");
+    case PCK_ERR:
+    case PCK_TERM:
         break;
+    case PCK_POL:
     case PCK_TASK:
-        printf("Received a TASK request.\n");
-        *packet = malloc(sizeof(struct task_t));
-        err = recv_task(sockfd, (struct task_t *)*packet);
+        err = recv_varsize_packet(sockfd, *type, packet);
         if (err) {
-            fprintf(stderr, "Invalid packet: ignoring\n");
+            fprintf(stderr, "Invalid packet. Ignoring.\n");
             free(*packet);
             *packet = NULL;
             return 1;
@@ -537,8 +547,43 @@ handle_packet:
     return 0;
 }
 
+// Encode a variable-size packet onto `buffer`.
+// Returns the new buffer address on success, `NULL` otherwise.
+char *encode_varsize_packet(char *buffer, char *buffer_end, void *out,
+                            enum packet_type type) {
+    // Leave 2 bytes for the packet size
+    char *size_ptr = buffer;
+    buffer += SIZE_FIELD_BYTES;
+    char *size_ptr_end = buffer;
+
+    switch (type) {
+    case PCK_POL:
+        buffer = encode_policy(buffer, buffer_end, (struct app_policy *)out);
+        break;
+    case PCK_TASK:
+        buffer = encode_task(buffer, buffer_end, (struct task_t *)out);
+        break;
+    default:
+        errno = EINVAL;
+        fprintf(stderr, "Invalid variable-size packet type: %d\n", type);
+        return NULL;
+    }
+
+    if (buffer == NULL) {
+        errno = EINVAL;
+        fprintf(stderr, "Could not encode variable-size packet.\n");
+        return NULL;
+    }
+
+    // Now we can write the packet size
+    size_t pkt_size = (size_t)(buffer - size_ptr - SIZE_FIELD_BYTES);
+    encode_size(size_ptr, size_ptr_end, pkt_size);
+
+    return buffer;
+}
+
 int send_packet(int sockfd, void *packet, enum packet_type type) {
-    char buffer[PACKET_TYPE_BYTES + PACKET_TYPE_COUNT + MAX_PACKET_SIZE];
+    char buffer[PACKET_TYPE_BYTES + SIZE_FIELD_BYTES + MAX_PACKET_SIZE];
     char *p = buffer;
     char *buffer_end = buffer + sizeof(buffer);
 
@@ -547,17 +592,17 @@ int send_packet(int sockfd, void *packet, enum packet_type type) {
     switch (type) {
     case PCK_ACK:
     case PCK_BYE:
+    case PCK_ERR:
+    case PCK_TERM:
         // Nothing to encode
         break;
-
+    case PCK_POL:
     case PCK_TASK:
-        p = encode_task(p, buffer_end, (struct task_t *)packet);
+        p = encode_varsize_packet(p, buffer_end, packet, type);
         break;
     }
 
     if (p == NULL) {
-        errno = EINVAL;
-        fprintf(stderr, "Could not encode packet.\n");
         return 1;
     }
 
@@ -570,4 +615,18 @@ int send_packet(int sockfd, void *packet, enum packet_type type) {
     }
 
     return 0;
+}
+
+void free_packet(void *packet, enum packet_type type) {
+    switch (type) {
+    case PCK_POL:
+        free_policy((struct app_policy *)packet);
+        break;
+    case PCK_TASK:
+        free_task((struct task_t *)packet);
+        break;
+    default:
+        // Nothing to free
+        break;
+    }
 }

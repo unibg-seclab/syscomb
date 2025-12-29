@@ -17,8 +17,8 @@
 // do a DoS.
 #define MAX_PACKET_SIZE (UINT16_MAX)
 #define MAX_STR_SIZE (UINT16_MAX)
-#define SIZE_FIELD_BYTES 2
 #define PACKET_TYPE_BYTES 2
+#define SIZE_FIELD_BYTES 2
 
 // Generic structure of a packet
 //
@@ -26,11 +26,13 @@
 // The remaining is the corresponding structure.
 
 enum packet_type {
-    PCK_ACK,
-    PCK_TASK,
-    PCK_BYE, // Used when a connection is closed by the other peer
+    PCK_ACK,  // Acknowledge successful processing of a request
+    PCK_BYE,  // Connection closed by the other peer
+    PCK_ERR,  // Error information
+    PCK_POL,  // Tracing policy information
+    PCK_TASK, // Tracing/enforcement task information
+    PCK_TERM, // Termination of the tracing/enforcement task
 };
-#define PACKET_TYPE_COUNT 3
 
 // Receives a generic packet on `sockfd`.
 // It writes into `packet_type` what structure `packet` is.
@@ -41,5 +43,8 @@ int recv_packet(int sockfd, void **packet, enum packet_type *type);
 // Send a generic packet on `sockfd`, based on the packet's type in `type`.
 // Returns `1` on error and sets `errno`. Already prints helpful messages.
 int send_packet(int sockfd, void *packet, enum packet_type type);
+
+// Free a packet based on its packet type
+void free_packet(void *packet, enum packet_type type);
 
 #endif

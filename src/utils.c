@@ -254,7 +254,7 @@ uid_t get_original_gid() {
     return get_original_id("SUDO_GID");
 }
 
-int resume_unix_permissions(uid_t uid, uid_t gid) {
+int set_unix_permissions(uid_t uid, uid_t gid) {
     int err;
 
     if (uid != INVALID_UID || gid != INVALID_UID) {

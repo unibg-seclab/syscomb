@@ -3,15 +3,53 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
+#define _GNU_SOURCE
+
+#include "session_mgmt.h"
+
+#include <errno.h>
+#include <signal.h>
 #include <unistd.h>
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include "probes.h"
 #include "session.h"
-#include "session_mgmt.h"
+#include "utils.h"
+
+uint32_t retrieve_session_id(struct bpf_map *session_map,
+                             struct shared_session_id *shared_session_id) {
+    int err, tentatives = 0;
+    uint32_t session_id;
+    struct session session;
+
+    pthread_mutex_lock(&shared_session_id->mutex);
+
+    do {
+        // Get next available session id
+        session_id = shared_session_id->id;
+
+        // Lookup session information
+        err = bpf_map__lookup_elem(session_map, &session_id, sizeof(session_id),
+                                   &session, sizeof(session), 0);
+        if (err) {
+            fprintf(stderr, "failed to lookup session info with id %u: %s\n",
+                    session_id, strerror(-err));
+            return INVALID_SESSION_ID;
+        }
+
+        // Update next available session id
+        shared_session_id->id = (shared_session_id->id + 1) % MAX_SESSIONS;
+
+        tentatives++;
+    } while (session.is_active && tentatives < MAX_SESSIONS);
+
+    pthread_mutex_unlock(&shared_session_id->mutex);
+
+    return session_id;
+}
 
 int add_session_info(struct bpf_map *session_map, uint32_t session_id,
-                        struct task_t *task) {
+                     struct task_t *task) {
     struct session session = {
         .id = session_id,
         .is_tracing = task->tracing,
@@ -29,8 +67,24 @@ int add_session_info(struct bpf_map *session_map, uint32_t session_id,
                                 &session, sizeof(session), 0);
 }
 
+int del_session_info(struct bpf_map *session_map, uint32_t session_id) {
+    int err;
+    struct session session = {
+        .is_active = false, // Mark session as inactive
+    };
+
+    err = bpf_map__update_elem(session_map, &session_id, sizeof(session_id),
+                               &session, sizeof(session), 0);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to reset session map: %s\n", strerror(err));
+    }
+
+    return err;
+}
+
 int add_session_states(struct bpf_map *state_map, uint32_t session_id,
-                          struct task_t *task) {
+                       struct task_t *task) {
     int inner_state_map_fd = -1;
     int err = 0;
     uint32_t nof_states;
@@ -91,7 +145,7 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
 
     switch (task->filter_type) {
     case TASK_FILTER_NONE: {
-        // No filtering, trace all processes        
+        // No filtering, trace all processes
         no_filter_session = (struct no_filter_session){
             .is_active = true,
             .session_id = session_id,
@@ -141,8 +195,39 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
     return err;
 }
 
+int del_filter_info(struct syscomb_bpf *skel, struct task_t *task) {
+    int err = 0;
+    struct filter filter;
+
+    switch (task->filter_type) {
+    case TASK_FILTER_NONE:
+        // No filtering, trace all processes
+        err = bpf_map__delete_elem(skel->maps.no_filter_session_map,
+                                   &(uint32_t){0}, sizeof(uint32_t), 0);
+        break;
+    case TASK_FILTER_PID:
+    case TASK_FILTER_TID:
+    case TASK_FILTER_UID:
+        filter = (struct filter){
+            .filter_type = task->filter_type,
+            .id = task->id,
+        };
+        err = bpf_map__delete_elem(skel->maps.rev_idx_session_map, &filter,
+                                   sizeof(filter), 0);
+        break;
+    case TASK_FILTER_COMMAND:
+        // Detach uprobe from the entry point of the command
+        if (skel->links.enable_child_process_tracing) {
+            err = bpf_link__detach(skel->links.enable_child_process_tracing);
+        }
+        break;
+    }
+
+    return err;
+}
+
 int update_session_info(struct bpf_map *session_map, uint32_t session_id,
-                       uint32_t new_filter_id) {
+                        uint32_t new_filter_id) {
     struct session session;
     int err = 0;
 
@@ -154,7 +239,7 @@ int update_session_info(struct bpf_map *session_map, uint32_t session_id,
                 strerror(-err));
         return err;
     }
-    
+
     // Update filter id
     session.filter_id = new_filter_id;
 
@@ -170,8 +255,54 @@ int update_session_info(struct bpf_map *session_map, uint32_t session_id,
     return err;
 }
 
+// TODO: Support setting the environment of the executed command (e.g., PATH,
+// PWD, etc.)
+int run_session_command(char **command_and_args, uid_t uid, uid_t gid,
+                        struct bpf_map *session_map, uint32_t session_id) {
+    int err;
+    pid_t pid;
+
+    pid = fork();
+    if (pid == -1) {
+        err = -errno;
+        perror("failed to fork current process");
+        return err;
+    }
+
+    if (pid == 0 /* child process */) {
+        if (uid != getuid() || gid != getgid()) {
+            // Set desired UNIX permissions before the execution of the command
+            err = set_unix_permissions(uid, gid);
+            if (err) {
+                return -err;
+            }
+        }
+
+        // Enable tracing by setting the target task identifier
+        err = update_session_info(session_map, session_id, getpid());
+        if (err) {
+            fprintf(stderr, "failed to update filter information: %s\n",
+                    strerror(-err));
+            return err;
+        }
+
+        // Run command with empty environment
+        err = execvpe(command_and_args[0], command_and_args, NULL);
+        if (err) {
+            err = -errno;
+            fprintf(stderr, "failed to execute command %s: %s\n",
+                    command_and_args[0], strerror(err));
+            return err;
+        }
+    }
+
+    // Parent process
+
+    return pid;
+}
+
 struct app_policy *get_session_policy(struct bpf_map *state_map,
-                                  uint32_t session_id, struct task_t *task) {
+                                      uint32_t session_id, struct task_t *task) {
     int err, inner_map_id, inner_map_fd;
     struct app_policy *policy = NULL;
 

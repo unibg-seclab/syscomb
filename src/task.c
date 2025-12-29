@@ -41,6 +41,9 @@ void task_set_defaults(struct task_t *task) {
 }
 
 void free_task(struct task_t *task) {
+    if (!task)
+        return;
+
     if (task->filter_type == TASK_FILTER_COMMAND && task->command_and_args) {
         for (size_t i = 0; task->command_and_args[i] != NULL; i++) {
             free(task->command_and_args[i]);
@@ -84,4 +87,33 @@ bool is_stacking(const struct task_t *task) {
         return task->enforce.policy->mode == MODE_STACKING;
 
     return false;
+}
+
+void print_task(const struct task_t *task) {
+    if (!task)
+        return;
+
+    printf("Task ID: %u\n", task->id);
+    printf("Filter type: %d\n", task->filter_type);
+    if (task->filter_type != TASK_FILTER_NONE &&
+            task->filter_type != TASK_FILTER_COMMAND)
+        printf("ID:          %d\n", task->id);
+    if (task->filter_type == TASK_FILTER_COMMAND)
+        printf("Command:     %s\n",
+               task->command_and_args ? task->command_and_args[0] : NULL);
+    printf("Keep root:   %d\n", task->keep_root);
+    printf("Tracing:     %d\n", task->tracing);
+    if (task->tracing) {
+        printf("Mode:        %d\n", task->trace.mode);
+        printf("Num syms:    %zu\n", task->trace.num_syms);
+        for (int i = 0; i < task->trace.num_syms; i++) {
+            printf("  %s\n", task->trace.syms[i]);
+        }
+        printf("Duration:    %ld\n", task->trace.duration);
+        printf("To reduce:   %d\n", task->trace.to_reduce);
+    } else {
+        printf("Action:      %d\n", task->enforce.action);
+        printf("Error code:  %d\n", task->enforce.error_code);
+        print_policy(task->enforce.policy);
+    }
 }

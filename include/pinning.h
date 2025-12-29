@@ -19,4 +19,16 @@ int pin_links(struct syscomb_bpf *skel);
  */
 void unpin_links(struct syscomb_bpf *skel);
 
+/*
+ * Pin eBPF links of the current session by avoiding conflict with existing
+ * pinned programs
+ */
+int pin_session_links(struct syscomb_bpf *skel, uint32_t instance,
+                      uint32_t session_id);
+
+/*
+ * Unpin eBPF links of the current session
+ */
+void unpin_session_links(struct syscomb_bpf *skel);
+
 #endif /*__PINNING_H */

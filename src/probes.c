@@ -278,8 +278,8 @@ int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
         syms = calloc(cnt, sizeof(char *));
         offsets = calloc(cnt, sizeof(size_t));
         if (!paths || !syms || !offsets) {
-            fprintf(stderr, "Out-of-memory error during attachment setup\n");
-            err = ENOMEM;
+            err = -errno;
+            perror("Error allocating paths, symbols, and offsets");
             goto cleanup;
         }
 
@@ -287,6 +287,7 @@ int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
         err = get_paths_syms_and_offsets(task->trace.syms, cnt, paths, syms,
                                          offsets);
         if (err) {
+            err = -err;
             goto cleanup;
         }
     } else if (task->enforce.policy) {
@@ -334,6 +335,35 @@ cleanup:
     }
 
     return err;
+}
+
+int detach_transition_uprobes(struct syscomb_bpf *skel) {
+    int err;
+    struct bpf_link *link;
+    struct bpf_link *links_to_detach[] = {
+        skel->links.trigger_state_transition,
+        skel->links.trigger_enter_state_transition,
+        skel->links.trigger_exit_state_transition,
+    };
+
+    for (int i = 0; i < ARRAY_SIZE(links_to_detach); i++) {
+        link = links_to_detach[i];
+        if (!link) {
+            // Skip programs not attached
+            continue;
+        }
+
+        // Here, we use bpf_link__destroy, since bpf_link__detach is not
+        // supported
+        err = bpf_link__destroy(link);
+        if (err) {
+            fprintf(stderr, "failed to destroy transition uprobe: %s\n",
+                    strerror(-err));
+            return err;
+        }
+    }
+
+    return 0;
 }
 
 int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid, char *bin,
@@ -610,8 +640,8 @@ int attach_kprobes(struct bpf_program *prog_enforce,
 
     // Get kernel version
     if (uname(&kernel)) {
-        err = errno;
-        fprintf(stderr, "failed to get kernel version: %s\n", strerror(err));
+        err = -errno;
+        perror("failed to get kernel version");
         goto cleanup;
     }
 
@@ -636,7 +666,7 @@ int attach_kprobes(struct bpf_program *prog_enforce,
             found = true;
             err = parse_syscalls_header(arch[j], header, func_to_syscall);
             if (err) {
-                fprintf(stderr, "failed to parse system call header %s: %s", header, strerror(err));
+                fprintf(stderr, "failed to parse system call header %s", header);
                 free(header);
                 goto cleanup;
             }
@@ -647,7 +677,7 @@ int attach_kprobes(struct bpf_program *prog_enforce,
 
     free(header);
     if (!found) {
-        err = 1;
+        err = -1;
         fprintf(stderr, "failed to find a syscall header\n");
         goto cleanup;
     }
@@ -660,8 +690,8 @@ int attach_kprobes(struct bpf_program *prog_enforce,
 
     cookies = malloc(sizeof(*cookies) * error_injection_syms->n);
     if (!cookies) {
-        fprintf(stderr, "failed to allocate memory for cookies\n");
-        err = ENOMEM;
+        err = -errno;
+        perror("failed to allocate memory for cookies");
         goto cleanup;
     }
 
@@ -686,8 +716,8 @@ int attach_kprobes(struct bpf_program *prog_enforce,
 
     *link_enforce = bpf_program__attach_kprobe_multi_opts(prog_enforce, NULL, &opts);
     if (!(*link_enforce)) {
-        err = errno;
-        fprintf(stderr, "failed to attach kprobes: %s\n", strerror(err));
+        err = -errno;
+        perror("failed to attach kprobes");
         goto cleanup;
     }
 

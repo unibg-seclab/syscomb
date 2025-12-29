@@ -1,9 +1,13 @@
 #define _GNU_SOURCE
 
 #include <errno.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 
+#include <bpf/libbpf.h>
+#include <pthread.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -12,10 +16,13 @@
 #include "ipc.h"
 #include "pinning.h"
 #include "probes.h"
+#include "session.h"
+#include "session_mgmt.h"
 #include "syscomb.skel.h"
+#include "utils.h"
 
-static volatile int sockfd = 0;
-static volatile sig_atomic_t stop = 0;
+static volatile int sockfd = -1;
+static volatile sig_atomic_t exit_server = 0;
 static bool verbose = false;
 
 static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
@@ -25,20 +32,22 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
     return vfprintf(stderr, format, args);
 }
 
+/*
+ * Load, attach, and pin BPF programs
+ * Return the instance identifier if successful, negative error code otherwise
+ */
 int bpf_init(struct syscomb_bpf *skel) {
     int err;
 
     err = syscomb_bpf__load(skel);
     if (err) {
-        err = -err;
-        fprintf(stderr, "failed to load BPF object: %s\n", strerror(err));
+        fprintf(stderr, "failed to load BPF object: %s\n", strerror(-err));
         goto cleanup;
     }
 
     err = syscomb_bpf__attach(skel);
     if (err) {
-        err = -err;
-        fprintf(stderr, "failed to attach BPF programs: %s\n", strerror(err));
+        fprintf(stderr, "failed to attach BPF programs: %s\n", strerror(-err));
         goto cleanup;
     }
 
@@ -53,7 +62,7 @@ int bpf_init(struct syscomb_bpf *skel) {
     }
 
     err = pin_links(skel);
-    if (err) {
+    if (err < 0) {
         fprintf(stderr, "failed to pin one of the links\n");
         goto cleanup;
     }
@@ -62,14 +71,15 @@ cleanup:
     return err;
 }
 
+// TODO: Forward termination requests to all child processes
 static void server_int_handler(int signo) {
     // Close the socket to force accept to terminate, as it is blocking
     // Also, we may need to call shutdown because only calling close may not
     // work https://stackoverflow.com/questions/35754754/how-to-terminate-a-socket-accept-blocking
     shutdown(sockfd, SHUT_RD);
     close(sockfd);
-    sockfd = 0;
-    stop = 1;
+    sockfd = -1;
+    exit_server = 1;
 }
 
 int setup_folders() {
@@ -85,59 +95,263 @@ int setup_folders() {
     return err;
 }
 
-int handle_client(int clientfd, struct ucred *cred) {
-    int err = 0;
-
+int handle_client(struct syscomb_bpf *skel, int instance,
+                  struct shared_session_id *shared_session_id, int clientfd,
+                  struct ucred *cred) {
+    int nevents, err = 0;
+    struct pollfd pfd = { .fd = clientfd, .events = POLLIN, };
     enum packet_type type;
+    void *out = NULL;
     struct task_t *task = NULL;
+    uint32_t session_id;
+    pid_t pid;
+    time_t time_end = 0;
+    bool exit_client_request = false;
+    struct session session;
+    struct app_policy *policy = NULL;
 
-    while (true) {
-        void *out;
-        err = recv_packet(clientfd, &out, &type);
-        if (err) {
-            fprintf(stderr, "Error parsing packet from client\n");
-            return err;
-        }
-        task = (struct task_t *)out;
-
-        if (type == PCK_BYE)
-            break;
-
-        printf("--- PCK START ---\n");
-        printf("Filter type: %d\n", task->filter_type);
-        if (task->filter_type != TASK_FILTER_NONE && task->filter_type != TASK_FILTER_COMMAND)
-            printf("ID:          %d\n", task->id);
-        if (task->filter_type == TASK_FILTER_COMMAND)
-            printf("Command:     %s\n",
-                   task->command_and_args ? task->command_and_args[0] : NULL);
-        printf("Keep root:   %d\n", task->keep_root);
-        printf("Tracing:     %d\n", task->tracing);
-        if (task->tracing) {
-            printf("Mode:        %d\n", task->trace.mode);
-            printf("Num syms:    %zu\n", task->trace.num_syms);
-            for (int i = 0; i < task->trace.num_syms; i++) {
-                printf("  %s\n", task->trace.syms[i]);
-            }
-            printf("Duration:    %ld\n", task->trace.duration);
-            printf("To reduce:   %d\n", task->trace.to_reduce);
-        } else {
-            printf("Action:      %d\n", task->enforce.action);
-            printf("Error code:  %d\n", task->enforce.error_code);
-            print_policy(task->enforce.policy);
-        }
-        printf("--- PCK END ---\n");
+    // Wait for data to read on the socket with proper handling of signals up to
+    // 5 seconds
+    nevents = poll(&pfd, 1, SERVER_REQUEST_TIMEOUT);
+    if (nevents < 0) {
+        err = errno;
+        perror("Error polling socket");
+        goto cleanup;
+    } else if (nevents == 0) {
+        err = ETIMEDOUT;
+        fprintf(stderr, "Timeout expired while waiting for client data\n");
+        goto cleanup;
+    } else if (nevents == 1 && !(pfd.revents & POLLIN)) {
+        err = EINVAL;
+        fprintf(stderr, "Unexpected poll event: %d\n", pfd.revents);
+        goto cleanup;
     }
 
-    // TODO: Use the requested task args to setup tracing/enforcement
+    err = recv_packet(clientfd, &out, &type);
+    if (err) {
+        err = errno;
+        perror("Error parsing packet from client");
+        goto cleanup;
+    }
 
+    if (type != PCK_TASK) {
+        err = EINVAL;
+        fprintf(stderr, "Unexpected packet type %d\n", type);
+        goto cleanup;
+    }
+
+    // TODO: Validate client credentials to authorize the kind of request
+
+    task = (struct task_t *)out;
+    out = NULL; // Prevent double free of out in cleanup
+
+    printf("--- PCK START ---\n");
+    print_task(task);
+    printf("--- PCK END ---\n");
+
+    // Retrieve a valid session identifier for the new session
+    session_id = retrieve_session_id(skel->maps.session_map, shared_session_id);
+    if (session_id == INVALID_SESSION_ID) {
+        err = -EINVAL;
+        fprintf(stderr, "failed to retrieve a valid session identifier\n");
+        goto cleanup;
+    }
+
+    printf("Session %d: Initializing...\n", session_id);
+
+    // Insert session information (i.e., tracing/enforcement mode, filter type,
+    // filter id, etc.)
+    err = add_session_info(skel->maps.session_map, session_id, task);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to insert session information: %s\n",
+                strerror(err));
+        goto revert_session;
+    }
+
+    // Setup current session states (i.e., syscall bitmaps and next states)
+    err = add_session_states(skel->maps.state_map, session_id, task);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to insert session states\n");
+        goto revert_session;
+    }
+
+    // Attach state transition uprobes to all processes
+    // Unfortunately this is necessary if we want to support state transitions
+    // also on child processes of the inital tracee
+    // NOTE: This must go after inserting the session information and
+    // initializing the session-dedicated state map, since both are used by the
+    // uprobes
+    // TODO: Encode session id information in the uprobe cookies
+    err = attach_transition_uprobes(skel, -1 /* all pids */, task);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to attach state transition uprobes\n");
+        goto remove_transition_uprobes;
+    }
+
+    // Handle filtering criteria
+    // NOTE: This must go after finishing all the necessary preparation since it
+    // activates the recognition of the session tracees
+    // TODO: Check if there is already an equivalent active filtering session
+    err = add_filter_info(skel, session_id, task);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to insert filtering information\n");
+        goto remove_filter_info;
+    }
+
+    // Pin links to BPF filesystem
+    err = pin_session_links(skel, instance, session_id);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to pin session links\n");
+        goto unpin_session_links;
+    }
+
+    if (task->filter_type == TASK_FILTER_COMMAND) {
+        // Run command with the credentials of the client
+        // TODO: Send the child's stdin/stdout/stderr to the client
+        pid = run_session_command(task->command_and_args, cred->uid, cred->gid,
+                                  skel->maps.session_map, session_id);
+        if (pid < 0) {
+            err = -pid;
+            fprintf(stderr, "failed to run command: %s\n", strerror(err));
+            goto unpin_session_links;
+        }
+    }
+
+    printf("Session %d: %s...\n", session_id, task->tracing ? "Tracing" : "Enforcement");
+
+    // Confirm initialization of the session to the client
+    err = send_packet(clientfd, NULL, PCK_ACK);
+    if (err) {
+        perror("failed to send ack about the session initialization");
+        goto unpin_session_links; // TODO: goto kill child process
+    }
+
+    if (task->tracing && task->trace.duration) {
+        // Set end time for tracing
+        time_end = time(NULL) + task->trace.duration;
+    }
+
+    // Keep tracing/enforcement session active while the client has not
+    // requested to terminate it, there are tracees, and we have not reached the
+    // target duration
+    while (!exit_client_request) {
+        // Wait for data to read on the socket with proper handling of signals
+        // up to 100 ms
+        nevents = poll(&pfd, 1, SERVER_LOOP_TIMEOUT);
+        if (nevents < 0) {
+            err = errno;
+            perror("Error polling socket");
+            goto cleanup;
+        } else if (nevents == 1) {
+            if (!(pfd.revents & POLLIN)) {
+                err = EINVAL;
+                fprintf(stderr, "Unexpected poll event: %d\n", pfd.revents);
+                goto cleanup;
+            }
+
+            err = recv_packet(clientfd, &out, &type);
+            if (err) {
+                fprintf(stderr, "Error parsing packet from client\n");
+                return err;
+            }
+
+            if (type != PCK_BYE && type != PCK_TERM) {
+                err = EINVAL;
+                fprintf(stderr, "Unexpected packet type %d\n", type);
+                goto cleanup;
+            }
+
+            // Exit when the client disconnects or requests to terminate the
+            // tracing/enforcement session
+            exit_client_request = 1;
+        }
+
+        // Lookup session state
+        err = bpf_map__lookup_elem(skel->maps.session_map,
+                                   &session_id, sizeof(session_id),
+                                   &session, sizeof(session), 0);
+        if (err) {
+            err = -err;
+            fprintf(stderr, "failed to lookup session information: %s\n",
+                    strerror(err));
+            goto cleanup;
+        }
+
+        // Terminate tracing when:
+        // - we attached to the target task and all tracee tasks are terminated
+        // - we reach the target duration
+        if ((session.is_attached && !session.tracee_task_count) ||
+                (time_end && time(NULL) > time_end)) {
+            exit_client_request = 1;
+        }
+    }
+
+    if (task->filter_type == TASK_FILTER_COMMAND) {
+        // Terminate child process
+        kill_and_wait(pid);
+    }
+
+    printf("Session %d: Finalizing...\n", session_id);
+
+    if (task->tracing) {
+        // Export traced policy
+        policy = get_session_policy(skel->maps.state_map, session_id, task);
+        if (!policy) {
+            err = errno;
+            goto cleanup;
+        }
+
+        // Send application policy to the client
+        err = send_packet(clientfd, policy, PCK_POL);
+        if (err) {
+            perror("failed to send tracing session termination");
+        }
+    } else {
+        // Send termination of enforcement session to the client
+        err = send_packet(clientfd, NULL, PCK_TERM);
+        if (err) {
+            perror("failed to send enforcement session termination");
+        }
+    }
+
+unpin_session_links:
+    unpin_session_links(skel);
+remove_filter_info:
+    del_filter_info(skel, task);
+remove_transition_uprobes:
+    detach_transition_uprobes(skel);
+revert_session:
+    del_session_info(skel->maps.session_map, session_id);
+    // Here, we do not remove session states, since the array of maps only
+    // allows to overwrite entries, not to delete them
+cleanup:
     free_task(task);
+    free_packet(out, type);
+    free_policy(policy);
+
+    if (err) {
+        // TODO: Send error a clear error message to the client
+        err = send_packet(clientfd, NULL, PCK_ERR);
+        if (err) {
+            perror("failed to send error");
+        }
+    }
+
+    printf("Session %d: Done.\n", session_id);
+
     return err;
 }
 
 int main() {
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     struct syscomb_bpf *skel = NULL;
-    int err = 0;
+    int err = 0, instance;
+    struct shared_session_id *shared_session_id = NULL;
     struct sockaddr_un server = {
         .sun_family = AF_UNIX,
         .sun_path = SERVER_SOCKET,
@@ -165,19 +379,34 @@ int main() {
         goto full_cleanup;
     }
 
-    err = bpf_init(skel);
-    if (err) {
-        fprintf(stderr, "failed to initialize BPF environment: %s\n", strerror(err));
+    instance = bpf_init(skel);
+    if (instance < 0) {
+        err = -instance;
+        fprintf(stderr, "failed to initialize BPF environment: %s\n", strerror(instance));
         goto full_cleanup;
     }
+    printf("Initialize syscomb server (id=%d)\n", instance);
 
+    // Initialize shared session identifier
+    shared_session_id = mmap(NULL, sizeof(*shared_session_id),
+                             PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_SHARED,
+                             -1, 0);
+    if (shared_session_id == MAP_FAILED) {
+        err = errno;
+        perror("failed to share the next available session identifier");
+        goto full_cleanup;
+    }
+    shared_session_id->id = 0;
+    pthread_mutex_init(&shared_session_id->mutex, NULL);
+
+    // Register signal handler to gracefully terminate the server
     if (signal(SIGINT, server_int_handler) == SIG_ERR) {
         err = errno;
         perror("failed to set signal handler");
         goto full_cleanup;
     }
 
-    sockfd = socket(AF_UNIX, SOCK_STREAM, 0);
+    sockfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (sockfd < 0) {
         err = errno;
         perror("Could not create socket");
@@ -209,14 +438,14 @@ int main() {
         goto full_cleanup;
     }
 
-    printf("Syscomb server waiting for connections.\n");
+    printf("Waiting for connections...\n");
 
-    while (!stop) {
+    while (!exit_server) {
         // We don't need to save information about the client
         // through sockaddr_un, we can get the client's identity through
         // getsockopt and SO_PEERCRED
-        int clientfd = accept(sockfd, NULL, NULL);
-        if (stop)
+        int clientfd = accept4(sockfd, NULL, NULL, SOCK_CLOEXEC);
+        if (exit_server)
             break;
         if (clientfd < 0) {
             err = errno;
@@ -225,7 +454,7 @@ int main() {
         }
 
         struct ucred clientcred;
-        socklen_t clientcred_len;
+        socklen_t clientcred_len = sizeof(struct ucred);
 
         err = getsockopt(clientfd, SOL_SOCKET, SO_PEERCRED, &clientcred, &clientcred_len);
         if (err < 0) {
@@ -246,7 +475,8 @@ int main() {
 
         if (pid == 0) {
             // Handle the connection as fit
-            err = handle_client(clientfd, &clientcred);
+            err = handle_client(skel, instance, shared_session_id, clientfd,
+                                &clientcred);
 
             // We can close sockfd as the child doesn't need it
             // Do not remove the file though!
@@ -257,15 +487,18 @@ int main() {
         }
     }
 
-    printf("Terminating\n");
+    printf("Exit\n");
 
 full_cleanup:
-    // TODO: Unpin links only if all enforcement processes have terminated
+    if (shared_session_id && shared_session_id != MAP_FAILED) {
+        pthread_mutex_destroy(&shared_session_id->mutex);
+        munmap(shared_session_id, sizeof(*shared_session_id));
+    }
     unpin_links(skel);
     syscomb_bpf__destroy(skel);
     unlink(SERVER_SOCKET);
 sock_cleanup:
-    if (sockfd)
+    if (sockfd >= 0)
         close(sockfd);
 
     return err;

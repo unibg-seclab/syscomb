@@ -58,7 +58,7 @@ uid_t get_original_gid();
  * Resume UNIX permissions and home directory to what they were before running
  * sudo
  */
-int resume_unix_permissions(uid_t uid, uid_t gid);
+int set_unix_permissions(uid_t uid, uid_t gid);
 
 /*
  * Resume environment variables to what they were before running sudo

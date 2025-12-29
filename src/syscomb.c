@@ -22,11 +22,6 @@
 #include "task.h"
 #include "utils.h"
 
-static const struct timespec sleep_duration = {
-    .tv_sec = 0,
-    .tv_nsec = 100 * 1000000
-};
-
 static volatile sig_atomic_t exiting = 0;
 static bool verbose = false;
 
@@ -49,7 +44,8 @@ int main(int argc, char **argv) {
     struct syscomb_bpf *skel = NULL;
     uint32_t session_id = 0;
     pid_t pid;
-    uid_t original_uid, original_gid;
+    uid_t uid, gid;
+    struct timespec sleep_duration = { .tv_sec = 0, .tv_nsec = CLI_SLEEP_DURATION };
     struct session session;
     time_t time_end;
 
@@ -183,13 +179,15 @@ int main(int argc, char **argv) {
         err = attach_kprobes(skel->progs.override_syscall_filter,
                              &skel->links.override_syscall_filter);
         if (err) {
+            err = -err;
             fprintf(stderr, "failed to attach program enforcing syscall filters\n");
             goto cleanup;
         }
     }
 
     err = pin_links(skel);
-    if (err) {
+    if (err < 0) {
+        err = -err;
         fprintf(stderr, "failed to pin one of the links\n");
         goto cleanup;
     }
@@ -197,58 +195,20 @@ int main(int argc, char **argv) {
     printf("%s...\n", args.tracing ? "Tracing" : "Enforcement");
 
     if (args.filter_type == TASK_FILTER_COMMAND) {
-        pid = fork();
-        if (pid == -1) {
-            err = errno;
-            fprintf(stderr, "failed to fork current process: %s\n",
-                    strerror(err));
+        // TODO: Check what happens if original_uid or original_gid is
+        // INVALID_UID (i.e., dropping root as the root user
+        // with/without sudo)
+        uid = args.keep_root ? 0 : get_original_uid();
+        gid = args.keep_root ? 0 : get_original_gid();
+
+        pid = run_session_command(args.command_and_args, uid, gid,
+                                  skel->maps.session_map, session_id);
+        if (pid < 0) {
+            err = -pid;
+            fprintf(stderr, "failed to run command: %s\n", strerror(err));
             goto cleanup;
         }
-
-        if (pid == 0 /* child process */) {
-            if (!args.keep_root) {
-                // Drop root permissions and try to revert changes to the
-                // environment variables
-
-                // TODO: Check what happens if original_uid or original_gid is
-                // INVALID_UID (i.e., dropping root as the root user
-                // with/without sudo)
-                original_uid = get_original_uid();
-                original_gid = get_original_gid();
-                if (original_uid != INVALID_UID || original_gid != INVALID_UID) {
-                    err = resume_unix_permissions(original_uid, original_gid);
-                    if (err) {
-                        goto cleanup;
-                    }
-                    err = resume_env_variables();
-                    if (err) {
-                        goto cleanup;
-                    }
-                }
-            }
-
-            // Enable tracing by setting the target task identifier
-            err = update_session_info(skel->maps.session_map, session_id,
-                                      getpid());
-            if (err) {
-                err = -err;
-                fprintf(stderr, "failed to update filter information: %s\n",
-                        strerror(err));
-                goto cleanup;
-            }
-
-            // Run command
-            err = execvp(args.command_and_args[0], args.command_and_args);
-            if (err) {
-                err = errno;
-                fprintf(stderr, "failed to execute command %s: %s\n",
-                        args.command_and_args[0], strerror(err));
-                goto cleanup;
-            }
-        }
     }
-
-    // Parent process
 
     if (signal(SIGINT, sig_int) == SIG_ERR) {
         err = errno;
