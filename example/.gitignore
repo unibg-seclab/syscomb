@@ -1,6 +1,7 @@
 empty
 escape-by-map
 escape-by-perf
+list_fds
 loop
 loop-with-funcs
 subprocess
