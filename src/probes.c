@@ -367,7 +367,7 @@ int detach_transition_uprobes(struct syscomb_bpf *skel) {
 }
 
 int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid, char *bin,
-                              struct bpf_link **link) {
+                              uint32_t session_id, struct bpf_link **link) {
     char *path;
     int err = 0;
     size_t ep;
@@ -385,7 +385,12 @@ int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid, char *bin,
         goto cleanup;
     }
 
-    *link = bpf_program__attach_uprobe(prog, false, pid, path, ep);
+    LIBBPF_OPTS(bpf_uprobe_opts, opts,
+        .bpf_cookie = session_id,
+        .retprobe = false,
+    );
+
+    *link = bpf_program__attach_uprobe_opts(prog, pid, path, ep, &opts);
     if (!(*link)) {
         err = errno;
         fprintf(stderr, "failed to attach uprobe to %s: %s\n", path,

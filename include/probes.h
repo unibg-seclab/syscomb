@@ -25,7 +25,7 @@ int detach_transition_uprobes(struct syscomb_bpf *skel);
  * Attach uprobe to the entry point of the child process
  */
 int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid, char *bin,
-                              struct bpf_link **link);
+                              uint32_t session_id, struct bpf_link **link);
 
 /*
  * Attach kprobes implementing enforcement action

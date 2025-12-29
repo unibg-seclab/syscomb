@@ -178,12 +178,12 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
     case TASK_FILTER_COMMAND:
         // Trace by command name
         // Attach uprobe to the entry point of the command
-        // TODO: Encode session id information in the uprobe cookies
         // TODO: Limit attachment to the child process
         err = attach_entry_point_uprobe(
             skel->progs.enable_child_process_tracing,
             -1 /* all pids */,
             task->command_and_args[0],
+            session_id,
             &skel->links.enable_child_process_tracing);
         if (err) {
             fprintf(stderr, "failed to attach entry point uprobe: %s\n",
