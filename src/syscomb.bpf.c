@@ -150,7 +150,7 @@ struct tracee_item *add_seccomp_tracee(struct task_struct *task,
         ptr = ids;
     } else {
         // Inherit tracee information from the parent
-        ptr = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+        ptr = bpf_task_storage_get(&tracee_map, parent, NULL, 0);
     }
 
     return bpf_task_storage_get(&tracee_map, task, ptr,
@@ -198,7 +198,7 @@ struct tracee_item *add_stacking_tracee(struct task_struct *task,
     // concurrency issues
 
     // Get parent stack
-    parent_stack_head = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    parent_stack_head = bpf_task_storage_get(&tracee_map, parent, NULL, 0);
     parent_stack = bpf_task_storage_get(&stack_map, parent, NULL, 0);
     if (!parent_stack || parent_stack_head) {
         return NULL;
