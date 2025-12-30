@@ -819,6 +819,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
     struct stack_item *item;
     u32 probe_session_id, probe_state_id;
     u32 *head, state_id, *count, next_state_id;
+    u32 future_head, future_count;
 
     err = get_task_info(&info);
     if (err) {
@@ -881,31 +882,34 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
             return 1;
         }
 
-        // If and only if flow integrity checks are passed, we make changes to
-        // the stack
+        future_count = *count;
+        future_head = *head;
 
-        // Decrement the count of consecutive calls into the current state If
-        // the count reaches 0, we pop the state from the stack
-        // NOTE: Here, we have been forced to work with a pointer to the count
-        // instead of the item->count itself to avoid BPF verifier shinnenigans
-        (*count)--;
-        if (!(*count)) {
-            (*head)--;
-        }
+        // Decrement the count of consecutive calls into the current state
+        // If the count reaches 0, we simulate popping the state from the stack
+        // and peeking the new state on top of the stack
+        future_count--;
+        if (!future_count) {
+            future_head--;
 
-        item = peek(task, *head);
-        if (!item) {
-            bpf_printk("Error peeking state on top of the stack");
-            return 1;
+            item = peek(task, future_head);
+            if (!item) {
+                bpf_printk("Error peeking state on top of the stack");
+                return 1;
+            }
         }
 
         next_state_id = item->state_id;
 
-        // TODO: Move this check before popping the state from the stack
         err = register_and_validate_transition(&info, state_id, next_state_id);
         if (err) {
             return 1;
         }
+
+        // If and only if flow integrity checks are passed, we apply changes to
+        // the stack
+        *count = future_count;
+        *head = future_head;
 
 #ifdef DEBUG
         bpf_printk("Exiting %d (going back to %d)", state_id, next_state_id);
