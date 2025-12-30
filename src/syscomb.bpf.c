@@ -739,8 +739,9 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
     bpf_printk("Entering %d", next_state_id);
 #endif /* DEBUG */
 
-    // Identify the current state id of the tracee task
+    // Identify the current stack head and state id of the tracee task
     if (info.type == EXISTING_TRACEE) {
+        head = &ids->state_id;
         item = peek(task, *head);
         if (!item) {
             bpf_printk("Error peeking state on top of the stack");
@@ -761,6 +762,8 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
             bpf_printk("Error adding task to the tracee task set");
             return 1;
         }
+
+        head = &ids->state_id;
     }
 
     // Identify the next state id
@@ -772,7 +775,6 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
     }
 
     // Push the next state on top of the stack
-    head = &ids->state_id;
     err = push(session, task, head, next_state_id);
     if (err) {
         bpf_printk("Error pushing state on top of the stack");
