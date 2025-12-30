@@ -183,8 +183,7 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     // NOTE: This must go after inserting the session information and
     // initializing the session-dedicated state map, since both are used by the
     // uprobes
-    // TODO: Encode session id information in the uprobe cookies
-    err = attach_transition_uprobes(skel, -1 /* all pids */, task);
+    err = attach_transition_uprobes(skel, -1 /* all pids */, session_id, task);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to attach state transition uprobes\n");
@@ -335,7 +334,7 @@ cleanup:
     free_policy(policy);
 
     if (err) {
-        // TODO: Send error a clear error message to the client
+        // TODO: Send a clear error message to the client
         err = send_packet(clientfd, NULL, PCK_ERR);
         if (err) {
             perror("failed to send error");

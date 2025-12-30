@@ -482,8 +482,6 @@ static int get_task_type_and_session(struct task_info *info) {
     return 0;
 }
 
-// TODO: Check matching between the session id of the task and the one encoded
-// in the attach cookie
 static int get_task_info(struct task_info *info) {
     int err;
 
@@ -568,6 +566,14 @@ static int register_and_validate_transition(struct task_info *info, u32 state_id
     return 0;
 }
 
+static __always_inline void get_probe_session_and_state_ids(struct pt_regs *ctx,
+                                                            u32 *session_id,
+                                                            u32 *state_id) {
+    u64 cookie = bpf_get_attach_cookie(ctx);
+    *session_id = cookie >> 32;
+    *state_id = (cookie & 0xFFFFFFFF);
+}
+
 /*
  * Generic trigger representing a one-way application state transition.
  *
@@ -584,7 +590,7 @@ int trigger_state_transition(struct pt_regs *ctx) {
     struct task_struct *task;
     struct tracee_item *ids, new_ids, *success;
     struct session *session;
-    u32 next_state_id;
+    u32 probe_session_id, next_state_id;
 
     // Retrieve task information
     err = get_task_info(&info);
@@ -600,7 +606,13 @@ int trigger_state_transition(struct pt_regs *ctx) {
     task = info.task;
     ids = info.ids;
     session = info.session;
-    next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
+
+    get_probe_session_and_state_ids(ctx, &probe_session_id, &next_state_id);
+
+    // Skip probe belonging to another session
+    if (session->id != probe_session_id) {
+        return 0;
+    }
 
     if (info.type == EXISTING_TRACEE) {
 #ifdef DEBUG
@@ -719,7 +731,7 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
     struct tracee_item *ids, new_ids;
     struct session *session;
     struct stack_item *item;
-    u32 *head, state_id, next_state_id;
+    u32 *head, state_id, probe_session_id, next_state_id;
 
     err = get_task_info(&info);
     if (err) {
@@ -734,6 +746,13 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
     task = info.task;
     ids = info.ids;
     session = info.session;
+
+    get_probe_session_and_state_ids(ctx, &probe_session_id, &next_state_id);
+
+    // Skip probe belonging to another session
+    if (session->id != probe_session_id) {
+        return 0;
+    }
 
 #ifdef DEBUG
     bpf_printk("Entering %d", next_state_id);
@@ -765,9 +784,6 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
 
         head = &ids->state_id;
     }
-
-    // Identify the next state id
-    next_state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
 
     err = register_and_validate_transition(&info, state_id, next_state_id);
     if (err) {
@@ -801,6 +817,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
     struct tracee_item *ids, new_ids, *success;
     struct session *session;
     struct stack_item *item;
+    u32 probe_session_id, probe_state_id;
     u32 *head, state_id, *count, next_state_id;
 
     err = get_task_info(&info);
@@ -816,6 +833,13 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
     task = info.task;
     ids = info.ids;
     session = info.session;
+
+    get_probe_session_and_state_ids(ctx, &probe_session_id, &probe_state_id);
+
+    // Skip probe belonging to another session
+    if (session->id != probe_session_id) {
+        return 0;
+    }
 
     if (info.type == EXISTING_TRACEE) {
         head = &ids->state_id;
@@ -842,15 +866,14 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
                 // When tracing an existing process, we cannot make assumptions
                 // on the correctness of our application state stack. So, we
                 // only warn the user
-                bpf_printk(
-                    "Flow integrity warning: exiting unexpected "
-                    "application state %d (assume going back to 0)",
-                    bpf_get_attach_cookie(ctx) + 1);
+                bpf_printk("Flow integrity warning: exiting unexpected "
+                           "application state %d (assume going back to 0)",
+                           probe_state_id);
                 return 0;
             }
         }
 
-        if (state_id && state_id != bpf_get_attach_cookie(ctx) + 1) {
+        if (state_id && state_id != probe_state_id) {
             bpf_printk("Flow integrity error: application state mismatch");
             if (!session->is_tracing) {
                 bpf_send_signal_thread(SIGKILL);
@@ -902,12 +925,8 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
         // Here we do not register nor validate the transition since we do not
         // know the current application state stack of the tracee
 
-        state_id = bpf_get_attach_cookie(ctx) + 1 /* root state */;
-
-        bpf_printk(
-            "Flow integrity warning: exiting unexpected application "
-            "state %d (assume going back to 0)",
-            state_id);
+        bpf_printk("Flow integrity warning: exiting unexpected application "
+                   "state %d (assume going back to 0)", probe_state_id);
     }
 
     return 0;

@@ -159,7 +159,7 @@ int main(int argc, char **argv) {
     // Attach state transition uprobes to all processes
     // Unfortunately this is necessary if we want to support state transitions
     // also on child processes of the inital tracee
-    err = attach_transition_uprobes(skel, -1 /* all pids */, &args);
+    err = attach_transition_uprobes(skel, -1 /* all pids */, session_id, &args);
     if (err) {
         err = -err;
         goto cleanup;

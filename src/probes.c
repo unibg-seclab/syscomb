@@ -31,14 +31,14 @@ const char *HEADERS_FSTRINGS[] = {
  * Attach generic uprobe/uretprobe program to multiple symbols
  */
 int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
-                           char **paths, char **syms, size_t *offsets,
-                           size_t cnt, bool is_retprobe,
+                           uint32_t session_id, char **paths, char **syms,
+                           size_t *offsets, size_t cnt, bool is_retprobe,
                            struct bpf_link **link) {
     int err = 0;
     bool done[cnt];
     struct blaze_inspector *inspector = NULL;
     char **curr_syms = NULL;
-    uint64_t *cookies = NULL, *curr_offsets = NULL, idx;
+    uint64_t *indexes = NULL, *curr_offsets = NULL, *cookies = NULL, idx;
     size_t curr_cnt, func_cnt;
     struct blaze_inspect_elf_src src;
     const struct blaze_sym_info *const *syms_info = NULL;
@@ -65,13 +65,13 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         }
 
         // Initialize dynamic array
-        cookies = malloc(sizeof(uint64_t));
-        if (!cookies) {
+        indexes = malloc(sizeof(uint64_t));
+        if (!indexes) {
             fprintf(stderr, "Out-of-memory error during symbol allocation\n");
             err = ENOMEM;
             goto cleanup;
         }
-        cookies[0] = i;
+        indexes[0] = i;
         curr_cnt = 1;
 
         // Mark current path and symbol pair as to skip
@@ -85,13 +85,13 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             }
 
             // Extend dynamic arrays
-            cookies = realloc(cookies, sizeof(uint64_t) * (curr_cnt + 1));
-            if (!cookies) {
+            indexes = realloc(indexes, sizeof(uint64_t) * (curr_cnt + 1));
+            if (!indexes) {
                 fprintf(stderr, "Out-of-memory error during symbol allocation\n");
                 err = ENOMEM;
                 goto cleanup;
             }
-            cookies[curr_cnt] = j;
+            indexes[curr_cnt] = j;
             curr_cnt++;
 
             // Mark current path and symbol pair as to skip
@@ -100,7 +100,8 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
 
         curr_syms = malloc(curr_cnt * sizeof(char *));
         curr_offsets = malloc(curr_cnt * sizeof(uint64_t));
-        if (!curr_syms || !curr_offsets) {
+        cookies = malloc(curr_cnt * sizeof(uint64_t));
+        if (!curr_syms || !curr_offsets || !cookies) {
             fprintf(stderr, "Out-of-memory error during symbol allocation\n");
             err = ENOMEM;
             goto cleanup;
@@ -108,7 +109,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
 
         func_cnt = 0;
         for (int j = 0; j < curr_cnt; j++) {
-            idx = cookies[j];
+            idx = indexes[j];
             if (!syms[idx] && offsets[idx]) {
                 // Skip address
                 continue;
@@ -143,7 +144,10 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
 
         func_cnt = 0;
         for (int j = 0; j < curr_cnt; j++) {
-            idx = cookies[j];
+            idx = indexes[j];
+
+            // Encode both session id and index in the cookie
+            cookies[j] = (uint64_t)session_id << 32 | (idx + 1 /* root state */);
 
             if (!syms[idx] && offsets[idx]) {
                 // Handle address
@@ -221,11 +225,14 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         free(curr_syms);
         free(curr_offsets);
         free(cookies);
+        free(indexes);
         blaze_inspect_syms_free(syms_info);
 
         // Avoid double free issues
         curr_syms = NULL;
-        curr_offsets = cookies = NULL;
+        curr_offsets = NULL;
+        cookies = NULL;
+        indexes = NULL;
         syms_info = NULL;
     }
 
@@ -233,6 +240,7 @@ cleanup:
     free(curr_syms);
     free(curr_offsets);
     free(cookies);
+    free(indexes);
     blaze_inspect_syms_free(syms_info);
     blaze_inspector_free(inspector);
 
@@ -240,29 +248,30 @@ cleanup:
 }
 
 int attach_uprobes(struct bpf_program *prog_entry,
-                   struct bpf_program *prog_exit, pid_t pid, char **paths,
-                   char **syms, size_t *offsets, size_t cnt,
-                   struct bpf_link **link_entry, struct bpf_link **link_exit) {
+                   struct bpf_program *prog_exit, pid_t pid,
+                   uint32_t session_id, char **paths, char **syms,
+                   size_t *offsets, size_t cnt, struct bpf_link **link_entry,
+                   struct bpf_link **link_exit) {
     int err = 0;
 
     if (prog_entry) {
-        err = attach_generic_uprobes(prog_entry, pid, paths, syms, offsets, cnt,
-                                     false, link_entry);
+        err = attach_generic_uprobes(prog_entry, pid, session_id, paths, syms,
+                                     offsets, cnt, false, link_entry);
         if (err) {
             return err;
         }
     }
 
     if (prog_exit) {
-        err = attach_generic_uprobes(prog_exit, pid, paths, syms, offsets, cnt,
-                                     true, link_exit);
+        err = attach_generic_uprobes(prog_exit, pid, session_id, paths, syms,
+                                     offsets, cnt, true, link_exit);
     }
 
     return err;
 }
 
 int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
-                              struct task_t *task) {
+                              uint32_t session_id, struct task_t *task) {
     size_t cnt;
     char **paths = NULL, **syms = NULL;
     size_t *offsets = NULL;
@@ -314,8 +323,8 @@ int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
         link_exit = &skel->links.trigger_exit_state_transition;
     }
 
-    err = attach_uprobes(entry, exit, -1 /* all pids */, paths, syms, offsets,
-                         cnt, link_entry, link_exit);
+    err = attach_uprobes(entry, exit, -1 /* all pids */, session_id, paths,
+                         syms, offsets, cnt, link_entry, link_exit);
     if (err) {
         fprintf(stderr, "failed to attach transition uprobes: %s\n",
                 strerror(err));
@@ -366,8 +375,9 @@ int detach_transition_uprobes(struct syscomb_bpf *skel) {
     return 0;
 }
 
-int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid, char *bin,
-                              uint32_t session_id, struct bpf_link **link) {
+int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid,
+                              uint32_t session_id, char *bin,
+                              struct bpf_link **link) {
     char *path;
     int err = 0;
     size_t ep;

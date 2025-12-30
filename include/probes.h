@@ -14,7 +14,7 @@
  * Attach uprobes implementing state transition of the application
  */
 int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
-                              struct task_t *task);
+                              uint32_t session_id, struct task_t *task);
 
 /*
  * Detach uprobes implementing state transition of the application
@@ -24,8 +24,9 @@ int detach_transition_uprobes(struct syscomb_bpf *skel);
 /*
  * Attach uprobe to the entry point of the child process
  */
-int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid, char *bin,
-                              uint32_t session_id, struct bpf_link **link);
+int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid,
+                              uint32_t session_id, char *bin,
+                              struct bpf_link **link);
 
 /*
  * Attach kprobes implementing enforcement action
