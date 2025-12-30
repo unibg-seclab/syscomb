@@ -21,7 +21,8 @@ const char *ACTION_NAMES[] = {
 
 /*
  * Linux kernel error codes supported for the errno action
- * From include/uapi/asm-generic/errno-base.h and include/uapi/asm-generic/errno.h
+ * From include/uapi/asm-generic/errno-base.h and
+ * include/uapi/asm-generic/errno.h
  */
 const char *ERROR_NAMES[] = {
     "EPERM", "ENOENT", "ESRCH", "EINTR", "EIO", "ENXIO", "E2BIG", "ENOEXEC",
@@ -48,7 +49,7 @@ const char *ERROR_NAMES[] = {
     "EHWPOISON", NULL
 };
 
-const char *MODE_NAMES[] = { "seccomp", "phasing", "stacking", NULL };
+const char *MODE_NAMES[] = {"seccomp", "phasing", "stacking", NULL};
 
 int find(const char *strs[], char *str) {
     int i = 0;
@@ -86,7 +87,8 @@ int init_empty_states(int inner_state_map_fd, uint32_t num) {
     memset(&empty_state, 0, sizeof(empty_state));
 
     for (state_id = 0; state_id < num; state_id++) {
-        err = bpf_map_update_elem(inner_state_map_fd, &state_id, &empty_state, 0);
+        err = bpf_map_update_elem(inner_state_map_fd, &state_id, &empty_state,
+                                  0);
         if (err) {
             fprintf(stderr, "failed to initialize syscalls map: %s\n",
                     strerror(-err));
@@ -216,7 +218,8 @@ void update_outgoing_edges(struct app_policy *policy, uint32_t curr) {
  * Prune states preserving the consistency of the policy
  */
 void prune_states(struct app_policy *policy,
-                  void (*get_states_to_prune)(struct app_state *, uint32_t, bool *),
+                  void (*get_states_to_prune)(struct app_state *, uint32_t,
+                                              bool *),
                   const char *msg,
                   void (*update_outgoing_edges)(struct app_policy *, uint32_t),
                   bool to_reduce) {
@@ -321,8 +324,7 @@ void flow_based_backpropagation(struct app_state *states, uint32_t num) {
         state_id = stack[--stack_size];
         if (!visited[state_id]) {
             component_size = 0;
-            dfs(state_id, num, adj, visited, component,
-                &component_size);
+            dfs(state_id, num, adj, visited, component, &component_size);
 
             // Identify states belonging to the same strongly connected
             // component
@@ -343,7 +345,8 @@ void flow_based_backpropagation(struct app_state *states, uint32_t num) {
             // Backpropagate the merged syscall profile to all previous states
             for (uint32_t i = 0; i < component_size; i++)
                 for (state_id = 0; state_id < num; state_id++)
-                    if (adj[state_id][component[i]] && roots[state_id] != component[0])
+                    if (adj[state_id][component[i]] &&
+                            roots[state_id] != component[0])
                         backpropagation(states[state_id].syscalls, syscalls);
         }
     }
@@ -523,8 +526,8 @@ struct app_policy *parse_policy(char *json) {
     // Init app policy struct
     app_policy = calloc(1, sizeof(*app_policy));
 
-    binary = cJSON_GetObjectItemCaseSensitive(policy, "binary" /* OPTIONAL*/);
-    if (binary) {
+    binary = cJSON_GetObjectItemCaseSensitive(policy, "binary");
+    if (binary /* optional */) {
         if (!cJSON_IsString(binary)) {
             fprintf(stderr, "invalid binary\n");
             goto cleanup;
@@ -570,8 +573,8 @@ struct app_policy *parse_policy(char *json) {
 
     cJSON_ArrayForEach(state, states) {
         id = cJSON_GetObjectItemCaseSensitive(state, "id");
-        if (!cJSON_IsNumber(id) ||
-            id->valueint < 0 || id->valueint > nof_states - 1) {
+        if (!cJSON_IsNumber(id) || id->valueint < 0 ||
+                id->valueint > nof_states - 1) {
             fprintf(stderr, "missing/invalid state id value\n");
             goto cleanup;
         }
@@ -599,7 +602,8 @@ struct app_policy *parse_policy(char *json) {
 
             path = cJSON_GetObjectItemCaseSensitive(probe, "path");
             if (!cJSON_IsString(path)) {
-                fprintf(stderr, "missing path in probe of state %d\n", id->valueint);
+                fprintf(stderr, "missing path in probe of state %d\n",
+                        id->valueint);
                 goto cleanup;
             }
             app_policy->paths[id->valueint - 1] = strdup(path->valuestring);
@@ -607,12 +611,14 @@ struct app_policy *parse_policy(char *json) {
             if ((addr = cJSON_GetObjectItemCaseSensitive(probe, "address"))) {
                 // Handle address probes
                 if (!cJSON_IsString(addr)) {
-                    fprintf(stderr, "invalid address in probe of state %d\n", id->valueint);
+                    fprintf(stderr, "invalid address in probe of state %d\n",
+                            id->valueint);
                     goto cleanup;
                 }
 
                 if (mode == MODE_STACKING) {
-                    fprintf(stderr, "the use of address in stacking mode is unsupported\n");
+                    fprintf(stderr, "the use of address in stacking mode is "
+                            "unsupported\n");
                     goto cleanup;
                 }
 
@@ -625,26 +631,33 @@ struct app_policy *parse_policy(char *json) {
                 // Handle func[+offset] probes
                 symbol = cJSON_GetObjectItemCaseSensitive(probe, "symbol");
                 if (!cJSON_IsString(symbol)) {
-                    fprintf(stderr, "invalid symbol in probe of state %d\n", id->valueint);
+                    fprintf(stderr, "invalid symbol in probe of state %d\n",
+                            id->valueint);
                     goto cleanup;
                 }
-                app_policy->syms[id->valueint - 1] = strdup(symbol->valuestring);
+                app_policy->syms[id->valueint - 1] = strdup(
+                    symbol->valuestring
+                );
 
-                offset = cJSON_GetObjectItemCaseSensitive(probe, "offset" /* OPTIONAL*/);
-                if (offset) {
+                offset = cJSON_GetObjectItemCaseSensitive(probe, "offset");
+                if (offset /* optional */) {
                     if (!cJSON_IsString(offset)) {
-                        fprintf(stderr, "invalid offset in probe of state %d\n", id->valueint);
+                        fprintf(stderr, "invalid offset in probe of state %d\n",
+                                id->valueint);
                         goto cleanup;
                     }
 
-                    if (parse_offset(offset->valuestring, &app_policy->offsets[id->valueint - 1])) {
-                        fprintf(stderr, "invalid offset %s\n", offset->valuestring);
+                    if (parse_offset(offset->valuestring,
+                                     &app_policy->offsets[id->valueint - 1])) {
+                        fprintf(stderr, "invalid offset %s\n",
+                                offset->valuestring);
                         goto cleanup;
                     }
 
                     if (mode == MODE_STACKING &&
                         app_policy->offsets[id->valueint - 1]) {
-                        fprintf(stderr, "the use of offset in stacking mode is unsupported\n");
+                        fprintf(stderr, "the use of offset in stacking mode is "
+                                "unsupported\n");
                         goto cleanup;
                     }
                 }
@@ -662,15 +675,19 @@ struct app_policy *parse_policy(char *json) {
         cJSON_ArrayForEach(syscall, syscalls) {
             if (cJSON_IsNumber(syscall)) {
                 if (syscall->valueint < 0 || syscall->valueint > NOF_SYSCALLS) {
-                    fprintf(stderr, "unknown syscall %d in state %d\n", syscall->valueint, id->valueint);
+                    fprintf(stderr, "unknown syscall %d in state %d\n",
+                            syscall->valueint, id->valueint);
                     goto cleanup;
                 }
 
                 app_state->syscalls[syscall->valueint] = true;
             } else if (cJSON_IsString(syscall)) {
-                syscall_num = seccomp_syscall_resolve_name(syscall->valuestring);
+                syscall_num = seccomp_syscall_resolve_name(
+                    syscall->valuestring
+                );
                 if (syscall_num < 0) {
-                    fprintf(stderr, "unknown syscall %s in state %d\n", syscall->valuestring, id->valueint);
+                    fprintf(stderr, "unknown syscall %s in state %d\n",
+                            syscall->valuestring, id->valueint);
                     goto cleanup;
                 }
 
@@ -681,10 +698,10 @@ struct app_policy *parse_policy(char *json) {
             }
         }
 
-        nexts = cJSON_GetObjectItemCaseSensitive(state, "next" /* OPTIONAL*/);
+        nexts = cJSON_GetObjectItemCaseSensitive(state, "next" /* optional */);
         cJSON_ArrayForEach(next, nexts) {
-            if (!cJSON_IsNumber(next) ||
-                next->valueint < 0 || next->valueint > nof_states - 1) {
+            if (!cJSON_IsNumber(next) || next->valueint < 0 ||
+                    next->valueint > nof_states - 1) {
                 fprintf(stderr, "invalid next id in state %d\n", id->valueint);
                 goto cleanup;
             }
@@ -739,7 +756,8 @@ struct app_policy *import_policy(char *filepath) {
     json = malloc(fsize + 1);
     size_t n = fread(json, fsize, 1, fp);
     if (!n) {
-        fprintf(stderr, "failed to read profiles from %s: %s\n", filepath, strerror(ferror(fp)));
+        fprintf(stderr, "failed to read profiles from %s: %s\n", filepath,
+                strerror(ferror(fp)));
         goto cleanup;
     }
     json[fsize] = '\0';

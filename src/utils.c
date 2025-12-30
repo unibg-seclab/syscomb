@@ -24,7 +24,8 @@ const char *TO_REMOVE[] = {
 
 /*
  * Suffix check
- * (from https://github.com/libbpf/libbpf/blob/master/src/libbpf_internal.h#L123)
+ * (from
+ * https://github.com/libbpf/libbpf/blob/master/src/libbpf_internal.h#L123)
  */
 static inline bool str_has_sfx(const char *str, const char *sfx) {
     size_t str_len = strlen(str);
@@ -261,16 +262,16 @@ int set_unix_permissions(uid_t uid, uid_t gid) {
         // Resume group id
         err = setgid(gid);
         if (err) {
-            fprintf(stderr, "failed to resume original group id %d: %s\n",
-                    gid, strerror(errno));
+            fprintf(stderr, "failed to resume original group id %d: %s\n", gid,
+                    strerror(errno));
             return errno;
         }
 
         // Resume user id
         err = setuid(uid);
         if (err) {
-            fprintf(stderr, "failed to resume original user id %d: %s\n",
-                    uid, strerror(errno));
+            fprintf(stderr, "failed to resume original user id %d: %s\n", uid,
+                    strerror(errno));
             return errno;
         }
     }
@@ -392,7 +393,8 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
                 goto cleanup;
             }
 
-            if (ehdr32.e_entry >= phdr32.p_offset && ehdr32.e_entry < phdr32.p_offset + phdr32.p_filesz) {
+            if (ehdr32.e_entry >= phdr32.p_offset &&
+                    ehdr32.e_entry < phdr32.p_offset + phdr32.p_filesz) {
                 *ep = ehdr32.e_entry - phdr32.p_vaddr + phdr32.p_offset;
                 break;
             }
@@ -415,7 +417,8 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
                 goto cleanup;
             }
 
-            if (ehdr64.e_entry >= phdr64.p_offset && ehdr64.e_entry < phdr64.p_offset + phdr64.p_filesz) {
+            if (ehdr64.e_entry >= phdr64.p_offset &&
+                    ehdr64.e_entry < phdr64.p_offset + phdr64.p_filesz) {
                 *ep = ehdr64.e_entry - phdr64.p_vaddr + phdr64.p_offset;
                 break;
             }

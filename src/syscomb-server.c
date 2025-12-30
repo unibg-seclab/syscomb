@@ -1,18 +1,5 @@
 #define _GNU_SOURCE
 
-#include <errno.h>
-#include <poll.h>
-#include <signal.h>
-#include <stdio.h>
-
-#include <bpf/libbpf.h>
-#include <pthread.h>
-#include <sys/mman.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/un.h>
-#include <unistd.h>
-
 #include "ipc.h"
 #include "pinning.h"
 #include "probes.h"
@@ -20,6 +7,17 @@
 #include "session_mgmt.h"
 #include "syscomb.skel.h"
 #include "utils.h"
+#include <bpf/libbpf.h>
+#include <errno.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 static volatile int sockfd = -1;
 static volatile sig_atomic_t exit_server = 0;
@@ -74,8 +72,8 @@ cleanup:
 // TODO: Forward termination requests to all child processes
 static void server_int_handler(int signo) {
     // Close the socket to force accept to terminate, as it is blocking
-    // Also, we may need to call shutdown because only calling close may not
-    // work https://stackoverflow.com/questions/35754754/how-to-terminate-a-socket-accept-blocking
+    // Also, we may need to call shutdown because calling close may not work
+    // https://stackoverflow.com/questions/35754754/how-to-terminate-a-socket-accept-blocking
     shutdown(sockfd, SHUT_RD);
     close(sockfd);
     sockfd = -1;
@@ -221,7 +219,8 @@ int handle_client(struct syscomb_bpf *skel, int instance,
         }
     }
 
-    printf("Session %d: %s...\n", session_id, task->tracing ? "Tracing" : "Enforcement");
+    printf("Session %d: %s...\n", session_id,
+           task->tracing ? "Tracing" : "Enforcement");
 
     // Confirm initialization of the session to the client
     err = send_packet(clientfd, NULL, PCK_ACK);
@@ -271,9 +270,9 @@ int handle_client(struct syscomb_bpf *skel, int instance,
         }
 
         // Lookup session state
-        err = bpf_map__lookup_elem(skel->maps.session_map,
-                                   &session_id, sizeof(session_id),
-                                   &session, sizeof(session), 0);
+        err = bpf_map__lookup_elem(skel->maps.session_map, &session_id,
+                                   sizeof(session_id), &session,
+                                   sizeof(session), 0);
         if (err) {
             err = -err;
             fprintf(stderr, "failed to lookup session information: %s\n",
@@ -360,7 +359,8 @@ int main() {
 
     if (setup_folders()) {
         err = errno;
-        perror("Could not create required runtime folder " SERVER_RUNTIME_FOLDER);
+        perror("Could not create required runtime folder "
+               SERVER_RUNTIME_FOLDER);
         goto full_cleanup;
     }
 
@@ -381,7 +381,8 @@ int main() {
     instance = bpf_init(skel);
     if (instance < 0) {
         err = -instance;
-        fprintf(stderr, "failed to initialize BPF environment: %s\n", strerror(instance));
+        fprintf(stderr, "failed to initialize BPF environment: %s\n",
+                strerror(instance));
         goto full_cleanup;
     }
     printf("Initialize syscomb server (id=%d)\n", instance);
@@ -416,7 +417,8 @@ int main() {
     // only privileged clients would be able to communicate
     // with us.
     // Problem is, by default socket files are created only world-readable.
-    // Consequently, by following https://stackoverflow.com/questions/11781134/change-linux-socket-file-permissions/74329441#74329441
+    // Consequently, by following
+    // https://stackoverflow.com/questions/11781134/change-linux-socket-file-permissions/74329441#74329441
     // we need to do a couple of tricks with fchmod/chmod
 
     fchmod(sockfd, 0600);
@@ -455,14 +457,16 @@ int main() {
         struct ucred clientcred;
         socklen_t clientcred_len = sizeof(struct ucred);
 
-        err = getsockopt(clientfd, SOL_SOCKET, SO_PEERCRED, &clientcred, &clientcred_len);
+        err = getsockopt(clientfd, SOL_SOCKET, SO_PEERCRED, &clientcred,
+                         &clientcred_len);
         if (err < 0) {
             err = errno;
             perror("getsockopt");
             goto full_cleanup;
         }
 
-        printf("Client connected: pid=%d uid=%u gid=%u\n", clientcred.pid, clientcred.uid, clientcred.gid);
+        printf("Client connected: pid=%d uid=%u gid=%u\n", clientcred.pid,
+               clientcred.uid, clientcred.gid);
 
         // Fork to handle the client
         pid_t pid = fork();

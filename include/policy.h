@@ -6,13 +6,13 @@
 #ifndef __POLICY_H
 #define __POLICY_H
 
-#include <stdbool.h>
+#include "config.h"
 #ifndef __VMLINUX_H__
 #include <bpf/libbpf.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #endif /* __VMLINUX_H__ */
-#include "config.h"
 
 /*
  * Actions supported by the enforcer on violation of the syscall filters:

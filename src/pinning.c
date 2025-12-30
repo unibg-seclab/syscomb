@@ -22,7 +22,7 @@ int pin_links(struct syscomb_bpf *skel) {
     // NOTE: We use this specific program because it is always loaded and
     // attached
     prog = skel->progs.inherit_state_info;
-    prog_name = (char*)bpf_program__name(prog);
+    prog_name = (char *)bpf_program__name(prog);
     srand(time(NULL));
     do {
         instance = rand();
@@ -39,7 +39,7 @@ int pin_links(struct syscomb_bpf *skel) {
         }
 
         prog = *obj->progs[i].prog;
-        prog_name = (char*)bpf_program__name(prog);
+        prog_name = (char *)bpf_program__name(prog);
         snprintf(path, sizeof(path), "/sys/fs/bpf/syscomb-%d/%s", instance,
                  prog_name);
 

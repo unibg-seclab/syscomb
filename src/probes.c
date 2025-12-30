@@ -24,7 +24,7 @@ const char *ERROR_INJECTION_PATH = "/sys/kernel/debug/error_injection/list";
 // - The second is for the syscall filename (e.g., syscalls_64.h)
 const char *HEADERS_FSTRINGS[] = {
     "/usr/lib/modules/%s/build/arch/x86/include/generated/asm/%s", // Arch Linux
-    "/usr/src/linux-headers-%s/arch/x86/include/generated/asm/%s", // Ubuntu and similar
+    "/usr/src/linux-headers-%s/arch/x86/include/generated/asm/%s", // Ubuntu
 };
 
 /*
@@ -87,7 +87,8 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             // Extend dynamic arrays
             indexes = realloc(indexes, sizeof(uint64_t) * (curr_cnt + 1));
             if (!indexes) {
-                fprintf(stderr, "Out-of-memory error during symbol allocation\n");
+                fprintf(stderr,
+                        "Out-of-memory error during symbol allocation\n");
                 err = ENOMEM;
                 goto cleanup;
             }
@@ -147,7 +148,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             idx = indexes[j];
 
             // Encode both session id and index in the cookie
-            cookies[j] = (uint64_t)session_id << 32 | (idx + 1 /* root state */);
+            cookies[j] = (uint64_t)session_id << 32 | (idx + 1 /* root */);
 
             if (!syms[idx] && offsets[idx]) {
                 // Handle address
@@ -161,16 +162,18 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
                     goto cleanup;
                 }
 
-                curr_offsets[j] = syms_info[func_cnt]->file_offset + offsets[idx];
+                curr_offsets[j] = syms_info[func_cnt]->file_offset +
+                                  offsets[idx];
                 func_cnt++;
             }
         }
 
         LIBBPF_OPTS(bpf_uprobe_multi_opts, opts,
-                    .offsets = (const uint64_t *)curr_offsets,
-                    .cookies = (const long long unsigned int *)cookies,
-                    .cnt = curr_cnt,
-                    .retprobe = is_retprobe, );
+            .offsets = (const uint64_t *)curr_offsets,
+            .cookies = (const long long unsigned int *)cookies,
+            .cnt = curr_cnt,
+            .retprobe = is_retprobe,
+        );
 
         *link = bpf_program__attach_uprobe_multi(prog, pid, paths[i], NULL,
                                                  &opts);
@@ -202,7 +205,8 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         //                                    (const char *const *)&syms[i], 1);
         // if (!syms_info) {
         //     err = blaze_err_last();
-        //     fprintf(stderr, "failed inspect symbols: %s\n", blaze_err_str(err));
+        //     fprintf(stderr, "failed inspect symbols: %s\n",
+        //             blaze_err_str(err));
         //     goto cleanup;
         // }
 
@@ -212,7 +216,8 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         // );
 
         // *link = bpf_program__attach_uprobe_opts(
-        //     prog, pid, paths[i], syms_info[i]->file_offset + offsets[i], &opts
+        //     prog, pid, paths[i], syms_info[i]->file_offset + offsets[i],
+        //     &opts
         // );
         // if (!(*link)) {
         //     err = errno;
@@ -669,8 +674,9 @@ int attach_kprobes(struct bpf_program *prog_enforce,
         const char *fstring = HEADERS_FSTRINGS[i];
 
         for (int j = 0; j < ARRAY_SIZE(arch); j++) {
-            size_t len = (strlen(fstring) - 4)                                // 4 = The two %s in the fstring
-                         + strlen(kernel.release) + strlen(filenames[j]) + 1; // 1 = NULL terminator
+            size_t len = strlen(fstring) - 4 /* two %s in fstring*/
+                         + strlen(kernel.release) + strlen(filenames[j]) +
+                         1 /* null terminator */;
 
             header = realloc(header, len);
             snprintf(header, len, fstring, kernel.release, filenames[j]);
@@ -681,7 +687,8 @@ int attach_kprobes(struct bpf_program *prog_enforce,
             found = true;
             err = parse_syscalls_header(arch[j], header, func_to_syscall);
             if (err) {
-                fprintf(stderr, "failed to parse system call header %s", header);
+                fprintf(stderr, "failed to parse system call header %s",
+                        header);
                 free(header);
                 goto cleanup;
             }
@@ -715,8 +722,8 @@ int attach_kprobes(struct bpf_program *prog_enforce,
         cookies[i] = get_syscall_number(func_to_syscall,
                                         error_injection_syms->syms[i]);
         // if (cookies[i] == INVALID_SYSCALL) {
-        //     fprintf(stderr, "warning: cannot retrieve syscall number for %s\n",
-        //             error_injection_syms->syms[i]);
+        //     fprintf(stderr, "warning: cannot retrieve syscall number for "
+        //             "%s\n", error_injection_syms->syms[i]);
         // }
     }
 
@@ -729,7 +736,8 @@ int attach_kprobes(struct bpf_program *prog_enforce,
                 .cookies = (const long long unsigned int *)cookies,
                 .cnt = error_injection_syms->n, );
 
-    *link_enforce = bpf_program__attach_kprobe_multi_opts(prog_enforce, NULL, &opts);
+    *link_enforce = bpf_program__attach_kprobe_multi_opts(prog_enforce, NULL,
+                                                          &opts);
     if (!(*link_enforce)) {
         err = -errno;
         perror("failed to attach kprobes");

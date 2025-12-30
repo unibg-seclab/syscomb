@@ -14,10 +14,11 @@
 // Taken from the kernel https://lkml.org/lkml/2007/3/9/10.
 // This macro calculates an array size and gives an error if we pass
 // a pointer to it.
-#define ARRAY_SIZE(arr)                                                                                              \
-    (sizeof(arr) / sizeof((arr)[0]) + sizeof(typeof(int[1 - 2 * !!__builtin_types_compatible_p(typeof(arr),          \
-                                                                                               typeof(&arr[0]))])) * \
-                                          0)
+#define ARRAY_SIZE(arr)                                                        \
+    (sizeof(arr) / sizeof((arr)[0]) +                                          \
+     sizeof(typeof(int[1 - 2 * !!__builtin_types_compatible_p(                 \
+                                   typeof(arr), typeof(&arr[0]))])) *          \
+         0)
 
 /*
  * Get absolute binary path (it is up to the callee to free the returned

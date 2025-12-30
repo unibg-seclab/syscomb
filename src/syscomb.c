@@ -45,7 +45,8 @@ int main(int argc, char **argv) {
     uint32_t session_id = 0;
     pid_t pid;
     uid_t uid, gid;
-    struct timespec sleep_duration = { .tv_sec = 0, .tv_nsec = CLI_SLEEP_DURATION };
+    struct timespec sleep_duration = { .tv_sec = 0,
+                                       .tv_nsec = CLI_SLEEP_DURATION };
     struct session session;
     time_t time_end;
 
@@ -71,7 +72,8 @@ int main(int argc, char **argv) {
     verbose = args.verbose;
 
     if (!args.tracing) {
-        policy = args.enforce.policy = import_policy(args.enforce.profiles_path);
+        args.enforce.policy = import_policy(args.enforce.profiles_path);
+        policy = args.enforce.policy;
         if (!policy) {
             fprintf(stderr, "Failed to import policy from %s\n",
                     args.enforce.profiles_path);
@@ -103,7 +105,8 @@ int main(int argc, char **argv) {
 
     if (args.filter_type != TASK_FILTER_COMMAND) {
         // Disable child process tracing program
-        bpf_program__set_autoload(skel->progs.enable_child_process_tracing, false);
+        bpf_program__set_autoload(skel->progs.enable_child_process_tracing,
+                                  false);
     }
 
     if (nof_states == 1 || (args.tracing && args.trace.mode == MODE_STACKING) ||
@@ -115,8 +118,10 @@ int main(int argc, char **argv) {
     if (nof_states == 1 || (args.tracing && args.trace.mode != MODE_STACKING) ||
         (!args.tracing && policy->mode != MODE_STACKING)) {
         // Disable stacking state transition programs
-        bpf_program__set_autoload(skel->progs.trigger_enter_state_transition, false);
-        bpf_program__set_autoload(skel->progs.trigger_exit_state_transition, false);
+        bpf_program__set_autoload(skel->progs.trigger_enter_state_transition,
+                                  false);
+        bpf_program__set_autoload(skel->progs.trigger_exit_state_transition,
+                                  false);
     }
 
     if (args.tracing || (!args.tracing && args.enforce.action == ACTION_LOG)) {
@@ -180,7 +185,8 @@ int main(int argc, char **argv) {
                              &skel->links.override_syscall_filter);
         if (err) {
             err = -err;
-            fprintf(stderr, "failed to attach program enforcing syscall filters\n");
+            fprintf(stderr,
+                    "failed to attach program enforcing syscall filters\n");
             goto cleanup;
         }
     }
@@ -224,9 +230,9 @@ int main(int argc, char **argv) {
         nanosleep(&sleep_duration, NULL);
 
         // Lookup global variables
-        err = bpf_map__lookup_elem(skel->maps.session_map,
-                                   &session_id, sizeof(session_id),
-                                   &session, sizeof(session), 0);
+        err = bpf_map__lookup_elem(skel->maps.session_map, &session_id,
+                                   sizeof(session_id), &session,
+                                   sizeof(session), 0);
         if (err) {
             err = -err;
             fprintf(stderr, "failed to lookup session information: %s\n",

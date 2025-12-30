@@ -10,7 +10,7 @@
 #define GROWTH_FACTOR 2
 
 // Simple DJB2-like hash function for strings
-size_t hash_string(const char* str, size_t capacity) {
+size_t hash_string(const char *str, size_t capacity) {
     unsigned long hash = 5381; // prime number
     int c;
     while ((c = *str++)) {
@@ -21,9 +21,11 @@ size_t hash_string(const char* str, size_t capacity) {
 
 // Helper: Check if a number is prime (for choosing new capacity)
 bool is_prime(size_t num) {
-    if (num <= 1) return false;
+    if (num <= 1)
+        return false;
     for (size_t i = 2; i * i <= num; i++) {
-        if (num % i == 0) return false;
+        if (num % i == 0)
+            return false;
     }
     return true;
 }
@@ -37,15 +39,15 @@ size_t find_next_prime(size_t start_val) {
     return num;
 }
 
-HashMap* hashmap_create() {
-    HashMap* map = (HashMap*)malloc(sizeof(HashMap));
+HashMap *hashmap_create() {
+    HashMap *map = (HashMap *)malloc(sizeof(HashMap));
     if (map == NULL) {
         perror("Failed to allocate hashmap");
         return NULL;
     }
     map->capacity = INITIAL_CAPACITY;
     map->size = 0;
-    map->buckets = (Node**)calloc(map->capacity, sizeof(Node*));
+    map->buckets = (Node **)calloc(map->capacity, sizeof(Node *));
     if (map->buckets == NULL) {
         perror("Failed to allocate buckets");
         free(map);
@@ -55,17 +57,18 @@ HashMap* hashmap_create() {
     return map;
 }
 
-void hashmap_resize(HashMap* map) {
-    if (map == NULL) return;
+void hashmap_resize(HashMap *map) {
+    if (map == NULL)
+        return;
 
     size_t old_capacity = map->capacity;
-    Node** old_buckets = map->buckets;
+    Node **old_buckets = map->buckets;
 
     // Choose new capacity
     map->capacity = find_next_prime(old_capacity * GROWTH_FACTOR);
 
     // Allocate new buckets
-    map->buckets = (Node**)calloc(map->capacity, sizeof(Node*));
+    map->buckets = (Node **)calloc(map->capacity, sizeof(Node *));
     if (map->buckets == NULL) {
         perror("Failed to reallocate buckets during resize");
         // Handle error by reverting to old state
@@ -77,9 +80,9 @@ void hashmap_resize(HashMap* map) {
     // Rehash all existing elements from old_buckets to new_buckets
     map->size = 0;
     for (size_t i = 0; i < old_capacity; i++) {
-        Node* current = old_buckets[i];
+        Node *current = old_buckets[i];
         while (current != NULL) {
-            Node* next_node = current->next; // keep track of the next node
+            Node *next_node = current->next; // keep track of the next node
 
             // Re-add to the new hash map
             // We do not call hashmap_add to avoid unnecessary memory copies
@@ -95,16 +98,17 @@ void hashmap_resize(HashMap* map) {
     free(old_buckets);
 }
 
-/* 
+/*
  * Insert or update a key-value pair
  */
-bool hashmap_put(HashMap* map, const char* key, void* value) {
-    if (map == NULL || key == NULL) return false;
+bool hashmap_put(HashMap *map, const char *key, void *value) {
+    if (map == NULL || key == NULL)
+        return false;
 
     size_t index = hash_string(key, map->capacity);
 
     // Check if the string already exists in the bucket
-    Node* current = map->buckets[index];
+    Node *current = map->buckets[index];
     while (current != NULL) {
         if (strcmp(current->key, key) == 0) {
             // Key exists, update value
@@ -115,7 +119,7 @@ bool hashmap_put(HashMap* map, const char* key, void* value) {
     }
 
     // Key does not exist, add new node
-    Node* new_node = (Node*)malloc(sizeof(Node));
+    Node *new_node = (Node *)malloc(sizeof(Node));
     if (new_node == NULL) {
         perror("Failed to allocate new node");
         return false;
@@ -143,10 +147,11 @@ bool hashmap_put(HashMap* map, const char* key, void* value) {
 /*
  * Get value by key, returns NULL if not found
  */
-void* hashmap_get(const HashMap* map, const char* key) {
-    if (map == NULL || key == NULL) return NULL;
+void *hashmap_get(const HashMap *map, const char *key) {
+    if (map == NULL || key == NULL)
+        return NULL;
     size_t index = hash_string(key, map->capacity);
-    Node* current = map->buckets[index];
+    Node *current = map->buckets[index];
     while (current != NULL) {
         if (strcmp(current->key, key) == 0) {
             return current->value;
@@ -157,11 +162,12 @@ void* hashmap_get(const HashMap* map, const char* key) {
     return NULL;
 }
 
-bool hashmap_remove(HashMap* map, const char* key) {
-    if (map == NULL || key == NULL) return false;
+bool hashmap_remove(HashMap *map, const char *key) {
+    if (map == NULL || key == NULL)
+        return false;
     size_t index = hash_string(key, map->capacity);
-    Node* current = map->buckets[index];
-    Node* prev = NULL;
+    Node *current = map->buckets[index];
+    Node *prev = NULL;
 
     while (current != NULL) {
         if (strcmp(current->key, key) == 0) {
@@ -172,9 +178,9 @@ bool hashmap_remove(HashMap* map, const char* key) {
                 // Node to remove is in the middle or end
                 prev->next = current->next;
             }
-            free(current->key);     // free duplicated string
-            free(current->value);   // free value
-            free(current);          // free node itself
+            free(current->key);   // free duplicated string
+            free(current->value); // free value
+            free(current);        // free node itself
             map->size--;
             return true;
         }
@@ -184,15 +190,16 @@ bool hashmap_remove(HashMap* map, const char* key) {
     return false;
 }
 
-void hashmap_free(HashMap* map) {
-    if (map == NULL) return;
+void hashmap_free(HashMap *map) {
+    if (map == NULL)
+        return;
     for (size_t i = 0; i < map->capacity; i++) {
-        Node* current = map->buckets[i];
+        Node *current = map->buckets[i];
         while (current != NULL) {
-            Node* temp = current;
+            Node *temp = current;
             current = current->next;
-            free(temp->key);    // free duplicated string
-            free(temp->value);  // free value
+            free(temp->key);   // free duplicated string
+            free(temp->value); // free value
             free(temp);
         }
     }

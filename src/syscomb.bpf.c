@@ -130,11 +130,13 @@ struct {
     __type(value, u32 /* inner map file descriptor */);
     __uint(max_entries, MAX_SESSIONS);
     /* anonymous inner map */
-    __array(values, struct {
-        __uint(type, BPF_MAP_TYPE_ARRAY);
-        __uint(key_size, sizeof(u32 /* state id */));
-        __uint(value_size, sizeof(struct app_state));
-        __uint(max_entries, MAX_STATES); });
+    __array(
+        values, struct {
+            __uint(type, BPF_MAP_TYPE_ARRAY);
+            __uint(key_size, sizeof(u32 /* state id */));
+            __uint(value_size, sizeof(struct app_state));
+            __uint(max_entries, MAX_STATES);
+        });
 } state_map SEC(".maps");
 
 /*
@@ -205,8 +207,7 @@ struct tracee_item *add_stacking_tracee(struct task_struct *task,
     }
 
     // Copy parent stack
-    stack_head = bpf_task_storage_get(&tracee_map, task,
-                                      parent_stack_head,
+    stack_head = bpf_task_storage_get(&tracee_map, task, parent_stack_head,
                                       BPF_LOCAL_STORAGE_GET_F_CREATE);
     stack = bpf_task_storage_get(&stack_map, task, parent_stack,
                                  BPF_LOCAL_STORAGE_GET_F_CREATE);
@@ -351,14 +352,13 @@ static u32 *to_trace(struct task_struct *task) {
 
     // Handle no filtering tracing/enforcement session
     no_filter_session = bpf_map_lookup_elem(&no_filter_session_map,
-                                            &(uint32_t){0});
+                                            &(uint32_t){ 0 });
     if (no_filter_session && no_filter_session->is_active) {
         return &no_filter_session->session_id;
     }
 
     // Handle filtering tracing/enforcement sessions
-    for (filter_type = TASK_FILTER_PID;
-         filter_type <= TASK_FILTER_UID;
+    for (filter_type = TASK_FILTER_PID; filter_type <= TASK_FILTER_UID;
          filter_type++) {
         key.filter_type = filter_type;
         switch (filter_type) {
@@ -407,9 +407,8 @@ int register_transition(u32 session_id, u32 from, u32 to) {
     }
 
     if (to >= MAX_STATES) {
-        bpf_printk(
-            "Error state identifier exceeds the maximum number of "
-            "states");
+        bpf_printk("Error state identifier exceeds the maximum number of "
+                   "states");
         return 1;
     }
 
@@ -438,18 +437,15 @@ int is_valid_transition(u32 session_id, u32 from, u32 to) {
     }
 
     if (to >= MAX_STATES) {
-        bpf_printk(
-            "Error state identifier exceeds the maximum number of "
-            "states");
+        bpf_printk("Error state identifier exceeds the maximum number of "
+                   "states");
         return 0;
     }
 
     return state->next[to];
 }
 
-enum task_type { NOT_TO_TRACE,
-                 EXISTING_TRACEE,
-                 NEW_TRACEE };
+enum task_type { NOT_TO_TRACE, EXISTING_TRACEE, NEW_TRACEE };
 
 struct task_info {
     enum task_type type;
@@ -516,8 +512,8 @@ static int get_task_info(struct task_info *info) {
  * Based on the tracing/enforcement mode of operation register/validate the
  * application state transition
  */
-static int register_and_validate_transition(struct task_info *info, u32 state_id,
-                                            u32 next_state_id) {
+static int register_and_validate_transition(struct task_info *info,
+                                            u32 state_id, u32 next_state_id) {
     int err;
     struct session *session = info->session;
 
@@ -535,30 +531,26 @@ static int register_and_validate_transition(struct task_info *info, u32 state_id
         // Invalid trasitions of new tracee (i.e., tracee added by this
         // function) can only be associated with processes that already exist
         // when tracing starts. So, we skip the validation of the current
-        // transition since the source state is unknown and we assume it equal to
-        // the root state.
+        // transition since the source state is unknown and we assume it equal
+        // to the root state.
 
         // Invalid transitions of existing tracees associated with processes
         // launched by the tracer or associated with a source state different
-        // from the root state are considered critical errors, because the source
-        // state is reliable. On the other hand, other processes might have an
-        // inconsistent state stack, so we only warn the user.
+        // from the root state are considered critical errors, because the
+        // source state is reliable. On the other hand, other processes might
+        // have an inconsistent state stack, so we only warn the user.
 
         if (info->type == EXISTING_TRACEE &&
             !is_valid_transition(session->id, state_id, next_state_id)) {
             if (session->filter_type == TASK_FILTER_COMMAND || state_id) {
-                bpf_printk(
-                    "Flow integrity violation: invalid transition from "
-                    "%d to %d",
-                    state_id, next_state_id);
+                bpf_printk("Flow integrity violation: invalid transition from "
+                           "%d to %d", state_id, next_state_id);
                 bpf_send_signal_thread(SIGKILL);
                 return 1;
             } else {
                 // The root state might be set by a syscall
-                bpf_printk(
-                    "Flow integrity warning: invalid transition from 0 "
-                    "to %d",
-                    next_state_id);
+                bpf_printk("Flow integrity warning: invalid transition from 0 "
+                           "to %d", next_state_id);
             }
         }
     }
@@ -653,8 +645,8 @@ int trigger_state_transition(struct pt_regs *ctx) {
 /*
  * Push next state on top of the current task stack
  */
-int push(struct session *session, struct task_struct *task,
-         u32 *head, u32 state_id) {
+int push(struct session *session, struct task_struct *task, u32 *head,
+         u32 state_id) {
     struct stack *stack = bpf_task_storage_get(&stack_map, task, NULL, 0);
     if (!stack) {
         bpf_printk("Error retrieving stack");
@@ -668,12 +660,12 @@ int push(struct session *session, struct task_struct *task,
 
     if (stack->items[*head].state_id != state_id) {
         if (*head >= MAX_STACK_DEPTH - 1) {
-            bpf_printk(
-                "Error inserting application state into the stack: the "
-                "stack is full");
+            bpf_printk("Error inserting application state into the stack: the "
+                       "stack is full");
             if (!session->is_tracing) {
-                // This is probably too harsh, but it is better to kill the process
-                // than to let it continue with an inconsistent state stack
+                // This is probably too harsh, but it is better to kill the
+                // process than to let it continue with an inconsistent state
+                // stack
                 bpf_send_signal_thread(SIGKILL);
             }
             return 1;
@@ -1030,9 +1022,8 @@ void BPF_PROG(monitor_syscall_event, struct pt_regs *regs, long syscall_id) {
     // (see: arch/x86/include/asm/syscall.h#L167)
     if (task->thread_info.status & TS_COMPAT) {
         // i386 ABI
-        bpf_printk(
-            "Syscalls belonging to the i386 architecture are not "
-            "supported");
+        bpf_printk("Syscalls belonging to the i386 architecture are not "
+                   "supported");
         return;
     }
 
@@ -1055,9 +1046,11 @@ void BPF_PROG(monitor_syscall_event, struct pt_regs *regs, long syscall_id) {
  *
  * We always execute the override return function to ensure the code of
  * the system call is never being executed
- * (see https://www.elastic.co/security-labs/signaling-from-within-how-ebpf-interacts-with-signals)
+ * (see
+ * https://www.elastic.co/security-labs/signaling-from-within-how-ebpf-interacts-with-signals)
  */
-static __always_inline void apply_enforce_action(struct pt_regs *ctx, struct session *session) {
+static __always_inline void apply_enforce_action(struct pt_regs *ctx,
+                                                 struct session *session) {
     switch (session->action) {
     case ACTION_LOG:
         return; // do not override return
@@ -1116,9 +1109,8 @@ int override_syscall_filter(struct pt_regs *ctx) {
     // (see: arch/x86/include/asm/syscall.h#L167)
     if (task->thread_info.status & TS_COMPAT) {
         // i386 ABI
-        bpf_printk(
-            "Syscalls belonging to the i386 architecture are not "
-            "allowed");
+        bpf_printk("Syscalls belonging to the i386 architecture are not "
+                   "allowed");
         apply_enforce_action(ctx, session);
         return 0;
     }
@@ -1126,10 +1118,8 @@ int override_syscall_filter(struct pt_regs *ctx) {
     // x86_64 or x32 ABI
 
     if (syscall_id >= NOF_SYSCALLS) {
-        bpf_printk(
-            "Error during syscall filter evaluation: invalid syscall "
-            "number: %ld",
-            syscall_id);
+        bpf_printk("Error during syscall filter evaluation: invalid syscall "
+                   "number: %ld", syscall_id);
         apply_enforce_action(ctx, session);
         return 1;
     }

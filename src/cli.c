@@ -44,10 +44,10 @@ static char doc_trace[] =
     "\v"
     "Examples:\n\n"
     "trace                                 # trace all syscalls\n"
-    "trace -s /path/to/bin:address         # trace all syscalls and generate policy\n"
-    "                                      # for addresses\n"
-    "trace -s /path/to/bin:func[+offset]   # trace all syscalls and generate policy\n"
-    "                                      # for symbols\n"
+    "trace -s /path/to/bin:address         # trace all syscalls and generate\n"
+    "                                      # policy for addresses\n"
+    "trace -s /path/to/bin:func[+offset]   # trace all syscalls and generate\n"
+    "                                      # policy for symbols\n"
     "trace -d 10                           # trace for 10 seconds only\n"
     "trace -o /path/to/output.json         # write syscall filters to file\n"
     "trace -p 181                          # trace process 181\n"
@@ -59,7 +59,8 @@ static char doc_trace[] =
 static const char args_doc_enforce[] = "PROFILES_PATH [--] [COMMAND...]";
 
 static struct argp_option opt_enforce[] = {
-    { "action", 'a', "ACTION", 0, "Action: log, kill-process, kill-thread, errno (default)" },
+    { "action", 'a', "ACTION", 0,
+      "Action: log, kill-process, kill-thread, errno (default)" },
     { "error", 'e', "ERROR", 0, "Error code to return (default: EPERM)" },
     { "keep-root-perm", 'k', NULL, 0, "Keep root permissions" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
@@ -189,7 +190,8 @@ bool parse_filter_type(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         if (cli_args->filter_type != TASK_FILTER_NONE) {
-            fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be set at a time\n");
+            fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be "
+                    "set at a time\n");
             argp_usage(state);
         }
         cli_args->id = pid;
@@ -201,7 +203,8 @@ bool parse_filter_type(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         if (cli_args->filter_type != TASK_FILTER_NONE) {
-            fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be set at a time\n");
+            fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be "
+                    "set at a time\n");
             argp_usage(state);
         }
         cli_args->id = tid;
@@ -213,7 +216,8 @@ bool parse_filter_type(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         if (cli_args->filter_type != TASK_FILTER_NONE) {
-            fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be set at a time\n");
+            fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be "
+                    "set at a time\n");
             argp_usage(state);
         }
         cli_args->id = uid;
@@ -266,7 +270,8 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
         // Support insertion of multiple symbols by implementing a dynamic
         // array of strings
 
-        env->trace.syms = reallocarray(env->trace.syms, env->trace.num_syms + 1, sizeof(char *));
+        env->trace.syms = reallocarray(env->trace.syms, env->trace.num_syms + 1,
+                                       sizeof(char *));
         if (!env->trace.syms) {
             fprintf(stderr, "Out-of-memory error during symbol allocation\n");
             return ENOMEM;
@@ -276,7 +281,8 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
         env->trace.num_syms++;
 
         if (env->trace.num_syms > MAX_STATES - 1 /* root */) {
-            fprintf(stderr, "Too many symbols (max %d symbols)\n", MAX_STATES - 1);
+            fprintf(stderr, "Too many symbols (max %d symbols)\n",
+                    MAX_STATES - 1);
             return E2BIG;
         }
 
@@ -301,11 +307,12 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
         state->next = state->argc; /* force argp to stop parsing here */
         break;
     case ARGP_KEY_END:
-        if (env->trace.mode == MODE_STACKING && (exists_address(env->trace.syms, env->trace.num_syms) ||
-                                                 exists_offset(env->trace.syms, env->trace.num_syms))) {
-            printf("WARNING: the use of address or func+offset in stacking mode is unsupported\n");
-            printf("         make sure the address you provided is a function\n");
-            printf("         otherwise the program will break\n");
+        if (env->trace.mode == MODE_STACKING &&
+            (exists_address(env->trace.syms, env->trace.num_syms) ||
+             exists_offset(env->trace.syms, env->trace.num_syms))) {
+            printf("WARNING: the use of address or func+offset in stacking "
+                   "mode is unsupported make sure the address you provided is "
+                   "a function otherwise the program will break\n");
         }
         break;
     default:
@@ -364,7 +371,8 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
         break;
     case ARGP_KEY_END:
         if (env->enforce.profiles_path == NULL) {
-            argp_failure(state, 1, 0, "missing required PROFILES_PATH argument");
+            argp_failure(state, 1, 0,
+                         "missing required PROFILES_PATH argument");
             return ARGP_ERR_UNKNOWN;
         }
         break;

@@ -6,11 +6,11 @@
 #ifndef __BPF_H
 #define __BPF_H
 
-#include <pthread.h>
-#include <stdint.h>
 #include "policy.h"
 #include "syscomb.skel.h"
 #include "task.h"
+#include <pthread.h>
+#include <stdint.h>
 
 struct shared_session_id {
     pthread_mutex_t mutex; // Mutex to protect access to the session id
