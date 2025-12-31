@@ -15,6 +15,11 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+const struct sockaddr_un SERVER_ADDR = {
+    .sun_family = AF_UNIX,
+    .sun_path = SERVER_SOCKET,
+};
+
 // Returns `NULL` if the next position of `buffer` would be invalid.
 char *nextbuf(char *buffer, char *buffer_end, size_t size) {
     char *next = buffer + size;

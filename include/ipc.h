@@ -1,10 +1,11 @@
 #ifndef IPC_H
 #define IPC_H
 
+#include "task.h"
 #include <stddef.h>
 #include <stdint.h>
-
-#include "task.h"
+#include <sys/socket.h>
+#include <sys/un.h>
 
 #define SERVER_RUNTIME_FOLDER "/run/syscomb"
 
@@ -19,6 +20,9 @@
 #define MAX_STR_SIZE (UINT16_MAX)
 #define PACKET_TYPE_BYTES 2
 #define SIZE_FIELD_BYTES 2
+
+// Socket address of the syscomb server
+extern const struct sockaddr_un SERVER_ADDR;
 
 // Generic structure of a packet
 //

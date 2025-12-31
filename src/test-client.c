@@ -1,20 +1,15 @@
-#include <arpa/inet.h>
-#include <linux/limits.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <signal.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <time.h>
-#include <unistd.h>
-
 #include "cli.h"
 #include "ipc.h"
 #include "policy.h"
 #include "task.h"
+#include <errno.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 static volatile sig_atomic_t exit_client = 0;
 
@@ -58,13 +53,8 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    const struct sockaddr_un addr = {
-        .sun_family = AF_UNIX,
-        .sun_path = SERVER_SOCKET,
-    };
-
     // Connect to the server address
-    err = connect(sockfd, (struct sockaddr *)&addr, sizeof(addr));
+    err = connect(sockfd, (struct sockaddr *)&SERVER_ADDR, sizeof(SERVER_ADDR));
     if (err < 0) {
         perror("connect");
         goto cleanup;
@@ -170,13 +160,15 @@ int main(int argc, char **argv) {
             goto cleanup;
             break;
         }
+
+        free_packet(out, type);
+        out = NULL; // Prevent double free when exiting the loop
     }
 
 cleanup:
-    free(out);
-    if (sockfd >= 0)
-        close(sockfd);
-    free(task.enforce.policy);
+    free_packet(out, type);
+    close(sockfd);
+    free_policy(task.enforce.policy);
     free(task.trace.syms);
     return err;
 }

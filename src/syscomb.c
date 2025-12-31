@@ -3,14 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <argp.h>
-#include <bpf/libbpf.h>
-#include <signal.h>
-#include <stdlib.h>
-#include <sys/syscall.h>
-#include <time.h>
-#include <unistd.h>
-
 #include "cli.h"
 #include "config.h"
 #include "pinning.h"
@@ -21,6 +13,15 @@
 #include "syscomb.skel.h"
 #include "task.h"
 #include "utils.h"
+#include <argp.h>
+#include <bpf/libbpf.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <time.h>
+#include <unistd.h>
+
+static const struct timespec SLEEP_DURATION = { .tv_sec = 0,
+                                                .tv_nsec = CLI_SLEEP_DURATION };
 
 static volatile sig_atomic_t exiting = 0;
 static bool verbose = false;
@@ -45,8 +46,6 @@ int main(int argc, char **argv) {
     uint32_t session_id = 0;
     pid_t pid;
     uid_t uid, gid;
-    struct timespec sleep_duration = { .tv_sec = 0,
-                                       .tv_nsec = CLI_SLEEP_DURATION };
     struct session session;
     time_t time_end;
 
@@ -227,7 +226,7 @@ int main(int argc, char **argv) {
     }
 
     while (!exiting) {
-        nanosleep(&sleep_duration, NULL);
+        nanosleep(&SLEEP_DURATION, NULL);
 
         // Lookup global variables
         err = bpf_map__lookup_elem(skel->maps.session_map, &session_id,
@@ -272,9 +271,7 @@ cleanup:
     unpin_links(skel);
     syscomb_bpf__destroy(skel);
     free_policy(policy);
-    if (args.trace.syms) {
-        free(args.trace.syms);
-    }
+    free(args.trace.syms);
 
     return err;
 }

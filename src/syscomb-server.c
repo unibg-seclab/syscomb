@@ -16,7 +16,6 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/un.h>
 #include <unistd.h>
 
 static volatile int sockfd = -1;
@@ -350,12 +349,8 @@ cleanup:
 int main() {
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     struct syscomb_bpf *skel = NULL;
-    int err = 0, instance;
+    int err = 0, instance, clientfd = -1;
     struct shared_session_id *shared_session_id = NULL;
-    struct sockaddr_un server = {
-        .sun_family = AF_UNIX,
-        .sun_path = SERVER_SOCKET,
-    };
 
     // TODO: Set server verbosity
 
@@ -369,6 +364,8 @@ int main() {
     // Clear eventual existing socket files
     // bind(2) fails if there is already a file, as the socket
     // would be considered "bound"
+    // TODO: We should prolly just fail as this may represent another active
+    // server instance
     unlink(SERVER_SOCKET);
 
     libbpf_set_print(libbpf_print_fn);
@@ -389,7 +386,7 @@ int main() {
     }
     printf("Initialize syscomb server (id=%d)\n", instance);
 
-    // Initialize shared session identifier
+    // Share session identifier
     shared_session_id = mmap(NULL, sizeof(*shared_session_id),
                              PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_SHARED,
                              -1, 0);
@@ -398,8 +395,15 @@ int main() {
         perror("failed to share the next available session identifier");
         goto full_cleanup;
     }
+
+    // Initialize shared session identifier
     shared_session_id->id = 0;
-    pthread_mutex_init(&shared_session_id->mutex, NULL);
+    err = pthread_mutex_init(&shared_session_id->mutex, NULL);
+    if (err) {
+        errno = err;
+        perror("failed to initialize mutex for session identifier");
+        goto full_cleanup;
+    }
 
     // Register signal handler to gracefully terminate the server
     if (signal(SIGINT, server_int_handler) == SIG_ERR) {
@@ -424,7 +428,7 @@ int main() {
     // we need to do a couple of tricks with fchmod/chmod
 
     fchmod(sockfd, 0600);
-    err = bind(sockfd, (struct sockaddr *)&server, sizeof(server));
+    err = bind(sockfd, (struct sockaddr *)&SERVER_ADDR, sizeof(SERVER_ADDR));
     if (err) {
         err = errno;
         perror("Could not bind the socket");
@@ -447,7 +451,7 @@ int main() {
         // We don't need to save information about the client
         // through sockaddr_un, we can get the client's identity through
         // getsockopt and SO_PEERCRED
-        int clientfd = accept4(sockfd, NULL, NULL, SOCK_CLOEXEC);
+        clientfd = accept4(sockfd, NULL, NULL, SOCK_CLOEXEC);
         if (exit_server)
             break;
         if (clientfd < 0) {
@@ -479,13 +483,16 @@ int main() {
         }
 
         if (pid == 0) {
+            // We can close sockfd as the child doesn't need it
+            // Do not remove the file though!
+            close(sockfd);
+
             // Handle the connection as fit
             err = handle_client(skel, instance, shared_session_id, clientfd,
                                 &clientcred);
 
-            // We can close sockfd as the child doesn't need it
-            // Do not remove the file though!
-            goto sock_cleanup;
+            // Terminate child process
+            goto partial_cleanup;
         } else {
             // The parent can close clientfd as it's needed only by the child
             close(clientfd);
@@ -495,16 +502,16 @@ int main() {
     printf("Exit\n");
 
 full_cleanup:
-    if (shared_session_id && shared_session_id != MAP_FAILED) {
+    // TODO: Terminate all child processes
+    if (shared_session_id && shared_session_id != MAP_FAILED)
         pthread_mutex_destroy(&shared_session_id->mutex);
-        munmap(shared_session_id, sizeof(*shared_session_id));
-    }
     unpin_links(skel);
-    syscomb_bpf__destroy(skel);
     unlink(SERVER_SOCKET);
-sock_cleanup:
-    if (sockfd >= 0)
-        close(sockfd);
+partial_cleanup:
+    close(clientfd);
+    close(sockfd);
+    munmap(shared_session_id, sizeof(*shared_session_id));
+    syscomb_bpf__destroy(skel);
 
     return err;
 }
