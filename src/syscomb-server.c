@@ -30,44 +30,62 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
 }
 
 /*
- * Load, attach, and pin BPF programs
+ * Open, load, attach, and pin BPF programs
  * Return the instance identifier if successful, negative error code otherwise
  */
-int bpf_init(struct syscomb_bpf *skel) {
-    int err;
+int bpf_init(struct syscomb_bpf **skel) {
+    LIBBPF_OPTS(bpf_object_open_opts, open_opts);
+    int err, instance;
 
-    bpf_program__set_autoload(skel->progs.monitor_syscall_event, false);
+    // Set libbpf print function
+    libbpf_set_print(libbpf_print_fn);
 
-    err = syscomb_bpf__load(skel);
-    if (err) {
-        fprintf(stderr, "failed to load BPF object: %s\n", strerror(-err));
-        goto cleanup;
+    *skel = syscomb_bpf__open_opts(&open_opts);
+    if (!(*skel)) {
+        err = -errno;
+        fprintf(stderr, "failed to open BPF object: %s\n", strerror(err));
+        return err;
     }
 
-    err = syscomb_bpf__attach(skel);
+    // We only load one single program in the syscall critical path and this
+    // cannot support some enforcement actions
+    err = bpf_program__set_autoload((*skel)->progs.monitor_syscall_event, false);
+    if (err) {
+        fprintf(stderr, "failed to disable loading of BPF program: %s\n",
+                strerror(-err));
+        return err;
+    }
+
+    err = syscomb_bpf__load(*skel);
+    if (err) {
+        fprintf(stderr, "failed to load BPF object: %s\n", strerror(-err));
+        return err;
+    }
+
+    err = syscomb_bpf__attach(*skel);
     if (err) {
         fprintf(stderr, "failed to attach BPF programs: %s\n", strerror(-err));
-        goto cleanup;
+        return err;
     }
 
     // Attach program to error injection functions with proper cookie settings,
     // ensuring the right mapping between error injection function and syscall
     // number
-    err = attach_kprobes(skel->progs.handle_syscall_event,
-                         &skel->links.handle_syscall_event);
+    err = attach_kprobes((*skel)->progs.handle_syscall_event,
+                         &(*skel)->links.handle_syscall_event);
     if (err) {
         fprintf(stderr, "failed to attach program enforcing syscall filters\n");
-        goto cleanup;
+        return err;
     }
 
-    err = pin_links(skel);
-    if (err < 0) {
+    instance = pin_links(*skel);
+    if (instance < 0) {
+        err = instance;
         fprintf(stderr, "failed to pin one of the links\n");
-        goto cleanup;
+        return err;
     }
 
-cleanup:
-    return err;
+    return instance;
 }
 
 // TODO: Forward termination requests to all child processes
@@ -347,7 +365,6 @@ cleanup:
 }
 
 int main() {
-    LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     struct syscomb_bpf *skel = NULL;
     int err = 0, instance, clientfd = -1;
     struct shared_session_id *shared_session_id = NULL;
@@ -368,22 +385,14 @@ int main() {
     // server instance
     unlink(SERVER_SOCKET);
 
-    libbpf_set_print(libbpf_print_fn);
-
-    skel = syscomb_bpf__open_opts(&open_opts);
-    if (!skel) {
-        err = errno;
-        fprintf(stderr, "failed to open BPF object: %s\n", strerror(err));
-        goto full_cleanup;
-    }
-
-    instance = bpf_init(skel);
+    instance = bpf_init(&skel);
     if (instance < 0) {
         err = -instance;
         fprintf(stderr, "failed to initialize BPF environment: %s\n",
                 strerror(instance));
         goto full_cleanup;
     }
+
     printf("Initialize syscomb server (id=%d)\n", instance);
 
     // Share session identifier
