@@ -37,6 +37,8 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
 int bpf_init(struct syscomb_bpf *skel) {
     int err;
 
+    bpf_program__set_autoload(skel->progs.monitor_syscall_event, false);
+
     err = syscomb_bpf__load(skel);
     if (err) {
         fprintf(stderr, "failed to load BPF object: %s\n", strerror(-err));
@@ -52,8 +54,8 @@ int bpf_init(struct syscomb_bpf *skel) {
     // Attach program to error injection functions with proper cookie settings,
     // ensuring the right mapping between error injection function and syscall
     // number
-    err = attach_kprobes(skel->progs.override_syscall_filter,
-                         &skel->links.override_syscall_filter);
+    err = attach_kprobes(skel->progs.handle_syscall_event,
+                         &skel->links.handle_syscall_event);
     if (err) {
         fprintf(stderr, "failed to attach program enforcing syscall filters\n");
         goto cleanup;

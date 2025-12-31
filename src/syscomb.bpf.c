@@ -993,8 +993,15 @@ static __always_inline u8 *get_current_syscall_bitmap(struct task_info *info) {
 /*
  * Monitor system call invocation to generate and enforce syscall filters.
  *
- * We attach this program to the syscall entry tracepoint only when generating
- * the filters, and when enforcing them with the log action.
+ * With the syscomb standalone client, we attach this program to the syscall
+ * entry tracepoint only when generating the filters, and when enforcing them
+ * with the log action. We prefer this solution because it delivers sensibly
+ * better performance with respect to using kprobes.
+ *
+ * With the syscomb client and server, we never attach this program since we
+ * always use kprobes attached to error injection functions to both generate and
+ * enforce the syscall filters. Indeed, we may need to support both tracing and
+ * enforcement sessions.
  */
 SEC("tp_btf/sys_enter")
 void BPF_PROG(monitor_syscall_event, struct pt_regs *regs, long syscall_id) {
@@ -1071,23 +1078,25 @@ static __always_inline void apply_enforce_action(struct pt_regs *ctx,
 }
 
 /*
- * Enforce syscall filters with kill-process, kill-thread, and errno actions.
+ * Handle system call invocation to generate and enforce syscall filters.
  *
- * We attach this program to error injection functions only when necessary
- * (i.e., when enforcing syscall filters with actions that must prevent the
- * execution of the syscall code).
+ * With the syscomb standalone client, we attach this program to error injection
+ * functions only when enforcing syscall filters with actions that must prevent
+ * the execution of the syscall code (i.e., kill-process, kill-thread, and errno
+ * actions).
+ *
+ * With the syscomb client and server, we attach this program to error injection
+ * functions since it allows us to both keep track of syscall invocations for
+ * generation and enforcement with any action.
  */
 SEC("kprobe.multi")
-int override_syscall_filter(struct pt_regs *ctx) {
+int handle_syscall_event(struct pt_regs *ctx) {
     int err = 0;
     struct task_info info;
-    u8 *syscalls = NULL;
-    struct session *session;
-    u64 syscall_id;
     struct task_struct *task;
-
-    // TODO: Move tracing and enforcement logic here to have a single hook point
-    // in the critical path of syscall invocation
+    struct session *session;
+    u8 *syscalls = NULL;
+    u64 syscall_id;
 
     err = get_task_info(&info);
     if (err || info.type == NOT_TO_TRACE /* skip non-tracee tasks */) {
@@ -1111,7 +1120,8 @@ int override_syscall_filter(struct pt_regs *ctx) {
         // i386 ABI
         bpf_printk("Syscalls belonging to the i386 architecture are not "
                    "allowed");
-        apply_enforce_action(ctx, session);
+        if (!session->is_tracing)
+            apply_enforce_action(ctx, session);
         return 0;
     }
 
@@ -1120,13 +1130,19 @@ int override_syscall_filter(struct pt_regs *ctx) {
     if (syscall_id >= NOF_SYSCALLS) {
         bpf_printk("Error during syscall filter evaluation: invalid syscall "
                    "number: %ld", syscall_id);
-        apply_enforce_action(ctx, session);
+        if (!session->is_tracing)
+            apply_enforce_action(ctx, session);
         return 1;
     }
 
-    if (!syscalls[syscall_id]) {
+    if (session->is_tracing) {
+        // TODO: Investigate why the clang build process crashes when using
+        // __sync_fetch_and_or(&syscalls[syscall_id], true);
+        syscalls[syscall_id] = true;
+    } else if (!syscalls[syscall_id]) {
         bpf_printk("Syscall filter violation: syscall %d", syscall_id);
-        apply_enforce_action(ctx, session);
+        if (!session->is_tracing)
+            apply_enforce_action(ctx, session);
     }
 
     return 0;

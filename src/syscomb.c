@@ -126,7 +126,7 @@ int main(int argc, char **argv) {
 
     if (args.tracing || (!args.tracing && args.enforce.action == ACTION_LOG)) {
         // Disable syscall filter override program
-        bpf_program__set_autoload(skel->progs.override_syscall_filter, false);
+        bpf_program__set_autoload(skel->progs.handle_syscall_event, false);
     } else {
         // Disable syscall monitoring program
         bpf_program__set_autoload(skel->progs.monitor_syscall_event, false);
@@ -181,8 +181,8 @@ int main(int argc, char **argv) {
         // Attach enforce program to error injection functions with proper
         // cookie settings, ensuring the right mapping between error injection
         // function and syscall number
-        err = attach_kprobes(skel->progs.override_syscall_filter,
-                             &skel->links.override_syscall_filter);
+        err = attach_kprobes(skel->progs.handle_syscall_event,
+                             &skel->links.handle_syscall_event);
         if (err) {
             err = -err;
             fprintf(stderr,
