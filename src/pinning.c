@@ -26,7 +26,7 @@ int pin_links(struct syscomb_bpf *skel) {
     srand(time(NULL));
     do {
         instance = rand();
-        snprintf(path, sizeof(path), "/sys/fs/bpf/syscomb-%d/%s", instance,
+        snprintf(path, sizeof(path), "/sys/fs/bpf/syscomb/%d-%s", instance,
                  prog_name);
     } while (access(path, F_OK) == 0);
 
@@ -40,7 +40,7 @@ int pin_links(struct syscomb_bpf *skel) {
 
         prog = *obj->progs[i].prog;
         prog_name = (char *)bpf_program__name(prog);
-        snprintf(path, sizeof(path), "/sys/fs/bpf/syscomb-%d/%s", instance,
+        snprintf(path, sizeof(path), "/sys/fs/bpf/syscomb/%d-%s", instance,
                  prog_name);
 
         err = bpf_link__pin(link, path);
@@ -98,7 +98,7 @@ int pin_session_links(struct syscomb_bpf *skel, uint32_t instance,
             continue;
         }
 
-        snprintf(path, sizeof(path), "/sys/fs/bpf/syscomb-%d/%s-%d", instance,
+        snprintf(path, sizeof(path), "/sys/fs/bpf/syscomb/%d-%s-%d", instance,
                  bpf_program__name(progs[i]), session_id);
 
         err = bpf_link__pin(link, path);
