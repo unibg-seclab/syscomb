@@ -227,7 +227,9 @@ int handle_client(struct syscomb_bpf *skel, int instance,
 
     if (task->filter_type == TASK_FILTER_COMMAND) {
         // Run command with the credentials of the client
-        // TODO: Send the child's stdin/stdout/stderr to the client
+        // TODO: Ensure the client resolves paths dependant on its own
+        // environment
+        // TODO: Move execution of the command to the client side
         pid = run_session_command(task->command_and_args, cred->uid, cred->gid,
                                   skel->maps.session_map, session_id);
         if (pid < 0) {
@@ -373,7 +375,7 @@ int main() {
     int err = 0, instance, clientfd = -1;
     struct shared_session_id *shared_session_id = NULL;
 
-    // TODO: Set server verbosity
+    // TODO: Parse server parameters (e.g., verbosity)
 
     if (setup_folders()) {
         err = errno;

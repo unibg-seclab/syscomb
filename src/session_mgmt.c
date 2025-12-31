@@ -259,8 +259,6 @@ int update_session_info(struct bpf_map *session_map, uint32_t session_id,
     return err;
 }
 
-// TODO: Support setting the environment of the executed command (e.g., PATH,
-// PWD, etc.)
 int run_session_command(char **command_and_args, uid_t uid, uid_t gid,
                         struct bpf_map *session_map, uint32_t session_id) {
     int err;
