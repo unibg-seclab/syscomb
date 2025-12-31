@@ -382,12 +382,9 @@ int main() {
         goto full_cleanup;
     }
 
-    // Clear eventual existing socket files
-    // bind(2) fails if there is already a file, as the socket
-    // would be considered "bound"
-    // TODO: We should prolly just fail as this may represent another active
-    // server instance
-    unlink(SERVER_SOCKET);
+    // Do not clear existing socket files, since this may represent
+    // the existance of an active syscomb server instance
+    // unlink(SERVER_SOCKET);
 
     instance = bpf_init(&skel);
     if (instance < 0) {
