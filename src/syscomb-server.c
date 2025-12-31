@@ -88,7 +88,6 @@ int bpf_init(struct syscomb_bpf **skel) {
     return instance;
 }
 
-// TODO: Forward termination requests to all child processes
 static void server_int_handler(int signo) {
     // Close the socket to force accept to terminate, as it is blocking
     // Also, we may need to call shutdown because calling close may not work
@@ -245,7 +244,7 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     err = send_packet(clientfd, NULL, PCK_ACK);
     if (err) {
         perror("failed to send ack about the session initialization");
-        goto unpin_session_links; // TODO: goto kill child process
+        goto finalize_session;
     }
 
     if (task->tracing && task->trace.duration) {
@@ -263,24 +262,24 @@ int handle_client(struct syscomb_bpf *skel, int instance,
         if (nevents < 0) {
             err = errno;
             perror("Error polling socket");
-            goto cleanup;
+            goto finalize_session;
         } else if (nevents == 1) {
             if (!(pfd.revents & POLLIN)) {
                 err = EINVAL;
                 fprintf(stderr, "Unexpected poll event: %d\n", pfd.revents);
-                goto cleanup;
+                goto finalize_session;
             }
 
             err = recv_packet(clientfd, &out, &type);
             if (err) {
                 fprintf(stderr, "Error parsing packet from client\n");
-                return err;
+                goto finalize_session;
             }
 
             if (type != PCK_BYE && type != PCK_TERM) {
                 err = EINVAL;
                 fprintf(stderr, "Unexpected packet type %d\n", type);
-                goto cleanup;
+                goto finalize_session;
             }
 
             // Exit when the client disconnects or requests to terminate the
@@ -296,7 +295,7 @@ int handle_client(struct syscomb_bpf *skel, int instance,
             err = -err;
             fprintf(stderr, "failed to lookup session information: %s\n",
                     strerror(err));
-            goto cleanup;
+            goto finalize_session;
         }
 
         // Terminate tracing when:
@@ -308,31 +307,36 @@ int handle_client(struct syscomb_bpf *skel, int instance,
         }
     }
 
+finalize_session:
     if (task->filter_type == TASK_FILTER_COMMAND) {
         // Terminate child process
+        // NOTE: We cannot move this after gathering the final policy, since
+        // the child process may perform syscalls that affect the traced policy
         kill_and_wait(pid);
     }
 
     printf("Session %d: Finalizing...\n", session_id);
 
-    if (task->tracing) {
-        // Export traced policy
-        policy = get_session_policy(skel->maps.state_map, session_id, task);
-        if (!policy) {
-            err = errno;
-            goto cleanup;
-        }
+    if (!err) {
+        if (task->tracing) {
+            // Export traced policy
+            policy = get_session_policy(skel->maps.state_map, session_id, task);
+            if (!policy) {
+                err = errno;
+                goto unpin_session_links;
+            }
 
-        // Send application policy to the client
-        err = send_packet(clientfd, policy, PCK_POL);
-        if (err) {
-            perror("failed to send tracing session termination");
-        }
-    } else {
-        // Send termination of enforcement session to the client
-        err = send_packet(clientfd, NULL, PCK_TERM);
-        if (err) {
-            perror("failed to send enforcement session termination");
+            // Send application policy to the client
+            err = send_packet(clientfd, policy, PCK_POL);
+            if (err) {
+                perror("failed to send tracing session termination");
+            }
+        } else {
+            // Send termination of enforcement session to the client
+            err = send_packet(clientfd, NULL, PCK_TERM);
+            if (err) {
+                perror("failed to send enforcement session termination");
+            }
         }
     }
 
@@ -516,9 +520,9 @@ full_cleanup:
         pthread_mutex_destroy(&shared_session_id->mutex);
     unpin_links(skel);
     unlink(SERVER_SOCKET);
+    close(sockfd);
 partial_cleanup:
     close(clientfd);
-    close(sockfd);
     munmap(shared_session_id, sizeof(*shared_session_id));
     syscomb_bpf__destroy(skel);
 
