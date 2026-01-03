@@ -15,6 +15,8 @@
 #include <stdint.h>
 #include <sys/socket.h>
 
+struct ucred;
+
 struct shared_session_id {
     pthread_mutex_t mutex; // Mutex to protect access to the session id
     uint32_t id;           // Next available session id
