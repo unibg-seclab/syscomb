@@ -335,8 +335,6 @@ char *decode_policy(char *buffer, char *buffer_end,
 // Returns the new buffer address, or `NULL` if the new address would be
 // invalid.
 char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
-    size_t argv = 0;
-
     // Encode filtering information
     buffer = encode_task_filter(buffer, buffer_end, task->filter_type);
     switch (task->filter_type) {
@@ -350,15 +348,10 @@ char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
         break;
     case TASK_FILTER_COMMAND:
         buffer = encode_uint32(buffer, buffer_end, task->id);
-        // TODO: Keep only the path of the command
         if (task->command_and_args) {
-            while (task->command_and_args[argv] != NULL) {
-                argv++;
-            }
-        }
-        buffer = encode_size(buffer, buffer_end, argv);
-        for (size_t i = 0; i < argv; i++) {
-            buffer = encode_str(buffer, buffer_end, task->command_and_args[i]);
+            // Encode only the path of the command (other arguments are not
+            // needed by the server)
+            buffer = encode_str(buffer, buffer_end, task->command_and_args[0]);
         }
         break;
     }
@@ -393,7 +386,6 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
     if (!buffer)
         return NULL;
 
-    size_t argv = 0;
     switch (task->filter_type) {
     case TASK_FILTER_NONE:
         // Nothing to decode
@@ -417,18 +409,9 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
         if (task->id > INT32_MAX)
             return NULL;
 
-        // TODO: Keep only the path of the command
-
-        buffer = decode_size(buffer, buffer_end, &argv);
-        if (argv > MAX_ARGS)
-            return NULL;
-
-        task->command_and_args = calloc(argv + 1, sizeof(char *));
-        for (size_t i = 0; i < argv; i++) {
-            buffer = alloc_decode_str(buffer, buffer_end,
-                                      &task->command_and_args[i]);
-        }
-        task->command_and_args[argv] = NULL;
+        task->command_and_args = calloc(1, sizeof(char *));
+        buffer = alloc_decode_str(buffer, buffer_end,
+                                  &task->command_and_args[0]);
         break;
     }
 
