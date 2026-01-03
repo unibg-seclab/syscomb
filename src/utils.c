@@ -560,8 +560,6 @@ int kill_and_wait_child_process(pid_t pid) {
     return 0;
 }
 
-#define MAXBUF (BUFSIZ * 2)
-
 int read_process_status(int pid, char *buf, size_t bufsiz) {
     char path[32]; // Holds /proc/4294967296/status\0
     sprintf(path, "/proc/%d/status", pid);
@@ -585,46 +583,44 @@ int read_process_status(int pid, char *buf, size_t bufsiz) {
     return 0;
 }
 
-int pgeteuid(int pid) {
+#define MAXBUF (BUFSIZ * 2)
+
+int get_process_status_field(int pid, const char *field, uint32_t *id) {
     char buf[MAXBUF];
 
     if (read_process_status(pid, buf, sizeof(buf)) < 0) {
         return INVALID_UID;
     }
 
-    char *ppid_loc = strstr(buf, "\nUid:");
-    if (!ppid_loc) {
-        fprintf(stderr, "Error user identifier not found\n");
-        return INVALID_UID;
+    char *field_loc = strstr(buf, field);
+    if (!field_loc) {
+        fprintf(stderr, "Error field not found\n");
+        return -1;
     }
 
-    int ruid, euid;
-    int ret = sscanf(ppid_loc, "\nUid:\t%d\t%d", &ruid, &euid);
+    char pattern[strlen(field) + 4]; // field + '\t' + '%' + 'd' + '\0'
+    snprintf(pattern, sizeof(pattern), "%s\t%%d", field);
+    int ret = sscanf(field_loc, pattern, id);
     if (!ret || ret == EOF) {
-        perror("Error parsing user identifier");
-        return INVALID_UID;
+        perror("Error parsing process field");
+        return -1;
     }
 
-    return euid;
+    return 0;
 }
 
-int pgetppid(int pid) {
-    char buf[MAXBUF];
-
-    if (read_process_status(pid, buf, sizeof(buf)) < 0) {
-        return 0;
+uid_t pgetuid(int pid) {
+    uid_t ruid;
+    if (get_process_status_field(pid, "\nUid:", &ruid) < 0) {
+        return INVALID_UID;
     }
 
-    char *ppid_loc = strstr(buf, "\nPPid:");
-    if (!ppid_loc) {
-        fprintf(stderr, "Error parent process information not found\n");
-        return 0;
-    }
+    return ruid;
+}
 
-    int ppid;
-    int ret = sscanf(ppid_loc, "\nPPid:\t%d", &ppid);
-    if (!ret || ret == EOF) {
-        perror("Error parsing parent process id");
+pid_t pgetppid(int pid) {
+    pid_t ppid;
+    if (get_process_status_field(pid, "\nPPid:", (uint32_t *)&ppid) < 0) {
         return 0;
     }
 

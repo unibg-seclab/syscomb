@@ -95,16 +95,16 @@ int kill_and_wait_process(pid_t pid);
 int kill_and_wait_child_process(pid_t pid);
 
 /*
- * Get the effective user identifier of a given process identifier
- * Return the effective user identifier on success, INVALID_UID on error
+ * Get the real user identifier of a given process identifier
+ * Return the real user identifier on success, INVALID_UID on error
  */
-int pgeteuid(int pid);
+uid_t pgetuid(int pid);
 
 /*
  * Get the parent process identifier of a given process identifier from
  * https://stackoverflow.com/a/73694926
  * Return the parent process identifier on success, 0 on error
  */
-int pgetppid(int pid);
+pid_t pgetppid(int pid);
 
 #endif /* __UTILS_H */

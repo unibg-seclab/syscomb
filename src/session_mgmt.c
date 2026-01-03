@@ -33,7 +33,7 @@ int has_permissions(struct ucred *cred, struct task_t *task) {
         // Allow when the client is root or the user id of the target task
         // matches the client user id
 
-        euid = pgeteuid(task->id);
+        euid = pgetuid(task->id);
         if (euid == INVALID_UID) {
             fprintf(stderr, "Could not find effective uid of pid %d\n",
                     task->id);
