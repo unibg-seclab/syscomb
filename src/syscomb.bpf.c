@@ -261,17 +261,15 @@ int enable_child_process_tracing(struct pt_regs *ctx) {
 
     if (!session->is_attached) {
         task = bpf_get_current_task_btf();
-        if ((pid_t)session->filter_id == task->pid) {
-            // Mark current task as a tracee
-            ids = (struct tracee_item){
-                .session_id = session_id,
-                .state_id = 0 /* root state */
-            };
-            success = add_tracee(session, task, NULL, &ids);
-            if (!success) {
-                bpf_printk("Error adding task to the tracee task set");
-                return 1;
-            }
+        // Mark current task as a tracee
+        ids = (struct tracee_item){
+            .session_id = session_id,
+            .state_id = 0 /* root state */
+        };
+        success = add_tracee(session, task, NULL, &ids);
+        if (!success) {
+            bpf_printk("Error adding task to the tracee task set");
+            return 1;
         }
     }
     return 0;

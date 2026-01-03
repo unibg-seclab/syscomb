@@ -3,10 +3,9 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
-#define _GNU_SOURCE
-
 #include "session_mgmt.h"
 
+#include "ipc.h"
 #include "probes.h"
 #include "session.h"
 #include "utils.h"
@@ -15,6 +14,69 @@
 #include <errno.h>
 #include <signal.h>
 #include <unistd.h>
+
+int has_permissions(struct ucred *cred, struct task_t *task) {
+    uid_t euid; // Effective user id of the target task
+    pid_t ppid; // Parent process id of the target task
+
+    switch (task->filter_type) {
+    case TASK_FILTER_NONE:
+        // Allow only if the client is root
+        if (cred->uid != 0 /* root user */) {
+            fprintf(stderr, "Client uid %d is not allowed to trace all tasks\n",
+                    cred->uid);
+            return false;
+        }
+        break;
+    case TASK_FILTER_PID:
+    case TASK_FILTER_TID:
+        // Allow when the client is root or the user id of the target task
+        // matches the client user id
+
+        euid = pgeteuid(task->id);
+        if (euid == INVALID_UID) {
+            fprintf(stderr, "Could not find effective uid of pid %d\n",
+                    task->id);
+            return false;
+        }
+
+        if (cred->uid != 0 /* root user */ && euid != cred->uid) {
+            fprintf(stderr, "Client uid %d is not allowed to trace/enforce pid "
+                    "%d with effective uid %d\n", cred->uid, task->id, euid);
+            return false;
+        }
+        break;
+    case TASK_FILTER_UID:
+        // Allow when the client is root or the client user id matches the
+        // target user id
+        if (cred->uid != 0 /* root user */ && task->id != cred->uid) {
+            fprintf(stderr,
+                    "Client uid %d is not allowed to trace/enforce uid %d\n",
+                    cred->uid, task->id);
+            return false;
+        }
+        break;
+    case TASK_FILTER_COMMAND:
+        // Allow request if the task id matches one of the client child
+        // processes
+
+        ppid = pgetppid(task->id);
+        if (!ppid) {
+            fprintf(stderr, "Could not find parent of pid %d\n", task->id);
+            return false;
+        }
+
+        if (ppid != cred->pid) {
+            fprintf(stderr,
+                    "Client process (pid %d) is not the parent of pid %d\n",
+                    cred->pid, task->id);
+            return false;
+        }
+        break;
+    }
+
+    return true;
+}
 
 uint32_t retrieve_session_id(struct bpf_map *session_map,
                              struct shared_session_id *shared_session_id) {
@@ -181,10 +243,9 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
     case TASK_FILTER_COMMAND:
         // Trace by command name
         // Attach uprobe to the entry point of the command
-        // TODO: Limit attachment to the child process
         err = attach_entry_point_uprobe(
             skel->progs.enable_child_process_tracing,
-            -1 /* all pids */,
+            task->id /* command pid */,
             session_id,
             task->command_and_args[0],
             &skel->links.enable_child_process_tracing
@@ -228,79 +289,6 @@ int del_filter_info(struct syscomb_bpf *skel, struct task_t *task) {
     }
 
     return err;
-}
-
-int update_session_info(struct bpf_map *session_map, uint32_t session_id,
-                        uint32_t new_filter_id) {
-    struct session session;
-    int err = 0;
-
-    // Lookup session information
-    err = bpf_map__lookup_elem(session_map, &session_id, sizeof(session_id),
-                               &session, sizeof(session), 0);
-    if (err) {
-        fprintf(stderr, "failed to lookup session information: %s\n",
-                strerror(-err));
-        return err;
-    }
-
-    // Update filter id
-    session.filter_id = new_filter_id;
-
-    // Update contents of the session map
-    err = bpf_map__update_elem(session_map, &session_id, sizeof(session_id),
-                               &session, sizeof(session), 0);
-    if (err) {
-        fprintf(stderr, "failed to update session information: %s\n",
-                strerror(-err));
-        return err;
-    }
-
-    return err;
-}
-
-int run_session_command(char **command_and_args, uid_t uid, uid_t gid,
-                        struct bpf_map *session_map, uint32_t session_id) {
-    int err;
-    pid_t pid;
-
-    pid = fork();
-    if (pid == -1) {
-        err = -errno;
-        perror("failed to fork current process");
-        return err;
-    }
-
-    if (pid == 0 /* child process */) {
-        if (uid != getuid() || gid != getgid()) {
-            // Set desired UNIX permissions before the execution of the command
-            err = set_unix_permissions(uid, gid);
-            if (err) {
-                return -err;
-            }
-        }
-
-        // Enable tracing by setting the target task identifier
-        err = update_session_info(session_map, session_id, getpid());
-        if (err) {
-            fprintf(stderr, "failed to update filter information: %s\n",
-                    strerror(-err));
-            return err;
-        }
-
-        // Run command with empty environment
-        err = execvpe(command_and_args[0], command_and_args, NULL);
-        if (err) {
-            err = -errno;
-            fprintf(stderr, "failed to execute command %s: %s\n",
-                    command_and_args[0], strerror(err));
-            return err;
-        }
-    }
-
-    // Parent process
-
-    return pid;
 }
 
 struct app_policy *get_session_policy(struct bpf_map *state_map,

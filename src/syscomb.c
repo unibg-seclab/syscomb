@@ -45,7 +45,8 @@ int main(int argc, char **argv) {
     struct syscomb_bpf *skel = NULL;
     uint32_t session_id = 0;
     pid_t pid;
-    uid_t uid, gid;
+    uid_t uid;
+    gid_t gid;
     struct session session;
     time_t time_end;
 
@@ -146,15 +147,39 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    // Initialize filtering options
-    err = add_filter_info(skel, session_id, &args);
+    // Initialize syscalls map
+    err = add_session_states(skel->maps.state_map, session_id, &args);
     if (err) {
         err = -err;
         goto cleanup;
     }
 
-    // Initialize syscalls map
-    err = add_session_states(skel->maps.state_map, session_id, &args);
+    if (args.filter_type == TASK_FILTER_COMMAND) {
+        // TODO: Check what happens if original_uid or original_gid is
+        // INVALID_UID (i.e., dropping root as the root user
+        // with/without sudo)
+        uid = args.keep_root ? 0 : get_original_uid();
+        gid = args.keep_root ? 0 : get_original_gid();
+
+        // Spawn a child process, if necessary change its user permissions, and
+        // wait for a notification from the parent to start the execution of the
+        // command
+        pid = setup_command_runner(args.command_and_args, uid, gid);
+        if (pid < 0) {
+            err = -pid;
+            fprintf(stderr, "failed to setup command runner: %s\n",
+                    strerror(err));
+            goto cleanup;
+        }
+
+        // Set filtering id equal to process identifier of the child process
+        // This is used by add_filter_info to attach the uprobe only to the
+        // child process
+        args.id = pid;
+    }
+
+    // Initialize filtering options
+    err = add_filter_info(skel, session_id, &args);
     if (err) {
         err = -err;
         goto cleanup;
@@ -200,17 +225,14 @@ int main(int argc, char **argv) {
     printf("%s...\n", args.tracing ? "Tracing" : "Enforcement");
 
     if (args.filter_type == TASK_FILTER_COMMAND) {
-        // TODO: Check what happens if original_uid or original_gid is
-        // INVALID_UID (i.e., dropping root as the root user
-        // with/without sudo)
-        uid = args.keep_root ? 0 : get_original_uid();
-        gid = args.keep_root ? 0 : get_original_gid();
-
-        pid = run_session_command(args.command_and_args, uid, gid,
-                                  skel->maps.session_map, session_id);
-        if (pid < 0) {
-            err = -pid;
-            fprintf(stderr, "failed to run command: %s\n", strerror(err));
+        // Notify child process to proceed with the execution of the
+        // command
+        err = kill(pid, SIGUSR1);
+        if (err) {
+            err = errno;
+            fprintf(stderr,
+                    "failed to notify command runner process: %s\n",
+                    strerror(err));
             goto cleanup;
         }
     }
@@ -250,7 +272,7 @@ int main(int argc, char **argv) {
 
     if (args.filter_type == TASK_FILTER_COMMAND) {
         // Terminate child process
-        kill_and_wait(pid);
+        kill_and_wait_child_process(pid);
     }
 
     if (args.tracing) {

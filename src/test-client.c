@@ -2,6 +2,7 @@
 #include "ipc.h"
 #include "policy.h"
 #include "task.h"
+#include "utils.h"
 #include <errno.h>
 #include <poll.h>
 #include <signal.h>
@@ -47,7 +48,7 @@ int main(int argc, char **argv) {
     }
 
     // Create communication socket
-    int sockfd = socket(AF_UNIX, SOCK_STREAM, 0);
+    int sockfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (sockfd < 0) {
         perror("socket");
         goto cleanup;
@@ -60,6 +61,30 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    pid_t pid = 0;
+    if (task.filter_type == TASK_FILTER_COMMAND) {
+        // TODO: Check what happens if original_uid or original_gid is
+        // INVALID_UID (i.e., dropping root as the root user
+        // with/without sudo)
+        uid_t uid = task.keep_root ? 0 : get_original_uid();
+        gid_t gid = task.keep_root ? 0 : get_original_gid();
+
+        // Spawn a child process, if necessary change its user permissions, and
+        // wait for a notification from the parent to start the execution of the
+        // command
+        pid = setup_command_runner(task.command_and_args, uid, gid);
+        if (pid < 0) {
+            err = -pid;
+            fprintf(stderr, "failed to setup command runner: %s\n",
+                    strerror(err));
+            goto cleanup;
+        }
+
+        // Set filtering id equal to process identifier of the child process
+        task.id = pid;
+    }
+
+    // Send tracing/enforcement task to the server
     err = send_packet(sockfd, &task, PCK_TASK);
     if (err) {
         perror("send_packet");
@@ -102,7 +127,7 @@ int main(int argc, char **argv) {
             goto cleanup;
         }
 
-        err = recv_packet(sockfd, (void **)&out, &type);
+        err = recv_packet(sockfd, &out, &type);
         if (err) {
             perror("Error parsing packet from server");
             goto cleanup;
@@ -118,6 +143,19 @@ int main(int argc, char **argv) {
 
             printf("%s...\n", task.tracing ? "Tracing" : "Enforcement");
             is_task_ok = true;
+
+            if (task.filter_type == TASK_FILTER_COMMAND) {
+                // Notify child process to proceed with the execution of the
+                // command
+                err = kill(pid, SIGUSR1);
+                if (err) {
+                    err = errno;
+                    fprintf(stderr,
+                            "failed to notify command runner process: %s\n",
+                            strerror(err));
+                    goto cleanup;
+                }
+            }
             break;
         case PCK_BYE:
             printf("Connection closed by the server\n");
@@ -166,6 +204,11 @@ int main(int argc, char **argv) {
     }
 
 cleanup:
+    if (task.filter_type == TASK_FILTER_COMMAND && pid > 0) {
+        // Terminate child process
+        kill_and_wait_child_process(pid);
+    }
+
     free_packet(out, type);
     close(sockfd);
     free_policy(task.enforce.policy);

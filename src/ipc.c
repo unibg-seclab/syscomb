@@ -349,6 +349,8 @@ char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
         buffer = encode_uint32(buffer, buffer_end, task->id);
         break;
     case TASK_FILTER_COMMAND:
+        buffer = encode_uint32(buffer, buffer_end, task->id);
+        // TODO: Keep only the path of the command
         if (task->command_and_args) {
             while (task->command_and_args[argv] != NULL) {
                 argv++;
@@ -411,6 +413,12 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
         break;
 
     case TASK_FILTER_COMMAND:
+        buffer = decode_uint32(buffer, buffer_end, &task->id);
+        if (task->id > INT32_MAX)
+            return NULL;
+
+        // TODO: Keep only the path of the command
+
         buffer = decode_size(buffer, buffer_end, &argv);
         if (argv > MAX_ARGS)
             return NULL;

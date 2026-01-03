@@ -3,17 +3,21 @@
  * SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
  */
 
+#define _GNU_SOURCE
+
 #include "utils.h"
 
 #include "config.h"
 #include <ctype.h>
 #include <elf.h>
 #include <errno.h>
+#include <poll.h>
 #include <pwd.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -262,7 +266,7 @@ int set_unix_permissions(uid_t uid, uid_t gid) {
         // Resume group id
         err = setgid(gid);
         if (err) {
-            fprintf(stderr, "failed to resume original group id %d: %s\n", gid,
+            fprintf(stderr, "failed to set group id %d: %s\n", gid,
                     strerror(errno));
             return errno;
         }
@@ -270,7 +274,7 @@ int set_unix_permissions(uid_t uid, uid_t gid) {
         // Resume user id
         err = setuid(uid);
         if (err) {
-            fprintf(stderr, "failed to resume original user id %d: %s\n", uid,
+            fprintf(stderr, "failed to set user id %d: %s\n", uid,
                     strerror(errno));
             return errno;
         }
@@ -439,7 +443,101 @@ cleanup:
 
 // TODO: Implement get_elf_info (class, entry point, machine)
 
-int kill_and_wait(pid_t pid) {
+int setup_command_runner(char **command_and_args, uid_t uid, gid_t gid) {
+    sigset_t mask;
+    pid_t pid;
+    int err, sig;
+
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGUSR1);
+
+    // Block signal before the fork to avoid race conditions where the parent
+    // signals before the child is ready to receive it
+    sigprocmask(SIG_BLOCK, &mask, NULL);
+
+    pid = fork();
+    if (pid == -1) {
+        err = -errno;
+        perror("failed to fork current process");
+        return err;
+    }
+
+    if (pid == 0 /* child process */) {
+        if (uid != getuid() || gid != getgid()) {
+            // Set desired UNIX permissions before the execution of the command
+            err = set_unix_permissions(uid, gid);
+            if (err) {
+                return -err;
+            }
+        }
+
+        sigwait(&mask, &sig);
+
+        // Unblock signals before executing the command
+        sigprocmask(SIG_UNBLOCK, &mask, NULL);
+
+        // Run command with empty environment
+        err = execvpe(command_and_args[0], command_and_args, NULL);
+        if (err) {
+            err = -errno;
+            fprintf(stderr, "failed to execute command %s: %s\n",
+                    command_and_args[0], strerror(err));
+            return err;
+        }
+    }
+
+    // Parent process
+
+    // Unblock signals in the parent process
+    sigprocmask(SIG_UNBLOCK, &mask, NULL);
+
+    return pid;
+}
+
+int kill_and_wait_process(pid_t pid) {
+    // Forward signal to the process
+    int err = kill(pid, SIGTERM);
+    if (err) {
+        err = errno;
+        fprintf(stderr, "failed to terminate process: %s\n",
+                strerror(err));
+        return err;
+    }
+
+    int pidfd = syscall(SYS_pidfd_open, pid, 0);
+    if (pidfd < 0) {
+        err = errno;
+        fprintf(stderr, "failed to open pidfd for process %d: %s\n",
+                pid, strerror(err));
+        goto cleanup;
+    }
+
+    // Wait for the process to exit to ensure no loss of syscall events (as long
+    // as the process terminates within the timeout)
+    struct pollfd pfd = { .fd = pidfd, .events = POLLIN };
+    int nevents = poll(&pfd, 1, COMMAND_TERM_TIMEOUT);
+    if (nevents < 0) {
+        err = errno;
+        fprintf(stderr, "failed to poll pidfd for process %d: %s\n",
+                pid, strerror(err));
+        goto cleanup;
+    } else if (nevents == 0) {
+        err = ETIMEDOUT;
+        fprintf(stderr, "timeout expired while waiting for process %d "
+                "termination\n", pid);
+        goto cleanup;
+    } else if (nevents == 1 && !(pfd.revents & POLLIN)) {
+        err = EINVAL;
+        fprintf(stderr, "Unexpected poll event: %d\n", pfd.revents);
+        goto cleanup;
+    }
+
+cleanup:
+    close(pidfd);
+    return err;
+}
+
+int kill_and_wait_child_process(pid_t pid) {
     // Forward signal to the child process
     int err = kill(pid, SIGTERM);
     if (err) {
@@ -460,4 +558,75 @@ int kill_and_wait(pid_t pid) {
     }
 
     return 0;
+}
+
+#define MAXBUF (BUFSIZ * 2)
+
+int read_process_status(int pid, char *buf, size_t bufsiz) {
+    char path[32]; // Holds /proc/4294967296/status\0
+    sprintf(path, "/proc/%d/status", pid);
+
+    FILE *fp = fopen(path, "r");
+    if (!fp) {
+        perror("Error opening process status");
+        return -1;
+    }
+
+    size_t ret = fread(buf, sizeof(char), bufsiz - 1, fp);
+    if (!ret) {
+        perror("Error reading process status");
+        fclose(fp);
+        return -1;
+    }
+
+    buf[ret++] = '\0';
+    fclose(fp);
+
+    return 0;
+}
+
+int pgeteuid(int pid) {
+    char buf[MAXBUF];
+
+    if (read_process_status(pid, buf, sizeof(buf)) < 0) {
+        return INVALID_UID;
+    }
+
+    char *ppid_loc = strstr(buf, "\nUid:");
+    if (!ppid_loc) {
+        fprintf(stderr, "Error user identifier not found\n");
+        return INVALID_UID;
+    }
+
+    int ruid, euid;
+    int ret = sscanf(ppid_loc, "\nUid:\t%d\t%d", &ruid, &euid);
+    if (!ret || ret == EOF) {
+        perror("Error parsing user identifier");
+        return INVALID_UID;
+    }
+
+    return euid;
+}
+
+int pgetppid(int pid) {
+    char buf[MAXBUF];
+
+    if (read_process_status(pid, buf, sizeof(buf)) < 0) {
+        return 0;
+    }
+
+    char *ppid_loc = strstr(buf, "\nPPid:");
+    if (!ppid_loc) {
+        fprintf(stderr, "Error parent process information not found\n");
+        return 0;
+    }
+
+    int ppid;
+    int ret = sscanf(ppid_loc, "\nPPid:\t%d", &ppid);
+    if (!ret || ret == EOF) {
+        perror("Error parsing parent process id");
+        return 0;
+    }
+
+    return ppid;
 }

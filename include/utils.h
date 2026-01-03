@@ -72,9 +72,39 @@ int resume_env_variables();
 int get_elf_entry_point(char *path, uint64_t *ep);
 
 /*
+ * Run command with the fork-exec pattern
+
+ * After the fork, i.e., during the pre-exec stage, the child process drops user
+ * permissions and waits for the notification of the parent before executing the
+ * command
+ *
+ * Returns 0 on success, a negative value on error
+ */
+int setup_command_runner(char **command_and_args, uid_t uid, gid_t gid);
+
+/*
+ * Send signal to the process and wait for it to exit.
+ * This is necessary to ensure no loss of syscall events.
+ */
+int kill_and_wait_process(pid_t pid);
+
+/*
  * Send signal to the child process and wait for it to exit.
  * This is necessary to ensure no loss of syscall events.
  */
-int kill_and_wait(pid_t pid);
+int kill_and_wait_child_process(pid_t pid);
+
+/*
+ * Get the effective user identifier of a given process identifier
+ * Return the effective user identifier on success, INVALID_UID on error
+ */
+int pgeteuid(int pid);
+
+/*
+ * Get the parent process identifier of a given process identifier from
+ * https://stackoverflow.com/a/73694926
+ * Return the parent process identifier on success, 0 on error
+ */
+int pgetppid(int pid);
 
 #endif /* __UTILS_H */

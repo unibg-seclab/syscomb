@@ -120,7 +120,6 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     void *out = NULL;
     struct task_t *task = NULL;
     uint32_t session_id;
-    pid_t pid;
     time_t time_end = 0;
     bool exit_client_request = false;
     struct session session;
@@ -156,14 +155,19 @@ int handle_client(struct syscomb_bpf *skel, int instance,
         goto cleanup;
     }
 
-    // TODO: Validate client credentials to authorize the kind of request
-
     task = (struct task_t *)out;
     out = NULL; // Prevent double free of out in cleanup
 
     printf("--- PCK START ---\n");
     print_task(task);
     printf("--- PCK END ---\n");
+
+    // Ensure the client has permissions to execute the requested task
+    if (!has_permissions(cred, task)) {
+        err = EPERM;
+        fprintf(stderr, "Client does not have permissions for the task\n");
+        goto cleanup;
+    }
 
     // Retrieve a valid session identifier for the new session
     session_id = retrieve_session_id(skel->maps.session_map, shared_session_id);
@@ -223,20 +227,6 @@ int handle_client(struct syscomb_bpf *skel, int instance,
         err = -err;
         fprintf(stderr, "failed to pin session links\n");
         goto unpin_session_links;
-    }
-
-    if (task->filter_type == TASK_FILTER_COMMAND) {
-        // Run command with the credentials of the client
-        // TODO: Ensure the client resolves paths dependant on its own
-        // environment
-        // TODO: Move execution of the command to the client side
-        pid = run_session_command(task->command_and_args, cred->uid, cred->gid,
-                                  skel->maps.session_map, session_id);
-        if (pid < 0) {
-            err = -pid;
-            fprintf(stderr, "failed to run command: %s\n", strerror(err));
-            goto unpin_session_links;
-        }
     }
 
     printf("Session %d: %s...\n", session_id,
@@ -314,7 +304,7 @@ finalize_session:
         // Terminate child process
         // NOTE: We cannot move this after gathering the final policy, since
         // the child process may perform syscalls that affect the traced policy
-        kill_and_wait(pid);
+        kill_and_wait_process(task->id);
     }
 
     printf("Session %d: Finalizing...\n", session_id);
