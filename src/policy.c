@@ -912,7 +912,7 @@ int export_policy(struct app_policy *app_policy, char *filepath) {
 
     FILE *fp = fopen(filepath, "w");
     if (!fp) {
-        fprintf(stderr, "Could not open file: %s\n", strerror(ferror(fp)));
+        fprintf(stderr, "Could not open %s for writing\n", filepath);
         return 1;
     }
 
