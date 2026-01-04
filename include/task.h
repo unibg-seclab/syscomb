@@ -9,7 +9,10 @@
 
 struct task_trace_t {
     long duration;
+    char **orig_syms;
+    char **paths;
     char **syms;
+    size_t *offsets;
     size_t num_syms;
     char *output;
     enum mode mode;
@@ -36,6 +39,7 @@ struct task_t {
 
 struct task_t *make_task();
 void task_set_defaults(struct task_t *task);
+int complete_task_info(struct task_t *task);
 void free_task(struct task_t *task);
 uint32_t get_nof_states(const struct task_t *task);
 bool is_stacking(const struct task_t *task);

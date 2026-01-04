@@ -296,7 +296,6 @@ struct app_policy *get_session_policy(struct bpf_map *state_map,
                                       struct task_t *task) {
     int err, inner_map_id, inner_map_fd;
     struct app_policy *policy = NULL;
-    char *bin = task->command_and_args ? task->command_and_args[0] : NULL;
 
     // Get session-specific state map
     err = bpf_map__lookup_elem(state_map, &session_id, sizeof(session_id),
@@ -317,8 +316,7 @@ struct app_policy *get_session_policy(struct bpf_map *state_map,
     }
 
     // Export traced policy
-    policy = get_policy(bin, task->trace.mode, task->trace.syms, inner_map_fd,
-                        get_nof_states(task), task->trace.to_reduce);
+    policy = get_policy(task, inner_map_fd);
 
     close(inner_map_fd);
     return policy;

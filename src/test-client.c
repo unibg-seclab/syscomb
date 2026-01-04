@@ -23,8 +23,8 @@ int main(int argc, char **argv) {
     void *out = NULL;
 
     // Initialize CLI arguments
-    struct task_t task;
-    task_set_defaults(&task);
+    struct task_t *task = make_task();
+    task_set_defaults(task);
 
     // Initialize argp for the syscomb command
     const struct argp argp = {
@@ -35,17 +35,20 @@ int main(int argc, char **argv) {
     };
 
     // Parse syscomb arguments and subcommands
-    err = argp_parse(&argp, argc, argv, ARGP_IN_ORDER, NULL, &task);
+    err = argp_parse(&argp, argc, argv, ARGP_IN_ORDER, NULL, task);
     if (err) {
         goto cleanup;
     }
 
-    if (!task.tracing) {
-        printf("Policy file: %s\n", task.enforce.profiles_path);
-        task.enforce.policy = import_policy(task.enforce.profiles_path);
-        printf("policy imported\n");
-        printf("%p\n", task.enforce.policy);
+    // Complete task information (e.g., resolve command and symbol paths)
+    err = complete_task_info(task);
+    if (err) {
+        fprintf(stderr, "failed to complete task information: %s\n",
+                strerror(err));
+        goto cleanup;
     }
+
+    print_task(task);
 
     // Create communication socket
     int sockfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -62,17 +65,17 @@ int main(int argc, char **argv) {
     }
 
     pid_t pid = 0;
-    if (task.filter_type == TASK_FILTER_COMMAND) {
+    if (task->filter_type == TASK_FILTER_COMMAND) {
         // TODO: Check what happens if original_uid or original_gid is
         // INVALID_UID (i.e., dropping root as the root user
         // with/without sudo)
-        uid_t uid = task.keep_root ? 0 : get_original_uid();
-        gid_t gid = task.keep_root ? 0 : get_original_gid();
+        uid_t uid = task->keep_root ? 0 : get_original_uid();
+        gid_t gid = task->keep_root ? 0 : get_original_gid();
 
         // Spawn a child process, if necessary change its user permissions, and
         // wait for a notification from the parent to start the execution of the
         // command
-        pid = setup_command_runner(task.command_and_args, uid, gid);
+        pid = setup_command_runner(task->command_and_args, uid, gid);
         if (pid < 0) {
             err = -pid;
             fprintf(stderr, "failed to setup command runner: %s\n",
@@ -81,11 +84,11 @@ int main(int argc, char **argv) {
         }
 
         // Set filtering id equal to process identifier of the child process
-        task.id = pid;
+        task->id = pid;
     }
 
     // Send tracing/enforcement task to the server
-    err = send_packet(sockfd, &task, PCK_TASK);
+    err = send_packet(sockfd, task, PCK_TASK);
     if (err) {
         perror("send_packet");
         goto cleanup;
@@ -141,10 +144,10 @@ int main(int argc, char **argv) {
                 goto cleanup;
             }
 
-            printf("%s...\n", task.tracing ? "Tracing" : "Enforcement");
+            printf("%s...\n", task->tracing ? "Tracing" : "Enforcement");
             is_task_ok = true;
 
-            if (task.filter_type == TASK_FILTER_COMMAND) {
+            if (task->filter_type == TASK_FILTER_COMMAND) {
                 // Notify child process to proceed with the execution of the
                 // command
                 err = kill(pid, SIGUSR1);
@@ -166,7 +169,7 @@ int main(int argc, char **argv) {
             exit_client = true;
             break;
         case PCK_POL:
-            if (!task.tracing /* enforcement */ || !is_task_ok) {
+            if (!task->tracing /* enforcement */ || !is_task_ok) {
                 fprintf(stderr, "Unexpected termination of tracing task\n");
                 err = EINVAL;
                 goto cleanup;
@@ -174,8 +177,8 @@ int main(int argc, char **argv) {
 
             policy = (struct app_policy *)out;
             print_policy(policy);
-            if (task.trace.output) {
-                export_policy(policy, task.trace.output);
+            if (task->trace.output) {
+                export_policy(policy, task->trace.output);
             }
             // NOTE: We do not free the policy, since it is an alias of the out
             // pointer that will be freed later.
@@ -183,7 +186,7 @@ int main(int argc, char **argv) {
             exit_client = true;
             break;
         case PCK_TERM:
-            if (task.tracing || !is_task_ok) {
+            if (task->tracing || !is_task_ok) {
                 fprintf(stderr, "Unexpected termination of enforcement task\n");
                 err = EINVAL;
                 goto cleanup;
@@ -204,14 +207,13 @@ int main(int argc, char **argv) {
     }
 
 cleanup:
-    if (task.filter_type == TASK_FILTER_COMMAND && pid > 0) {
+    if (task->filter_type == TASK_FILTER_COMMAND && pid > 0) {
         // Terminate child process
         kill_and_wait_child_process(pid);
     }
 
     free_packet(out, type);
     close(sockfd);
-    free_policy(task.enforce.policy);
-    free(task.trace.syms);
+    free_task(task);
     return err;
 }

@@ -51,8 +51,8 @@ int main(int argc, char **argv) {
     time_t time_end;
 
     // Initialize CLI arguments
-    struct task_t args;
-    task_set_defaults(&args);
+    struct task_t *args = make_task();
+    task_set_defaults(args);
 
     // Initialize argp for the syscomb command
     const struct argp argp = {
@@ -63,26 +63,23 @@ int main(int argc, char **argv) {
     };
 
     // Parse syscomb arguments and subcommands
-    err = argp_parse(&argp, argc, argv, ARGP_IN_ORDER, NULL, &args);
+    err = argp_parse(&argp, argc, argv, ARGP_IN_ORDER, NULL, args);
     if (err) {
         goto cleanup;
     }
 
     // Set global verbose variable
-    verbose = args.verbose;
+    verbose = args->verbose;
 
-    if (!args.tracing) {
-        args.enforce.policy = import_policy(args.enforce.profiles_path);
-        policy = args.enforce.policy;
-        if (!policy) {
-            fprintf(stderr, "Failed to import policy from %s\n",
-                    args.enforce.profiles_path);
-            err = -1;
-            goto cleanup;
-        }
+    // Complete task information (e.g., resolve command and symbol paths)
+    err = complete_task_info(args);
+    if (err) {
+        fprintf(stderr, "failed to complete task information: %s\n",
+                strerror(err));
+        goto cleanup;
     }
 
-    nof_states = get_nof_states(&args);
+    nof_states = get_nof_states(args);
 
     libbpf_set_print(libbpf_print_fn);
 
@@ -103,20 +100,20 @@ int main(int argc, char **argv) {
 
     // Avoid automatic loading of unnecessary programs
 
-    if (args.filter_type != TASK_FILTER_COMMAND) {
+    if (args->filter_type != TASK_FILTER_COMMAND) {
         // Disable child process tracing program
         bpf_program__set_autoload(skel->progs.enable_child_process_tracing,
                                   false);
     }
 
-    if (nof_states == 1 || (args.tracing && args.trace.mode == MODE_STACKING) ||
-        (!args.tracing && policy->mode == MODE_STACKING)) {
+    if (nof_states == 1 || (args->tracing && args->trace.mode == MODE_STACKING) ||
+           (!args->tracing && args->enforce.policy->mode == MODE_STACKING)) {
         // Disable basic state transition program
         bpf_program__set_autoload(skel->progs.trigger_state_transition, false);
     }
 
-    if (nof_states == 1 || (args.tracing && args.trace.mode != MODE_STACKING) ||
-        (!args.tracing && policy->mode != MODE_STACKING)) {
+    if (nof_states == 1 || (args->tracing && args->trace.mode != MODE_STACKING) ||
+        (!args->tracing && args->enforce.policy->mode != MODE_STACKING)) {
         // Disable stacking state transition programs
         bpf_program__set_autoload(skel->progs.trigger_enter_state_transition,
                                   false);
@@ -124,7 +121,7 @@ int main(int argc, char **argv) {
                                   false);
     }
 
-    if (args.tracing || (!args.tracing && args.enforce.action == ACTION_LOG)) {
+    if (args->tracing || (!args->tracing && args->enforce.action == ACTION_LOG)) {
         // Disable syscall filter override program
         bpf_program__set_autoload(skel->progs.handle_syscall_event, false);
     } else {
@@ -140,7 +137,7 @@ int main(int argc, char **argv) {
     }
 
     // Initialize mode of operation
-    err = add_session_info(skel->maps.session_map, session_id, &args);
+    err = add_session_info(skel->maps.session_map, session_id, args);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to add session info: %s\n", strerror(err));
@@ -148,23 +145,23 @@ int main(int argc, char **argv) {
     }
 
     // Initialize syscalls map
-    err = add_session_states(skel->maps.state_map, session_id, &args);
+    err = add_session_states(skel->maps.state_map, session_id, args);
     if (err) {
         err = -err;
         goto cleanup;
     }
 
-    if (args.filter_type == TASK_FILTER_COMMAND) {
+    if (args->filter_type == TASK_FILTER_COMMAND) {
         // TODO: Check what happens if original_uid or original_gid is
         // INVALID_UID (i.e., dropping root as the root user
         // with/without sudo)
-        uid = args.keep_root ? 0 : get_original_uid();
-        gid = args.keep_root ? 0 : get_original_gid();
+        uid = args->keep_root ? 0 : get_original_uid();
+        gid = args->keep_root ? 0 : get_original_gid();
 
         // Spawn a child process, if necessary change its user permissions, and
         // wait for a notification from the parent to start the execution of the
         // command
-        pid = setup_command_runner(args.command_and_args, uid, gid);
+        pid = setup_command_runner(args->command_and_args, uid, gid);
         if (pid < 0) {
             err = -pid;
             fprintf(stderr, "failed to setup command runner: %s\n",
@@ -175,11 +172,11 @@ int main(int argc, char **argv) {
         // Set filtering id equal to process identifier of the child process
         // This is used by add_filter_info to attach the uprobe only to the
         // child process
-        args.id = pid;
+        args->id = pid;
     }
 
     // Initialize filtering options
-    err = add_filter_info(skel, session_id, &args);
+    err = add_filter_info(skel, session_id, args);
     if (err) {
         err = -err;
         goto cleanup;
@@ -188,7 +185,7 @@ int main(int argc, char **argv) {
     // Attach state transition uprobes to all processes
     // Unfortunately this is necessary if we want to support state transitions
     // also on child processes of the inital tracee
-    err = attach_transition_uprobes(skel, -1 /* all pids */, session_id, &args);
+    err = attach_transition_uprobes(skel, -1 /* all pids */, session_id, args);
     if (err) {
         err = -err;
         goto cleanup;
@@ -201,7 +198,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    if (!args.tracing && args.enforce.action != ACTION_LOG) {
+    if (!args->tracing && args->enforce.action != ACTION_LOG) {
         // Attach enforce program to error injection functions with proper
         // cookie settings, ensuring the right mapping between error injection
         // function and syscall number
@@ -222,9 +219,9 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    printf("%s...\n", args.tracing ? "Tracing" : "Enforcement");
+    printf("%s...\n", args->tracing ? "Tracing" : "Enforcement");
 
-    if (args.filter_type == TASK_FILTER_COMMAND) {
+    if (args->filter_type == TASK_FILTER_COMMAND) {
         // Notify child process to proceed with the execution of the
         // command
         err = kill(pid, SIGUSR1);
@@ -243,8 +240,8 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    if (args.tracing && args.trace.duration) {
-        time_end = time(NULL) + args.trace.duration;
+    if (args->tracing && args->trace.duration) {
+        time_end = time(NULL) + args->trace.duration;
     }
 
     while (!exiting) {
@@ -265,27 +262,27 @@ int main(int argc, char **argv) {
         // - we attached to the target task and all tracee tasks are terminated
         // - we reach the target duration
         if ((session.is_attached && !session.tracee_task_count) ||
-            (args.tracing && args.trace.duration && time(NULL) > time_end)) {
+            (args->tracing && args->trace.duration && time(NULL) > time_end)) {
             exiting = 1;
         }
     }
 
-    if (args.filter_type == TASK_FILTER_COMMAND) {
+    if (args->filter_type == TASK_FILTER_COMMAND) {
         // Terminate child process
         kill_and_wait_child_process(pid);
     }
 
-    if (args.tracing) {
+    if (args->tracing) {
         // Export traced policy
-        policy = get_session_policy(skel->maps.state_map, session_id, &args);
+        policy = get_session_policy(skel->maps.state_map, session_id, args);
         if (!policy) {
             err = errno;
             goto cleanup;
         }
 
         print_policy(policy);
-        if (args.trace.output) {
-            export_policy(policy, args.trace.output);
+        if (args->trace.output) {
+            export_policy(policy, args->trace.output);
         }
     }
 
@@ -293,7 +290,7 @@ cleanup:
     unpin_links(skel);
     syscomb_bpf__destroy(skel);
     free_policy(policy);
-    free(args.trace.syms);
+    free_task(args);
 
     return err;
 }

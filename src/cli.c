@@ -176,9 +176,11 @@ int parse_pid(char *arg, long *pid) {
     }
     return 0;
 }
+
 int parse_uid(char *arg, long *uid) {
     return parse_pid(arg, uid) && *uid >= INVALID_UID;
 }
+
 bool parse_filter_type(int key, char *arg, struct argp_state *state) {
     struct task_t *cli_args = state->input;
     long pid, tid, uid;
@@ -230,11 +232,35 @@ bool parse_filter_type(int key, char *arg, struct argp_state *state) {
     return 1; // Something found, stop parsing
 }
 
+int parse_command_and_args(char **in, char ***out) {
+    int argc = 0;
+    while (in[argc] != NULL) {
+        argc++;
+    }
+
+    *out = calloc(argc + 1 /* NULL */, sizeof(char *));
+    if (!(*out)) {
+        return errno;
+    }
+
+    for (int i = 0; i < argc; i++) {
+        (*out)[i] = strdup(in[i]);
+    }
+
+    return 0;
+}
+
 /** Parsing of the trace subcommand **/
+
+// We use strdup when assigning strings to the task_t structure, not because
+// it's strictly necessary, but to have a uniform ownership model of the strings
+// (i.e., the task_t structure always owns its strings and is responsible for
+// freeing them)
 
 static error_t parse_trace(int key, char *arg, struct argp_state *state) {
     struct task_t *env = state->input;
     int mode;
+    int err;
 
     env->tracing = true;
 
@@ -270,14 +296,15 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
         // Support insertion of multiple symbols by implementing a dynamic
         // array of strings
 
-        env->trace.syms = reallocarray(env->trace.syms, env->trace.num_syms + 1,
-                                       sizeof(char *));
-        if (!env->trace.syms) {
+        env->trace.orig_syms = reallocarray(env->trace.orig_syms,
+                                            env->trace.num_syms + 1,
+                                            sizeof(char *));
+        if (!env->trace.orig_syms) {
             fprintf(stderr, "Out-of-memory error during symbol allocation\n");
             return ENOMEM;
         }
 
-        env->trace.syms[env->trace.num_syms] = arg;
+        env->trace.orig_syms[env->trace.num_syms] = strdup(arg);
         env->trace.num_syms++;
 
         if (env->trace.num_syms > MAX_STATES - 1 /* root */) {
@@ -296,20 +323,25 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
         env->trace.mode = (enum mode)mode;
         break;
     case 'o':
-        env->trace.output = arg;
+        env->trace.output = strdup(arg);
         break;
     case 'r':
         env->trace.to_reduce = true;
         break;
     case ARGP_KEY_ARG:
-        env->command_and_args = &state->argv[state->next - 1];
+        err = parse_command_and_args(&state->argv[state->next - 1],
+                                     &env->command_and_args);
+        if (err) {
+            perror("Error allocating command and arguments");
+            return err;
+        }
         env->filter_type = TASK_FILTER_COMMAND;
         state->next = state->argc; /* force argp to stop parsing here */
         break;
     case ARGP_KEY_END:
         if (env->trace.mode == MODE_STACKING &&
-            (exists_address(env->trace.syms, env->trace.num_syms) ||
-             exists_offset(env->trace.syms, env->trace.num_syms))) {
+                (exists_address(env->trace.orig_syms, env->trace.num_syms) ||
+                exists_offset(env->trace.orig_syms, env->trace.num_syms))) {
             printf("WARNING: the use of address or func+offset in stacking "
                    "mode is unsupported make sure the address you provided is "
                    "a function otherwise the program will break\n");
@@ -323,10 +355,16 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
 
 /** Parsing of the enforce subcommand **/
 
+// We use strdup when assigning strings to the task_t structure, not because
+// it's strictly necessary, but to have a uniform ownership model of the strings
+// (i.e., the task_t structure always owns its strings and is responsible for
+// freeing them)
+
 static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
     struct task_t *env = state->input;
     int action;
     int error;
+    int err;
 
     env->tracing = false;
 
@@ -362,11 +400,16 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
         break;
     case ARGP_KEY_ARG:
         if (!env->enforce.profiles_path) {
-            env->enforce.profiles_path = arg;
+            env->enforce.profiles_path = strdup(arg);
         } else {
-            env->command_and_args = &state->argv[state->next - 1];
-            state->next = state->argc; /* force argp to stop parsing here */
+            err = parse_command_and_args(&state->argv[state->next - 1],
+                                         &env->command_and_args);
+            if (err) {
+                perror("Error allocating command and arguments");
+                return err;
+            }
             env->filter_type = TASK_FILTER_COMMAND;
+            state->next = state->argc; /* force argp to stop parsing here */
         }
         break;
     case ARGP_KEY_END:

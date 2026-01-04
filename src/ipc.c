@@ -15,6 +15,14 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#if __BIG_ENDIAN__
+# define htonll(x) (x)
+# define ntohll(x) (x)
+#else
+# define htonll(x) (((uint64_t)htonl((x) & 0xFFFFFFFF) << 32) | htonl((x) >> 32))
+# define ntohll(x) (((uint64_t)ntohl((x) & 0xFFFFFFFF) << 32) | ntohl((x) >> 32))
+#endif
+
 const struct sockaddr_un SERVER_ADDR = {
     .sun_family = AF_UNIX,
     .sun_path = SERVER_SOCKET,
@@ -34,9 +42,32 @@ char *nextbuf(char *buffer, char *buffer_end, size_t size) {
 
 // -------------------------------- Encoding and decoding of integers
 
-// We only have 16-bit and 32-bit unsigned integer converting functions
+// We only have 16-bit, 32-bit, and 64-bit unsigned integer converting functions
 // for the correct byte order, so as long as we send only positive numbers
 // we should be fine.
+
+// Encode a 64-bit unsigned integer `value` to `buffer`
+// Returns the new buffer address, or `NULL` if the new address would be
+// invalid.
+char *encode_uint64(char *buffer, char *buffer_end, uint64_t value) {
+    char *next = nextbuf(buffer, buffer_end, sizeof(value));
+    if (next == NULL)
+        return NULL;
+
+    *(uint64_t *)buffer = htonll(value);
+    return next;
+}
+// Decode a 64-bit unsigned integer from `buffer` into `value`.
+// Returns the new buffer address.
+// Returns `NULL` if the next buffer address would be invalid.
+char *decode_uint64(char *buffer, char *buffer_end, uint64_t *value) {
+    char *next = nextbuf(buffer, buffer_end, sizeof(*value));
+    if (next == NULL)
+        return NULL;
+
+    *value = ntohll(*(uint64_t *)buffer);
+    return next;
+}
 
 // Encode a 32-bit unsigned integer `value` to `buffer`
 // Returns the new buffer address, or `NULL` if the new address would be
@@ -187,6 +218,69 @@ char *alloc_decode_str(char *buffer, char *buffer_end, char **str) {
 
     return next;
 }
+
+// -------------------------------- Encoding and decoding of arrays
+
+// Encode an array of `n` strings from `arr`.
+// Returns the new buffer address, or `NULL` if the new address would be
+// invalid.
+char *encode_str_array(char *buffer, char *buffer_end, char **arr, size_t n) {
+    buffer = encode_size(buffer, buffer_end, n);
+    for (size_t i = 0; i < n; i++) {
+        buffer = encode_str(buffer, buffer_end, arr[i]);
+    }
+
+    return buffer;
+}
+
+// Decode an array of `n` strings into `arr`.
+// This function allocates `arr` and it is up to the caller to free the memory.
+// Returns the new buffer address, or `NULL` if the new address would be
+// invalid.
+char *decode_str_array(char *buffer, char *buffer_end, char ***arr, size_t *n) {
+    buffer = decode_size(buffer, buffer_end, n);
+    if (buffer == NULL)
+        return NULL;
+
+    *arr = calloc(*n, sizeof(char *));
+    for (size_t i = 0; i < *n; i++) {
+        buffer = alloc_decode_str(buffer, buffer_end, &(*arr)[i]);
+    }
+
+    return buffer;
+}
+
+// Encode an array of `n` uint64_t from `arr`.
+// Returns the new buffer address, or `NULL` if the new address would be
+// invalid.
+char *encode_uint64_array(char *buffer, char *buffer_end, uint64_t *arr,
+                          size_t n) {
+    buffer = encode_size(buffer, buffer_end, n);
+    for (size_t i = 0; i < n; i++) {
+        buffer = encode_uint64(buffer, buffer_end, arr[i]);
+    }
+
+    return buffer;
+}
+
+// Decode an array of `n` uint64_t into `arr`.
+// This function allocates `arr` and it is up to the caller to free the memory.
+// Returns the new buffer address, or `NULL` if the new address would be
+// invalid.
+char *decode_uint64_array(char *buffer, char *buffer_end, uint64_t **arr,
+                          size_t *n) {
+    buffer = decode_size(buffer, buffer_end, n);
+    if (buffer == NULL)
+        return NULL;
+
+    *arr = calloc(*n, sizeof(uint64_t));
+    for (size_t i = 0; i < *n; i++) {
+        buffer = decode_uint64(buffer, buffer_end, &(*arr)[i]);
+    }
+
+    return buffer;
+}
+
 // -------------------------------- Encoding and decoding of different enums
 
 // Encodes a `enum packet_type` as a `uint16_t`.
@@ -363,10 +457,13 @@ char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
     if (task->tracing) {
         // Encode tracing information
         buffer = encode_mode(buffer, buffer_end, task->trace.mode);
-        buffer = encode_size(buffer, buffer_end, task->trace.num_syms);
-        for (size_t i = 0; i < task->trace.num_syms; i++) {
-            buffer = encode_str(buffer, buffer_end, task->trace.syms[i]);
-        }
+        buffer = encode_str_array(buffer, buffer_end, task->trace.paths,
+                                  task->trace.num_syms);
+        buffer = encode_str_array(buffer, buffer_end, task->trace.syms,
+                                  task->trace.num_syms);
+        buffer = encode_uint64_array(buffer, buffer_end,
+                                     (uint64_t *)task->trace.offsets,
+                                     task->trace.num_syms);
         buffer = encode_uint32(buffer, buffer_end,
                                (uint32_t)task->trace.duration);
         buffer = encode_bool(buffer, buffer_end, task->trace.to_reduce);
@@ -426,14 +523,14 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
         if (!buffer)
             return NULL;
 
-        buffer = decode_size(buffer, buffer_end, &task->trace.num_syms);
-        if (task->trace.num_syms > MAX_STATES)
+        size_t na, nb, nc;
+        buffer = decode_str_array(buffer, buffer_end, &task->trace.paths, &na);
+        buffer = decode_str_array(buffer, buffer_end, &task->trace.syms, &nb);
+        buffer = decode_uint64_array(buffer, buffer_end,
+                                     (uint64_t **)&task->trace.offsets, &nc);
+        if (na > MAX_STATES || na != nb || nb != nc)
             return NULL;
-
-        task->trace.syms = calloc(task->trace.num_syms, sizeof(char *));
-        for (size_t i = 0; i < task->trace.num_syms; i++) {
-            buffer = alloc_decode_str(buffer, buffer_end, &task->trace.syms[i]);
-        }
+        task->trace.num_syms = na;
 
         uint32_t duration;
         buffer = decode_uint32(buffer, buffer_end, &duration);

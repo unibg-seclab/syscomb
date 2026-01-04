@@ -13,6 +13,7 @@
 #include <stdlib.h>
 
 #include "policy.h"
+#include "task.h"
 #include "utils.h"
 
 const char *ACTION_NAMES[] = {
@@ -352,56 +353,40 @@ void flow_based_backpropagation(struct app_state *states, uint32_t num) {
     }
 }
 
-struct app_policy *get_policy(char *bin, enum mode mode,
-                              char **attachment_points, int inner_map_fd,
-                              uint32_t nof_states, bool to_reduce) {
-    struct app_policy *policy = malloc(sizeof(*policy));
-    uint32_t nof_syms = nof_states - 1 /* root */, i;
+struct app_policy *get_policy(struct task_t *task, int inner_map_fd) {
+    struct app_policy *policy;
+    uint32_t nof_states = get_nof_states(task);
+    uint32_t nof_syms = nof_states - 1 /* root */;
     int err;
 
-    policy->bin = bin;
-    policy->mode = mode;
+    policy = malloc(sizeof(*policy));
+    if (!policy) {
+        fprintf(stderr, "Out-of-memory error during policy allocation\n");
+        return NULL;
+    }
+
+    policy->bin = task->command_and_args ? strdup(task->command_and_args[0]) : NULL;
+    policy->mode = task->trace.mode;
     policy->nof_states = nof_states;
-    policy->paths = malloc(sizeof(*policy->paths) * nof_syms);
-    policy->syms = malloc(sizeof(*policy->syms) * nof_syms);
+
+    policy->paths = calloc(nof_syms, sizeof(*policy->paths));
+    policy->syms = calloc(nof_syms, sizeof(*policy->syms));
     policy->offsets = malloc(sizeof(*policy->offsets) * nof_syms);
     policy->states = malloc(sizeof(*policy->states) * nof_states);
-
-    if (policy->paths) {
-        for (i = 0; i < nof_syms; i++) {
-            policy->paths[i] = NULL;
-        }
-    }
-
-    if (policy->syms) {
-        for (i = 0; i < nof_syms; i++) {
-            policy->syms[i] = NULL;
-        }
-    }
-
-    if (!policy || !policy->paths || !policy->syms || !policy->offsets ||
-        !policy->states) {
+    if (!policy->paths || !policy->syms || !policy->offsets || !policy->states) {
         fprintf(stderr, "Out-of-memory error during policy allocation\n");
         free_policy(policy);
         return NULL;
     }
 
-    if (bin) {
-        policy->bin = get_absolute_binary_path(bin);
-        if (!policy->bin) {
-            fprintf(stderr, "Cannot resolve path %s\n", bin);
-            free_policy(policy);
-            return NULL;
-        }
+    // Set attachment probes information
+    for (uint32_t i = 0; i < nof_syms; i++) {
+        policy->paths[i] = strdup(task->trace.paths[i]);
+        policy->syms[i] = strdup(task->trace.syms[i]);
+        policy->offsets[i] = task->trace.offsets[i];
     }
 
-    err = get_paths_syms_and_offsets(attachment_points, nof_syms, policy->paths,
-                                     policy->syms, policy->offsets);
-    if (err) {
-        free_policy(policy);
-        return NULL;
-    }
-
+    // Retrieve syscall profiles and control-flow information
     err = get_states(inner_map_fd, policy->states, nof_states);
     if (err) {
         free_policy(policy);
@@ -412,10 +397,10 @@ struct app_policy *get_policy(char *bin, enum mode mode,
     // prune them
     prune_states(policy, get_unreachable_states,
                  "WARNING: %s:%s+0x%lx has never been reached\n", NULL,
-                 to_reduce);
+                 task->trace.to_reduce);
 
     // Update syscall profiles with the use of backpropagation
-    if (mode == MODE_SECCOMP) {
+    if (task->trace.mode == MODE_SECCOMP) {
         flow_based_backpropagation(policy->states, policy->nof_states);
     }
 
@@ -423,7 +408,7 @@ struct app_policy *get_policy(char *bin, enum mode mode,
     // prune them
     prune_states(policy, get_unnecessary_states,
                  "INFO: %s:%s+0x%lx is not necessary\n", update_outgoing_edges,
-                 to_reduce);
+                 task->trace.to_reduce);
 
     return policy;
 }
@@ -533,7 +518,6 @@ struct app_policy *parse_policy(char *json) {
             goto cleanup;
         }
 
-        // TODO: When specified use it to match the executed binary
         app_policy->bin = strdup(binary->valuestring);
     }
 

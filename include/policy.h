@@ -62,6 +62,11 @@ enum mode {
 };
 
 /*
+ * Forward declaration of task structure to avoid circular dependencies
+ */
+struct task_t;
+
+/*
  * Bitmap-like arrays encoding the syscall profile and the next possible
  * states
  */
@@ -100,9 +105,7 @@ int init_states(int inner_state_map_fd, struct app_policy *policy);
 
 // Read eBPF map to construct the syscall profiles and recover the control-flow
 // information necessary for integrity check during enforcement
-struct app_policy *get_policy(char *bin, enum mode mode,
-                              char **attachment_points, int inner_map_fd,
-                              uint32_t nof_states, bool to_reduce);
+struct app_policy *get_policy(struct task_t *task, int inner_map_fd);
 
 // Parse syscall profiles and control-flow information from JSON
 struct app_policy *parse_policy(char *json_str);

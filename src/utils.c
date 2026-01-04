@@ -150,6 +150,23 @@ char *get_absolute_binary_path(char *bin) {
     return fullpath;
 }
 
+int replace_with_absolute_binary_path(char **path) {
+    if (!path || !*path)
+        return EINVAL;
+
+    char *absolute_path = get_absolute_binary_path(*path);
+    if (!absolute_path) {
+        fprintf(stderr, "Cannot resolve binary path %s: %s\n", *path,
+                strerror(errno));
+        return errno;
+    }
+
+    free(*path);
+    *path = absolute_path;
+
+    return 0;
+}
+
 bool is_hex_string(char *str) {
     if (!str)
         return false;

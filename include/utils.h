@@ -27,6 +27,14 @@
 char *get_absolute_binary_path(char *path);
 
 /*
+ * Replace binary path with its absolute path (it assumes that *path can be
+ * freed and its new value will be freed by the caller)
+ *
+ * Return 0 on success, otherwise it returns an error code
+ */
+int replace_with_absolute_binary_path(char **path);
+
+/*
  * Check if the string is a hex number
  */
 bool is_hex_string(char *str);

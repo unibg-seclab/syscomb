@@ -163,6 +163,8 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     printf("--- PCK END ---\n");
 
     // Ensure the client has permissions to execute the requested task
+    // TODO: Verify command and symbols paths are absolute and accessible by the
+    // client (?)
     if (!has_permissions(cred, task)) {
         err = EPERM;
         fprintf(stderr, "Client does not have permissions for the task\n");

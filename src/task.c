@@ -1,6 +1,7 @@
 #include "task.h"
 
-#include <asm-generic/errno-base.h>
+#include "utils.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -26,7 +27,10 @@ void task_set_defaults(struct task_t *task) {
     task->verbose = false;
     task->trace = (struct task_trace_t){
         .duration = 0,
+        .orig_syms = NULL,
+        .paths = NULL,
         .syms = NULL,
+        .offsets = NULL,
         .num_syms = 0,
         .output = NULL,
         .mode = MODE_SECCOMP,
@@ -38,6 +42,77 @@ void task_set_defaults(struct task_t *task) {
         .error_code = EPERM,
         .policy = NULL,
     };
+}
+
+int resolve_symbols_to_paths(struct task_t *task) {
+    if (!task->trace.num_syms) {
+        // Nothing to resolve
+        return 0;
+    }
+
+    task->trace.paths = calloc(task->trace.num_syms, sizeof(char *));
+    task->trace.syms = calloc(task->trace.num_syms, sizeof(char *));
+    task->trace.offsets = calloc(task->trace.num_syms, sizeof(size_t));
+    if (!task->trace.paths || !task->trace.syms || !task->trace.offsets) {
+        perror("Error allocating paths, symbols, and offsets");
+        return errno;
+    }
+
+    // Resolve symbols to absolute binary paths, symbols, and offsets
+    return get_paths_syms_and_offsets(task->trace.orig_syms,
+                                      task->trace.num_syms, task->trace.paths,
+                                      task->trace.syms, task->trace.offsets);
+}
+
+int complete_task_info(struct task_t *task) {
+    int err = 0;
+    struct app_policy *policy = NULL;
+
+    if (task->filter_type == TASK_FILTER_COMMAND) {
+        // Resolve command to absolute binary path
+        err = replace_with_absolute_binary_path(&task->command_and_args[0]);
+        if (err) {
+            return err;
+        }
+    }
+
+    if (task->tracing) {
+        err = resolve_symbols_to_paths(task);
+        if (err) {
+            return err;
+        }
+    } else if (!task->tracing) {
+        // Import policy from file
+        task->enforce.policy = import_policy(task->enforce.profiles_path);
+        if (!task->enforce.policy) {
+            err = errno;
+            fprintf(stderr, "Failed to import policy from %s: %s\n",
+                    task->enforce.profiles_path, strerror(err));
+            return err;
+        }
+
+        policy = task->enforce.policy;
+
+        // Resolve binary path to absolute path
+        if (policy->bin) {
+            err = replace_with_absolute_binary_path(&policy->bin);
+            if (err) {
+                return err;
+            }
+
+            // TODO: Verify matching between command_and_args[0] and policy->bin
+        }
+
+        // Resolve attachment probe paths to absolute binary paths
+        for (uint32_t i = 0; i < policy->nof_states - 1 /* root state */; i++) {
+            err = replace_with_absolute_binary_path(&policy->paths[i]);
+            if (err) {
+                return err;
+            }
+        }
+    }
+
+    return 0;
 }
 
 void free_task(struct task_t *task) {
@@ -52,13 +127,18 @@ void free_task(struct task_t *task) {
     }
 
     if (task->tracing) {
-        if (task->trace.syms) {
-            for (size_t i = 0; i < task->trace.num_syms; i++) {
-                free(task->trace.syms[i]);
-            }
-            free(task->trace.syms);
+        for (size_t i = 0; i < task->trace.num_syms; i++) {
+            free(task->trace.orig_syms[i]);
+            free(task->trace.paths[i]);
+            free(task->trace.syms[i]);
         }
+        free(task->trace.orig_syms);
+        free(task->trace.paths);
+        free(task->trace.syms);
+        free(task->trace.offsets);
+        free(task->trace.output);
     } else {
+        free(task->enforce.profiles_path);
         free_policy(task->enforce.policy);
     }
 
@@ -106,9 +186,9 @@ void print_task(const struct task_t *task) {
     if (task->tracing) {
         printf("Mode:        %d\n", task->trace.mode);
         printf("Num syms:    %zu\n", task->trace.num_syms);
-        for (int i = 0; i < task->trace.num_syms; i++) {
-            printf("  %s\n", task->trace.syms[i]);
-        }
+        for (int i = 0; i < task->trace.num_syms; i++)
+            printf("  path=%s, sym=%s, offset=%zu\n", task->trace.paths[i],
+                   task->trace.syms[i], task->trace.offsets[i]);
         printf("Duration:    %ld\n", task->trace.duration);
         printf("To reduce:   %d\n", task->trace.to_reduce);
     } else {

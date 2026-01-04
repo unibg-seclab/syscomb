@@ -287,23 +287,9 @@ int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
     // Setup paths, symbols, and offsets
     if (task->tracing) {
         cnt = task->trace.num_syms;
-
-        paths = calloc(cnt, sizeof(char *));
-        syms = calloc(cnt, sizeof(char *));
-        offsets = calloc(cnt, sizeof(size_t));
-        if (!paths || !syms || !offsets) {
-            err = -errno;
-            perror("Error allocating paths, symbols, and offsets");
-            goto cleanup;
-        }
-
-        // Split binary paths, symbols, and offsets
-        err = get_paths_syms_and_offsets(task->trace.syms, cnt, paths, syms,
-                                         offsets);
-        if (err) {
-            err = -err;
-            goto cleanup;
-        }
+        paths = task->trace.paths;
+        syms = task->trace.syms;
+        offsets = task->trace.offsets;
     } else if (task->enforce.policy) {
         cnt = task->enforce.policy->nof_states - 1;
         paths = task->enforce.policy->paths;
@@ -312,7 +298,7 @@ int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
     } else {
         err = -EINVAL;
         fprintf(stderr, "No policy found for enforcement mode\n");
-        goto cleanup;
+        return err;
     }
 
     // Setup uprobe programs based on the mode of operation
@@ -333,22 +319,10 @@ int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
     if (err) {
         fprintf(stderr, "failed to attach transition uprobes: %s\n",
                 strerror(err));
-        goto cleanup;
+        return err;
     }
 
-cleanup:
-    if (task->tracing) {
-        for (int i = 0; i < cnt; i++) {
-            free(paths[i]); // memory allocated by realpath
-            free(syms[i]);
-        }
-
-        free(paths);
-        free(syms);
-        free(offsets);
-    }
-
-    return err;
+    return 0;
 }
 
 int detach_transition_uprobes(struct syscomb_bpf *skel) {
@@ -383,21 +357,13 @@ int detach_transition_uprobes(struct syscomb_bpf *skel) {
 int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid,
                               uint32_t session_id, char *bin,
                               struct bpf_link **link) {
-    char *path;
     int err = 0;
     size_t ep;
 
-    path = get_absolute_binary_path(bin);
-    if (!path) {
-        err = errno;
-        fprintf(stderr, "Cannot resolve path %s: %s\n", path, strerror(err));
-        goto cleanup;
-    }
-
-    err = get_elf_entry_point(path, &ep);
+    err = get_elf_entry_point(bin, &ep);
     if (err) {
         fprintf(stderr, "failed to retrieve ELF entry point\n");
-        goto cleanup;
+        return err;
     }
 
     LIBBPF_OPTS(bpf_uprobe_opts, opts,
@@ -405,18 +371,15 @@ int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid,
         .retprobe = false,
     );
 
-    *link = bpf_program__attach_uprobe_opts(prog, pid, path, ep, &opts);
+    *link = bpf_program__attach_uprobe_opts(prog, pid, bin, ep, &opts);
     if (!(*link)) {
         err = errno;
-        fprintf(stderr, "failed to attach uprobe to %s: %s\n", path,
+        fprintf(stderr, "failed to attach uprobe to %s: %s\n", bin,
                 strerror(err));
-        goto cleanup;
+        return err;
     }
 
-cleanup:
-    free(path);
-
-    return err;
+    return 0;
 }
 
 /*
