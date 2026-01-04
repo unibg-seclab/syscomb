@@ -487,7 +487,7 @@ void print_policy(struct app_policy *policy) {
     }
 }
 
-struct app_policy *parse_policy(char *json) {
+struct app_policy *parse_policy(char *json, bool verbose) {
     if (json == NULL) {
         errno = EINVAL;
         perror("Cannot parse NULL json string");
@@ -600,10 +600,11 @@ struct app_policy *parse_policy(char *json) {
                     goto cleanup;
                 }
 
-                if (mode == MODE_STACKING) {
-                    fprintf(stderr, "the use of address in stacking mode is "
-                            "unsupported\n");
-                    goto cleanup;
+                if (verbose && mode == MODE_STACKING) {
+                    fprintf(stderr, "WARNING: the use of address in stacking "
+                            "mode is unsupported make sure the address you "
+                            "provided is a function otherwise the program will "
+                            "break\n");
                 }
 
                 if (parse_offset(addr->valuestring,
@@ -638,11 +639,12 @@ struct app_policy *parse_policy(char *json) {
                         goto cleanup;
                     }
 
-                    if (mode == MODE_STACKING &&
+                    if (verbose && mode == MODE_STACKING &&
                         app_policy->offsets[id->valueint - 1]) {
-                        fprintf(stderr, "the use of offset in stacking mode is "
-                                "unsupported\n");
-                        goto cleanup;
+                        fprintf(stderr, "WARNING: the use of offset in "
+                                "stacking mode is unsupported make sure the "
+                                "address you provided is a function otherwise "
+                                "the program will break\n");
                     }
                 }
             }
@@ -748,7 +750,7 @@ struct app_policy *import_policy(char *filepath) {
 
     fclose(fp);
 
-    app_policy = parse_policy(json);
+    app_policy = parse_policy(json, true);
 
 cleanup:
     free(json);

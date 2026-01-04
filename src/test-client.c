@@ -48,8 +48,6 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    print_task(task);
-
     // Create communication socket
     int sockfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (sockfd < 0) {

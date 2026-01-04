@@ -418,7 +418,7 @@ char *decode_policy(char *buffer, char *buffer_end,
                     struct app_policy **policy) {
     char *json_str = NULL;
     buffer = alloc_decode_str(buffer, buffer_end, &json_str);
-    *policy = parse_policy(json_str);
+    *policy = parse_policy(json_str, false);
     free(json_str);
     return buffer;
 }
