@@ -95,7 +95,7 @@ int has_permissions(struct ucred *cred, struct task_t *task) {
             }
         }
     } else if (task->enforce.policy) {
-        for (size_t i = 0; i < task->enforce.policy->nof_states; i++) {
+        for (size_t i = 0; i < task->enforce.policy->nof_states - 1; i++) {
             char *path = task->enforce.policy->paths[i];
             if (!has_file_permissions(cred->uid, cred->gid, path, R_OK | X_OK)) {
                 fprintf(stderr, "Client uid=%d gid=%d does not have r-- "
