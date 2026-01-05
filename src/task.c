@@ -77,11 +77,12 @@ int complete_task_info(struct task_t *task) {
     }
 
     if (task->tracing) {
+        // Resolve symbols to absolute binary paths, symbols, and offsets
         err = resolve_symbols_to_paths(task);
         if (err) {
             return err;
         }
-    } else if (!task->tracing) {
+    } else {
         // Import policy from file
         task->enforce.policy = import_policy(task->enforce.profiles_path);
         if (!task->enforce.policy) {
@@ -100,7 +101,12 @@ int complete_task_info(struct task_t *task) {
                 return err;
             }
 
-            // TODO: Verify matching between command_and_args[0] and policy->bin
+            if (task->filter_type == TASK_FILTER_COMMAND &&
+                    strcmp(task->command_and_args[0], policy->bin)) {
+                fprintf(stderr, "WARNING: command '%s' does not match policy "
+                        "binary '%s'\n", task->command_and_args[0],
+                        policy->bin);
+            }
         }
 
         // Resolve attachment probe paths to absolute binary paths
