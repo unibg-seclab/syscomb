@@ -134,7 +134,8 @@ void free_task(struct task_t *task) {
 
     if (task->tracing) {
         for (size_t i = 0; i < task->trace.num_syms; i++) {
-            free(task->trace.orig_syms[i]);
+            if (task->trace.orig_syms)
+                free(task->trace.orig_syms[i]);
             free(task->trace.paths[i]);
             free(task->trace.syms[i]);
         }

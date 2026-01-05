@@ -506,7 +506,7 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
         if (task->id > INT32_MAX)
             return NULL;
 
-        task->command_and_args = calloc(1, sizeof(char *));
+        task->command_and_args = calloc(2 /* cmd and term */, sizeof(char *));
         buffer = alloc_decode_str(buffer, buffer_end,
                                   &task->command_and_args[0]);
         break;
