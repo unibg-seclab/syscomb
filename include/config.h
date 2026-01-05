@@ -9,6 +9,7 @@
 #define INVALID_SESSION_ID ((uint32_t)-1)
 #define INVALID_SYSCALL ((uint64_t)-1)
 #define INVALID_UID ((uid_t)-1)
+#define INVALID_GID ((gid_t)-1)
 
 #define MAX_STATES 16
 #define MAX_STACK_DEPTH 64

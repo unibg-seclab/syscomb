@@ -64,11 +64,9 @@ int main(int argc, char **argv) {
 
     pid_t pid = 0;
     if (task->filter_type == TASK_FILTER_COMMAND) {
-        // TODO: Check what happens if original_uid or original_gid is
-        // INVALID_UID (i.e., dropping root as the root user
-        // with/without sudo)
-        uid_t uid = task->keep_root ? 0 : get_original_uid();
-        gid_t gid = task->keep_root ? 0 : get_original_gid();
+        // Determine user and group ids for the command runner process
+        uid_t uid = task->uid != INVALID_UID ? task->uid : get_original_uid();
+        gid_t gid = task->gid != INVALID_GID ? task->gid : get_original_gid();
 
         // Spawn a child process, if necessary change its user permissions, and
         // wait for a notification from the parent to start the execution of the

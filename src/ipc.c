@@ -450,7 +450,7 @@ char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
         break;
     }
 
-    // Skipping keep_root and verbose since they are only needed on the
+    // Skipping uid, gid, and verbose since they are only needed on the
     // client-side
     buffer = encode_bool(buffer, buffer_end, task->tracing);
 

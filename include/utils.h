@@ -64,12 +64,6 @@ uid_t get_original_uid();
 uid_t get_original_gid();
 
 /*
- * Resume UNIX permissions and home directory to what they were before running
- * sudo
- */
-int set_unix_permissions(uid_t uid, uid_t gid);
-
-/*
  * Resume environment variables to what they were before running sudo
  */
 int resume_env_variables();
@@ -120,5 +114,10 @@ pid_t pgetppid(int pid);
  * the given path
  */
 bool has_file_permissions(uid_t uid, gid_t gid, char *path, int perm);
+
+/*
+ * Check if the given string is composed only of digits
+ */
+bool is_digit_string(char *str);
 
 #endif /* __UTILS_H */

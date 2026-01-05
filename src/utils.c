@@ -277,30 +277,6 @@ uid_t get_original_gid() {
     return get_original_id("SUDO_GID");
 }
 
-int set_unix_permissions(uid_t uid, uid_t gid) {
-    int err;
-
-    if (uid != INVALID_UID || gid != INVALID_UID) {
-        // Resume group id
-        err = setgid(gid);
-        if (err) {
-            fprintf(stderr, "failed to set group id %d: %s\n", gid,
-                    strerror(errno));
-            return errno;
-        }
-
-        // Resume user id
-        err = setuid(uid);
-        if (err) {
-            fprintf(stderr, "failed to set user id %d: %s\n", uid,
-                    strerror(errno));
-            return errno;
-        }
-    }
-
-    return 0;
-}
-
 int resume_env_variables() {
     uid_t uid;
     struct passwd *pw = NULL;
@@ -481,11 +457,27 @@ int setup_command_runner(char **command_and_args, uid_t uid, gid_t gid) {
     }
 
     if (pid == 0 /* child process */) {
-        if (uid != getuid() || gid != getgid()) {
-            // Set desired UNIX permissions before the execution of the command
-            err = set_unix_permissions(uid, gid);
+        // Set desired UNIX permissions before the execution of the command
+
+        // Set group id when either the user specified it or we were able to
+        // retrieve the previous one
+        if (gid != INVALID_GID) {
+            err = setgid(gid);
             if (err) {
-                return -err;
+                fprintf(stderr, "failed to set group id %d: %s\n", gid,
+                        strerror(errno));
+                return errno;
+            }
+        }
+
+        // Set user id when either the user specified it or we were able to
+        // retrieve the previous one
+        if (uid != INVALID_UID) {
+            err = setuid(uid);
+            if (err) {
+                fprintf(stderr, "failed to set user id %d: %s\n", uid,
+                        strerror(errno));
+                return errno;
             }
         }
 
@@ -692,6 +684,19 @@ bool has_file_permissions(uid_t uid, gid_t gid, char *path, int perm) {
         return false;
     if ((perm & X_OK) && !(st.st_mode & S_IXOTH))
         return false;
+
+    return true;
+}
+
+bool is_digit_string(char *str) {
+    if (!str || *str == '\0')
+        return false;
+
+    while (*str) {
+        if (!isdigit(*str))
+            return false;
+        str++;
+    }
 
     return true;
 }

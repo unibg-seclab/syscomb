@@ -3,6 +3,8 @@
 #include "config.h"
 #include "task.h"
 #include "utils.h"
+#include <grp.h>
+#include <pwd.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -25,7 +27,7 @@ static const char args_doc_trace[] = "[--] [COMMAND...]";
 
 static struct argp_option opt_trace[] = {
     { "duration", 'd', "DURATION", 0, "Duration to trace" },
-    { "keep-root-perm", 'k', NULL, 0, "Keep root permissions" },
+    { "group", 'G', "GROUP", 0, "Group/gid executing the command" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
     { "mode", 'm', "MODE", 0, "Mode: seccomp (default), phasing, stacking" },
     { "output", 'o', "FILE", 0, "Write syscall filters and flows to file" },
@@ -34,6 +36,7 @@ static struct argp_option opt_trace[] = {
     { "sym", 's', "SYM", 0, "Symbol triggering state transition" },
     { "tid", 't', "TID", 0, "Thread ID to trace" },
     { "uid", 'u', "UID", 0, "User ID to trace" },
+    { "user", 'U', "USER", 0, "User/uid executing the command" },
     { "verbose", 'v', NULL, 0, "Verbose debug output" },
     {},
 };
@@ -62,11 +65,12 @@ static struct argp_option opt_enforce[] = {
     { "action", 'a', "ACTION", 0,
       "Action: log, kill-process, kill-thread, errno (default)" },
     { "error", 'e', "ERROR", 0, "Error code to return (default: EPERM)" },
-    { "keep-root-perm", 'k', NULL, 0, "Keep root permissions" },
+    { "group", 'G', "GROUP", 0, "Group/gid executing the command" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
     { "pid", 'p', "PID", 0, "Process ID to trace" },
     { "tid", 't', "TID", 0, "Thread ID to trace" },
     { "uid", 'u', "UID", 0, "User ID to trace" },
+    { "user", 'U', "USER", 0, "User/uid executing the command" },
     { "verbose", 'v', NULL, 0, "Verbose debug output" },
     {},
 };
@@ -232,6 +236,72 @@ bool parse_filter_type(int key, char *arg, struct argp_state *state) {
     return 1; // Something found, stop parsing
 }
 
+int parse_user(char *arg, uid_t *uid) {
+    errno = 0;
+
+    if (is_digit_string(arg)) {
+        // Interpret argument as numeric uid
+        *uid = (uid_t)strtol(arg, NULL, 10);
+        if (errno || *uid == INVALID_UID) {
+            return -1;
+        }
+    } else {
+        // Interpret argument as username
+        struct passwd *pw = getpwnam(arg);
+        if (!pw) {
+            return -1;
+        }
+
+        *uid = pw->pw_uid;
+    }
+
+    return 0;
+}
+
+int parse_group(char *arg, gid_t *gid) {
+    errno = 0;
+
+    if (is_digit_string(arg)) {
+        // Interpret argument as numeric uid
+        *gid = (gid_t)strtol(arg, NULL, 10);
+        if (errno || *gid == INVALID_GID) {
+            return -1;
+        }
+    } else {
+        struct group *gr = getgrnam(arg);
+        if (!gr) {
+            return -1;
+        }
+
+        *gid = gr->gr_gid;
+    }
+
+    return 0;
+}
+
+bool parse_permissions(int key, char *arg, struct argp_state *state) {
+    struct task_t *cli_args = state->input;
+
+    switch (key) {
+    case 'U':
+        if (parse_user(arg, &cli_args->uid)) {
+            fprintf(stderr, "Invalid user %s\n", arg);
+            argp_usage(state);
+        }
+        break;
+    case 'G':
+        if (parse_group(arg, &cli_args->gid)) {
+            fprintf(stderr, "Invalid group %s\n", arg);
+            argp_usage(state);
+        }
+        break;
+    default:
+        return false; // Found nothing, we continue
+    }
+
+    return true; // Something found, stop parsing
+}
+
 int parse_command_and_args(char **in, char ***out) {
     int argc = 0;
     while (in[argc] != NULL) {
@@ -268,6 +338,10 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
     if (stop)
         return 0;
 
+    stop = parse_permissions(key, arg, state);
+    if (stop)
+        return 0;
+
     switch (key) {
     case 'd':
         errno = 0;
@@ -278,8 +352,12 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
         }
         env->trace.duration = duration;
         break;
-    case 'k':
-        env->keep_root = true;
+    case 'G':
+        err = parse_group(arg, &env->gid);
+        if (err) {
+            fprintf(stderr, "Invalid group %s\n", arg);
+            argp_usage(state);
+        }
         break;
     case 'h':
         argp_usage(state);
@@ -328,6 +406,13 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
     case 'r':
         env->trace.to_reduce = true;
         break;
+    case 'U':
+        err = parse_user(arg, &env->uid);
+        if (err) {
+            fprintf(stderr, "Invalid user %s\n", arg);
+            argp_usage(state);
+        }
+        break;
     case ARGP_KEY_ARG:
         err = parse_command_and_args(&state->argv[state->next - 1],
                                      &env->command_and_args);
@@ -372,6 +457,10 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
     if (stop)
         return 0;
 
+    stop = parse_permissions(key, arg, state);
+    if (stop)
+        return 0;
+
     switch (key) {
     case 'a':
         action = get_action(arg);
@@ -388,9 +477,6 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         env->enforce.error_code = error;
-        break;
-    case 'k':
-        env->keep_root = true;
         break;
     case 'h':
         argp_usage(state);

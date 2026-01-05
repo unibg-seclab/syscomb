@@ -20,9 +20,10 @@ void task_set_defaults(struct task_t *task) {
         return;
 
     task->id = INVALID_ID;
+    task->uid = INVALID_UID;
+    task->gid = INVALID_GID;
     task->command_and_args = NULL;
     task->filter_type = TASK_FILTER_NONE;
-    task->keep_root = false;
     task->tracing = true;
     task->verbose = false;
     task->trace = (struct task_trace_t){
@@ -185,11 +186,21 @@ void print_task(const struct task_t *task, bool is_server_side) {
     printf("Filter type: %d\n", task->filter_type);
     if (task->filter_type != TASK_FILTER_NONE)
         printf("Task ID:     %d\n", task->id);
-    if (task->filter_type == TASK_FILTER_COMMAND)
-        printf("Command:     %s\n",
-               task->command_and_args ? task->command_and_args[0] : NULL);
+    if (task->filter_type == TASK_FILTER_COMMAND) {
+        if (!is_server_side) {
+            printf("User ID:     %d\n", task->uid);
+            printf("Group ID:    %d\n", task->gid);
+        }
+        printf("Command:     ");
+        if (task->command_and_args) {
+            for (int i = 0; task->command_and_args[i] != NULL; i++)
+                printf("%s ", task->command_and_args[i]);
+            printf("\n");
+        } else {
+            printf("(null)\n");
+        }
+    }
     if (!is_server_side) {
-        printf("Keep root:   %d\n", task->keep_root);
         printf("Verbose:     %d\n", task->verbose);
     }
 

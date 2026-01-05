@@ -28,9 +28,10 @@ struct task_enforce_t {
 
 struct task_t {
     uint32_t id;
+    uid_t uid;
+    gid_t gid;
     char **command_and_args;
     enum task_filter_t filter_type;
-    bool keep_root;
     bool tracing;
     bool verbose;
     struct task_trace_t trace;
