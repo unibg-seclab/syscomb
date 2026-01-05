@@ -450,12 +450,14 @@ char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
         break;
     }
 
-    buffer = encode_bool(buffer, buffer_end, task->keep_root);
+    // Skipping keep_root and verbose since they are only needed on the
+    // client-side
     buffer = encode_bool(buffer, buffer_end, task->tracing);
-    // Skipping verbose (it only regulates the client's output)
 
     if (task->tracing) {
         // Encode tracing information
+        // Skipping duration, orig_syms, output, and to_reduce since they are
+        // only needed on the client-side
         buffer = encode_mode(buffer, buffer_end, task->trace.mode);
         buffer = encode_str_array(buffer, buffer_end, task->trace.paths,
                                   task->trace.num_syms);
@@ -464,9 +466,9 @@ char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
         buffer = encode_uint64_array(buffer, buffer_end,
                                      (uint64_t *)task->trace.offsets,
                                      task->trace.num_syms);
-        buffer = encode_bool(buffer, buffer_end, task->trace.to_reduce);
     } else {
         // Encode enforce information
+        // Skipping profiles_path since it is only needed on the client-side
         buffer = encode_action(buffer, buffer_end, task->enforce.action);
         buffer = encode_uint32(buffer, buffer_end,
                                (uint32_t)task->enforce.error_code);
@@ -510,7 +512,6 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
         break;
     }
 
-    buffer = decode_bool(buffer, buffer_end, &task->keep_root);
     buffer = decode_bool(buffer, buffer_end, &task->tracing);
 
     if (task->tracing) {
@@ -529,8 +530,6 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
         if (na > MAX_STATES || na != nb || nb != nc)
             return NULL;
         task->trace.num_syms = na;
-
-        buffer = decode_bool(buffer, buffer_end, &task->trace.to_reduce);
     } else {
         buffer = decode_action(buffer, buffer_end, &task->enforce.action);
         if (!buffer)
