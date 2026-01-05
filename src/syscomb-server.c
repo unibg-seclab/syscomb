@@ -158,7 +158,7 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     out = NULL; // Prevent double free of out in cleanup
 
     printf("--- PCK START ---\n");
-    print_task(task);
+    print_task(task, true /* server side */);
     printf("--- PCK END ---\n");
 
     // Ensure the client has permissions to execute the requested task

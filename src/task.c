@@ -176,31 +176,45 @@ bool is_stacking(const struct task_t *task) {
     return false;
 }
 
-void print_task(const struct task_t *task) {
+void print_task(const struct task_t *task, bool is_server_side) {
     if (!task)
         return;
 
-    printf("Task ID: %u\n", task->id);
+    // Common information
+    printf("Tracing:     %d\n", task->tracing);
     printf("Filter type: %d\n", task->filter_type);
-    if (task->filter_type != TASK_FILTER_NONE &&
-            task->filter_type != TASK_FILTER_COMMAND)
-        printf("ID:          %d\n", task->id);
+    if (task->filter_type != TASK_FILTER_NONE)
+        printf("Task ID:     %d\n", task->id);
     if (task->filter_type == TASK_FILTER_COMMAND)
         printf("Command:     %s\n",
                task->command_and_args ? task->command_and_args[0] : NULL);
-    printf("Keep root:   %d\n", task->keep_root);
-    printf("Tracing:     %d\n", task->tracing);
+    if (!is_server_side) {
+        printf("Keep root:   %d\n", task->keep_root);
+        printf("Verbose:     %d\n", task->verbose);
+    }
+
     if (task->tracing) {
         printf("Mode:        %d\n", task->trace.mode);
         printf("Num syms:    %zu\n", task->trace.num_syms);
-        for (int i = 0; i < task->trace.num_syms; i++)
-            printf("  path=%s, sym=%s, offset=%zu\n", task->trace.paths[i],
-                   task->trace.syms[i], task->trace.offsets[i]);
-        printf("Duration:    %ld\n", task->trace.duration);
-        printf("To reduce:   %d\n", task->trace.to_reduce);
-    } else {
+        if (!is_server_side) {
+            for (int i = 0; i < task->trace.num_syms; i++)
+                printf("  orig_syms=%s, path=%s, sym=%s, offset=%zu\n",
+                       task->trace.orig_syms[i], task->trace.paths[i],
+                       task->trace.syms[i], task->trace.offsets[i]);
+            printf("Duration:    %ld\n", task->trace.duration);
+            printf("To reduce:   %d\n", task->trace.to_reduce);
+            printf("Output:      %s\n", task->trace.output);
+        } else {
+            for (int i = 0; i < task->trace.num_syms; i++)
+                printf("  path=%s, sym=%s, offset=%zu\n", task->trace.paths[i],
+                       task->trace.syms[i], task->trace.offsets[i]);
+        }
+    } else /* enforcement */ {
         printf("Action:      %d\n", task->enforce.action);
         printf("Error code:  %d\n", task->enforce.error_code);
+        if (!is_server_side)
+            printf("Input:       %s\n", task->enforce.profiles_path);
+        printf("Policy:\n");
         print_policy(task->enforce.policy);
     }
 }

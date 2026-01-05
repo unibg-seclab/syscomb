@@ -43,6 +43,6 @@ int complete_task_info(struct task_t *task);
 void free_task(struct task_t *task);
 uint32_t get_nof_states(const struct task_t *task);
 bool is_stacking(const struct task_t *task);
-void print_task(const struct task_t *task);
+void print_task(const struct task_t *task, bool is_server_side);
 
 #endif
