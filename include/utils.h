@@ -115,4 +115,10 @@ uid_t pgetuid(int pid);
  */
 pid_t pgetppid(int pid);
 
+/*
+ * Check if the given user and group ids have the requested permissions on
+ * the given path
+ */
+bool has_file_permissions(uid_t uid, gid_t gid, char *path, int perm);
+
 #endif /* __UTILS_H */

@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -642,4 +643,55 @@ pid_t pgetppid(int pid) {
     }
 
     return ppid;
+}
+
+bool has_file_permissions(uid_t uid, gid_t gid, char *path, int perm) {
+    int err;
+    struct stat st;
+
+    err = stat(path, &st);
+    if (err) {
+        fprintf(stderr, "Could not stat path %s: %s\n", path, strerror(errno));
+        return false;
+    }
+
+    if (uid == 0 /* root user */) {
+        // Root user has all permissions except execute permission on
+        // non-executable files
+        if (perm & X_OK && !(st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)))
+            return false;
+        return true;
+    }
+
+    // Check user permissions
+    if (uid == st.st_uid) {
+        if ((perm & R_OK) && !(st.st_mode & S_IRUSR))
+            return false;
+        if ((perm & W_OK) && !(st.st_mode & S_IWUSR))
+            return false;
+        if ((perm & X_OK) && !(st.st_mode & S_IXUSR))
+            return false;
+        return true;
+    }
+
+    // Check group permissions
+    if (gid == st.st_gid) {
+        if ((perm & R_OK) && !(st.st_mode & S_IRGRP))
+            return false;
+        if ((perm & W_OK) && !(st.st_mode & S_IWGRP))
+            return false;
+        if ((perm & X_OK) && !(st.st_mode & S_IXGRP))
+            return false;
+        return true;
+    }
+
+    // Check other permissions
+    if ((perm & R_OK) && !(st.st_mode & S_IROTH))
+        return false;
+    if ((perm & W_OK) && !(st.st_mode & S_IWOTH))
+        return false;
+    if ((perm & X_OK) && !(st.st_mode & S_IXOTH))
+        return false;
+
+    return true;
 }

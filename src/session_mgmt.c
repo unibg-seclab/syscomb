@@ -58,7 +58,7 @@ int has_permissions(struct ucred *cred, struct task_t *task) {
         break;
     case TASK_FILTER_COMMAND:
         // Allow request if the task id matches one of the client child
-        // processes
+        // processes and the client has r-x permissions on the command binary
 
         ppid = pgetppid(task->id);
         if (!ppid) {
@@ -72,7 +72,37 @@ int has_permissions(struct ucred *cred, struct task_t *task) {
                     cred->pid, task->id);
             return false;
         }
+
+        if (!has_file_permissions(cred->uid, cred->gid,
+                                  task->command_and_args[0], R_OK | X_OK)) {
+            fprintf(stderr, "Client uid=%d gid=%d does not have r-x "
+                    "permissions on %s\n", cred->uid, cred->gid,
+                    task->command_and_args[0]);
+            return false;
+        }
         break;
+    }
+
+    // Check if the client has r-x permissions on the binary path of the symbols
+    if (task->tracing) {
+        for (size_t i = 0; i < task->trace.num_syms; i++) {
+            if (!has_file_permissions(cred->uid, cred->gid,
+                                      task->trace.paths[i], R_OK | X_OK)) {
+                fprintf(stderr, "Client uid=%d gid=%d does not have r-x "
+                        "permissions on %s\n", cred->uid, cred->gid,
+                        task->trace.paths[i]);
+                return false;
+            }
+        }
+    } else if (task->enforce.policy) {
+        for (size_t i = 0; i < task->enforce.policy->nof_states; i++) {
+            char *path = task->enforce.policy->paths[i];
+            if (!has_file_permissions(cred->uid, cred->gid, path, R_OK | X_OK)) {
+                fprintf(stderr, "Client uid=%d gid=%d does not have r-- "
+                        "permissions on %s\n", cred->uid, cred->gid, path);
+                return false;
+            }
+        }
     }
 
     return true;
