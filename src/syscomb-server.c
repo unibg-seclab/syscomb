@@ -119,7 +119,7 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     enum packet_type type;
     void *out = NULL;
     struct task_t *task = NULL;
-    uint32_t session_id;
+    uint32_t session_id = INVALID_SESSION_ID;
     time_t time_end = 0;
     bool exit_client_request = false;
     struct session session;
@@ -355,7 +355,11 @@ cleanup:
         }
     }
 
-    printf("Session %d: Done.\n", session_id);
+    if (session_id == INVALID_SESSION_ID)
+        printf("Session (unknown): Done.\n");
+    else {
+        printf("Session %d: Done.\n", session_id);
+    }
 
     return err;
 }
