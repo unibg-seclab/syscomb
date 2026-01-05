@@ -280,6 +280,7 @@ int main(int argc, char **argv) {
             goto cleanup;
         }
 
+        postprocess_policy(args, policy);
         print_policy(policy);
         if (args->trace.output) {
             export_policy(policy, args->trace.output);

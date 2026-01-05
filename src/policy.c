@@ -393,6 +393,10 @@ struct app_policy *get_policy(struct task_t *task, int inner_map_fd) {
         return NULL;
     }
 
+    return policy;
+}
+
+void postprocess_policy(struct task_t *task, struct app_policy *policy) {
     // Warn about the existance of unreachable states and, if required,
     // prune them
     prune_states(policy, get_unreachable_states,
@@ -409,8 +413,6 @@ struct app_policy *get_policy(struct task_t *task, int inner_map_fd) {
     prune_states(policy, get_unnecessary_states,
                  "INFO: %s:%s+0x%lx is not necessary\n", update_outgoing_edges,
                  task->trace.to_reduce);
-
-    return policy;
 }
 
 void print_policy(struct app_policy *policy) {

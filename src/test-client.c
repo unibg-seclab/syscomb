@@ -174,6 +174,7 @@ int main(int argc, char **argv) {
             }
 
             policy = (struct app_policy *)out;
+            postprocess_policy(task, policy);
             print_policy(policy);
             if (task->trace.output) {
                 export_policy(policy, task->trace.output);
