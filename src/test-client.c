@@ -98,17 +98,17 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    int nevents;
+    struct pollfd pfd = { .fd = sockfd, .events = POLLIN, };
+    int timeout = -1 /* infinite timeout */;
     enum packet_type type;
     bool is_task_ok = false;
     struct app_policy *policy = NULL;
 
-    int nevents;
-    struct pollfd pfd = { .fd = sockfd, .events = POLLIN, };
-
     // Handle server responses
     while (!exit_client) {
         // Wait for data to read on the socket with proper handling of signals
-        nevents = poll(&pfd, 1, -1 /* infinite timeout */);
+        nevents = poll(&pfd, 1, timeout);
         if (nevents < 0) {
             if (errno != EINTR) {
                 err = errno;
@@ -122,6 +122,17 @@ int main(int argc, char **argv) {
             if (err) {
                 perror("Error sending session termination request");
             }
+        } else if (nevents == 0) {
+            // Tracing duration has expired, so ask the server to terminate
+            // the tracing session
+            err = send_packet(sockfd, NULL, PCK_TERM);
+            if (err) {
+                perror("Error sending session termination request");
+            }
+
+            // Reset timeout to infinite to wait for server response
+            timeout = -1;
+            continue;
         } else if (nevents == 1 && !(pfd.revents & POLLIN)) {
             fprintf(stderr, "Unexpected poll event: %d\n", pfd.revents);
             err = EINVAL;
@@ -157,6 +168,15 @@ int main(int argc, char **argv) {
                     goto cleanup;
                 }
             }
+
+            if (task->tracing && task->trace.duration) {
+                // Set timeout matching the tracing duration
+                // NOTE: This only works since any packet coming from the server
+                // after the 1st acknowledgement leads to the termination of the
+                // tracing session
+                timeout = 1000 * task->trace.duration; // milliseconds
+            }
+
             break;
         case PCK_BYE:
             printf("Connection closed by the server\n");

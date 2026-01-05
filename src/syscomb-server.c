@@ -120,7 +120,6 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     void *out = NULL;
     struct task_t *task = NULL;
     uint32_t session_id = INVALID_SESSION_ID;
-    time_t time_end = 0;
     bool exit_client_request = false;
     struct session session;
     struct app_policy *policy = NULL;
@@ -239,11 +238,6 @@ int handle_client(struct syscomb_bpf *skel, int instance,
         goto finalize_session;
     }
 
-    if (task->tracing && task->trace.duration) {
-        // Set end time for tracing
-        time_end = time(NULL) + task->trace.duration;
-    }
-
     // Keep tracing/enforcement session active while the client has not
     // requested to terminate it, there are tracees, and we have not reached the
     // target duration
@@ -290,11 +284,9 @@ int handle_client(struct syscomb_bpf *skel, int instance,
             goto finalize_session;
         }
 
-        // Terminate tracing when:
-        // - we attached to the target task and all tracee tasks are terminated
-        // - we reach the target duration
-        if ((session.is_attached && !session.tracee_task_count) ||
-                (time_end && time(NULL) > time_end)) {
+        // Terminate tracing when we attached to the target task and all tracee
+        // tasks are terminated
+        if (session.is_attached && !session.tracee_task_count) {
             exit_client_request = 1;
         }
     }

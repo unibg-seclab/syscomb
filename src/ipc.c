@@ -464,8 +464,6 @@ char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
         buffer = encode_uint64_array(buffer, buffer_end,
                                      (uint64_t *)task->trace.offsets,
                                      task->trace.num_syms);
-        buffer = encode_uint32(buffer, buffer_end,
-                               (uint32_t)task->trace.duration);
         buffer = encode_bool(buffer, buffer_end, task->trace.to_reduce);
     } else {
         // Encode enforce information
@@ -531,10 +529,6 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
         if (na > MAX_STATES || na != nb || nb != nc)
             return NULL;
         task->trace.num_syms = na;
-
-        uint32_t duration;
-        buffer = decode_uint32(buffer, buffer_end, &duration);
-        task->trace.duration = (long)duration;
 
         buffer = decode_bool(buffer, buffer_end, &task->trace.to_reduce);
     } else {
