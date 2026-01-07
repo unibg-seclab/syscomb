@@ -43,8 +43,7 @@ int main(int argc, char **argv) {
     // Complete task information (e.g., resolve command and symbol paths)
     err = complete_task_info(task);
     if (err) {
-        fprintf(stderr, "failed to complete task information: %s\n",
-                strerror(err));
+        fprintf(stderr, "failed to complete task information: %s\n", strerror(err));
         goto cleanup;
     }
 
@@ -97,7 +96,10 @@ int main(int argc, char **argv) {
     }
 
     int nevents;
-    struct pollfd pfd = { .fd = sockfd, .events = POLLIN, };
+    struct pollfd pfd = {
+        .fd = sockfd,
+        .events = POLLIN,
+    };
     int timeout = -1 /* infinite timeout */;
     enum packet_type type;
     bool is_task_ok = false;

@@ -6,6 +6,7 @@
 #include "session.h"
 #include "session_mgmt.h"
 #include "syscomb.skel.h"
+#include "task.h"
 #include "utils.h"
 #include <bpf/libbpf.h>
 #include <errno.h>
@@ -115,7 +116,10 @@ int handle_client(struct syscomb_bpf *skel, int instance,
                   struct shared_session_id *shared_session_id, int clientfd,
                   struct ucred *cred) {
     int nevents, err = 0;
-    struct pollfd pfd = { .fd = clientfd, .events = POLLIN, };
+    struct pollfd pfd = {
+        .fd = clientfd,
+        .events = POLLIN,
+    };
     enum packet_type type;
     void *out = NULL;
     struct task_t *task = NULL;
@@ -365,8 +369,8 @@ int main() {
 
     if (setup_folders()) {
         err = errno;
-        perror("Could not create required runtime folder "
-               SERVER_RUNTIME_FOLDER);
+        perror(
+            "Could not create required runtime folder " SERVER_RUNTIME_FOLDER);
         goto full_cleanup;
     }
 

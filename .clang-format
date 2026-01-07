@@ -4,3 +4,4 @@ Cpp11BracedListStyle: false
 AllowShortFunctionsOnASingleLine: false
 AllowShortIfStatementsOnASingleLine: false
 PenaltyBreakAssignment: 50
+ColumnLimit: 0
