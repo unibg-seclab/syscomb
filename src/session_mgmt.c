@@ -127,18 +127,12 @@ int has_permissions(struct ucred *cred, struct task_t *task) {
     return true;
 }
 
-uint32_t retrieve_session_id(struct bpf_map *session_map,
-                             struct shared_session_id *shared_session_id) {
+uint32_t retrieve_next_session_id(struct bpf_map *session_map,
+                                  uint32_t session_id) {
     int err, tentatives = 0;
-    uint32_t session_id;
     struct session session;
 
-    pthread_mutex_lock(&shared_session_id->mutex);
-
     do {
-        // Get next available session id
-        session_id = shared_session_id->id;
-
         // Lookup session information
         err = bpf_map__lookup_elem(session_map, &session_id, sizeof(session_id),
                                    &session, sizeof(session), 0);
@@ -149,12 +143,15 @@ uint32_t retrieve_session_id(struct bpf_map *session_map,
         }
 
         // Update next available session id
-        shared_session_id->id = (shared_session_id->id + 1) % MAX_SESSIONS;
+        session_id = (session_id + 1) % MAX_SESSIONS;
 
         tentatives++;
     } while (session.is_active && tentatives < MAX_SESSIONS);
 
-    pthread_mutex_unlock(&shared_session_id->mutex);
+    if (tentatives == MAX_SESSIONS) {
+        fprintf(stderr, "no available session identifiers\n");
+        return INVALID_SESSION_ID;
+    }
 
     return session_id;
 }
@@ -251,7 +248,7 @@ cleanup:
 }
 
 int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
-                    struct task_t *task) {
+                    struct bpf_link **session_links, struct task_t *task) {
     int err = 0;
     struct no_filter_session no_filter_session;
     struct filter filter;
@@ -344,7 +341,7 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
             task->id /* command pid */,
             session_id,
             task->command_and_args[0],
-            &skel->links.enable_child_process_tracing
+            &session_links[UPROBE_ENABLE_CHILD_PROCESS_TRACING]
         );
         if (err) {
             fprintf(stderr, "failed to attach entry point uprobe: %s\n",
@@ -356,7 +353,8 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
     return err;
 }
 
-int del_filter_info(struct syscomb_bpf *skel, struct task_t *task) {
+int del_filter_info(struct syscomb_bpf *skel, struct bpf_link **session_links,
+                    struct task_t *task) {
     int err = 0;
     struct filter filter;
 
@@ -378,8 +376,8 @@ int del_filter_info(struct syscomb_bpf *skel, struct task_t *task) {
         break;
     case TASK_FILTER_COMMAND:
         // Detach uprobe from the entry point of the command
-        if (skel->links.enable_child_process_tracing) {
-            err = bpf_link__detach(skel->links.enable_child_process_tracing);
+        if (session_links[UPROBE_ENABLE_CHILD_PROCESS_TRACING]) {
+            err = bpf_link__detach(session_links[UPROBE_ENABLE_CHILD_PROCESS_TRACING]);
         }
         break;
     }

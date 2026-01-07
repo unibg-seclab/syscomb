@@ -7,6 +7,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "probes.h"
 #include "utils.h"
 
 int pin_links(struct syscomb_bpf *skel) {
@@ -74,25 +75,20 @@ void unpin_links(struct syscomb_bpf *skel) {
 }
 
 int pin_session_links(struct syscomb_bpf *skel, uint32_t instance,
-                      uint32_t session_id) {
+                      uint32_t session_id, struct bpf_link **session_links) {
     int err;
     char path[256];
     struct bpf_link *link;
-    struct bpf_link *links_to_pin[] = {
-        skel->links.enable_child_process_tracing,
-        skel->links.trigger_state_transition,
-        skel->links.trigger_enter_state_transition,
-        skel->links.trigger_exit_state_transition,
-    };
-    struct bpf_program *progs[] = {
-        skel->progs.enable_child_process_tracing,
-        skel->progs.trigger_state_transition,
-        skel->progs.trigger_enter_state_transition,
-        skel->progs.trigger_exit_state_transition,
-    };
+    struct bpf_program *progs[UPROBE_NUMBER];
 
-    for (int i = 0; i < ARRAY_SIZE(links_to_pin); i++) {
-        link = links_to_pin[i];
+    // We initialize the array this way to explicitly match the enum order
+    progs[UPROBE_ENABLE_CHILD_PROCESS_TRACING] = skel->progs.enable_child_process_tracing;
+    progs[UPROBE_TRIGGER_STATE_TRANSITION] = skel->progs.trigger_state_transition;
+    progs[UPROBE_TRIGGER_ENTER_STATE_TRANSITION] = skel->progs.trigger_enter_state_transition;
+    progs[UPROBE_TRIGGER_EXIT_STATE_TRANSITION] = skel->progs.trigger_exit_state_transition;
+
+    for (int i = 0; i < UPROBE_NUMBER; i++) {
+        link = session_links[i];
         if (!link) {
             // Skip programs not attached
             continue;
@@ -112,18 +108,12 @@ int pin_session_links(struct syscomb_bpf *skel, uint32_t instance,
     return 0;
 }
 
-void unpin_session_links(struct syscomb_bpf *skel) {
+void unpin_session_links(struct bpf_link **session_links) {
     int err;
     struct bpf_link *link;
-    struct bpf_link *links_to_unpin[] = {
-        skel->links.enable_child_process_tracing,
-        skel->links.trigger_state_transition,
-        skel->links.trigger_enter_state_transition,
-        skel->links.trigger_exit_state_transition,
-    };
 
-    for (int i = 0; i < ARRAY_SIZE(links_to_unpin); i++) {
-        link = links_to_unpin[i];
+    for (int i = 0; i < UPROBE_NUMBER; i++) {
+        link = session_links[i];
         if (!link) {
             // Skip programs not attached
             continue;

@@ -39,16 +39,18 @@ static void sig_int(int signo) {
 
 int main(int argc, char **argv) {
     int err;
-    struct app_policy *policy = NULL;
     uint32_t nof_states;
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     struct syscomb_bpf *skel = NULL;
+    struct bpf_link **links = NULL;
     uint32_t session_id = 0;
     pid_t pid;
     uid_t uid;
     gid_t gid;
-    struct session session;
+    int instance;
     time_t time_end;
+    struct session session;
+    struct app_policy *policy = NULL;
 
     // Initialize CLI arguments
     struct task_t *args = make_task();
@@ -139,6 +141,12 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    links = calloc(UPROBE_NUMBER, sizeof(*links));
+    if (!links) {
+        err = ENOMEM;
+        goto cleanup;
+    }
+
     // Initialize mode of operation
     err = add_session_info(skel->maps.session_map, session_id, args);
     if (err) {
@@ -177,7 +185,7 @@ int main(int argc, char **argv) {
     }
 
     // Initialize filtering options
-    err = add_filter_info(skel, session_id, args);
+    err = add_filter_info(skel, session_id, links, args);
     if (err) {
         err = -err;
         goto cleanup;
@@ -186,7 +194,8 @@ int main(int argc, char **argv) {
     // Attach state transition uprobes to all processes
     // Unfortunately this is necessary if we want to support state transitions
     // also on child processes of the inital tracee
-    err = attach_transition_uprobes(skel, -1 /* all pids */, session_id, args);
+    err = attach_transition_uprobes(skel, -1 /* all pids */, session_id, links,
+                                    args);
     if (err) {
         err = -err;
         goto cleanup;
@@ -213,10 +222,19 @@ int main(int argc, char **argv) {
         }
     }
 
-    err = pin_links(skel);
-    if (err < 0) {
-        err = -err;
+    // Pin links saved inside the skeleton
+    instance = pin_links(skel);
+    if (instance < 0) {
+        err = -instance;
         fprintf(stderr, "failed to pin one of the links\n");
+        goto cleanup;
+    }
+
+    // Pin session-specific links
+    err = pin_session_links(skel, instance, session_id, links);
+    if (err) {
+        err = -err;
+        fprintf(stderr, "failed to pin session links\n");
         goto cleanup;
     }
 
@@ -289,9 +307,11 @@ int main(int argc, char **argv) {
     }
 
 cleanup:
+    unpin_session_links(links);
     unpin_links(skel);
     syscomb_bpf__destroy(skel);
     free_policy(policy);
+    free(links);
     free_task(args);
 
     return err;

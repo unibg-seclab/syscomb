@@ -135,22 +135,60 @@ static void server_int_handler(int signo) {
     exit_server = 1;
 }
 
-int handle_client(struct syscomb_bpf *skel, int instance,
-                  struct server_cli_args *args,
-                  struct shared_session_id *shared_session_id, int clientfd,
-                  struct ucred *cred) {
-    int nevents, err = 0;
+/*
+ * Arguments of the handle_client function
+ *
+ * We package them in a struct to be compatible with pthread_create, which
+ * expects a single void* argument
+ */
+struct handle_client_args {
+    struct syscomb_bpf *skel;
+    int instance;
+    struct server_cli_args *server_args;
+    uint32_t session_id;
+    int sockfd;
+    struct bpf_link **links;
+};
+
+void *handle_client(void *args) {
+    int err = 0, nevents;
+    struct ucred cred;
+    socklen_t cred_len = sizeof(cred);
+    enum packet_type type;
+    void *out = NULL;
+    struct task_t *task = NULL;
+    bool exit_client_request = false;
+    struct session session;
+    struct app_policy *policy = NULL;
+
+    struct handle_client_args *hc_args = (struct handle_client_args *)args;
+    struct syscomb_bpf *skel = hc_args->skel;
+    int instance = hc_args->instance;
+    struct server_cli_args *server_args = hc_args->server_args;
+    uint32_t session_id = hc_args->session_id;
+    int clientfd = hc_args->sockfd;
+    struct bpf_link **links = hc_args->links;
     struct pollfd pfd = {
         .fd = clientfd,
         .events = POLLIN,
     };
-    enum packet_type type;
-    void *out = NULL;
-    struct task_t *task = NULL;
-    uint32_t session_id = INVALID_SESSION_ID;
-    bool exit_client_request = false;
-    struct session session;
-    struct app_policy *policy = NULL;
+
+    links = calloc(UPROBE_NUMBER, sizeof(*links));
+    if (!links) {
+        err = ENOMEM;
+        goto cleanup;
+    }
+
+    // Retrieve client credentials
+    err = getsockopt(clientfd, SOL_SOCKET, SO_PEERCRED, &cred, &cred_len);
+    if (err < 0) {
+        err = errno;
+        perror("getsockopt");
+        goto cleanup;
+    }
+
+    printf("Client connected: pid=%d uid=%u gid=%u\n", cred.pid, cred.uid,
+           cred.gid);
 
     // Wait for data to read on the socket with proper handling of signals up to
     // 5 seconds
@@ -190,24 +228,16 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     printf("--- PCK END ---\n");
 
     // Ensure the server supports the requested task
-    if (!has_support(args, task)) {
+    if (!has_support(server_args, task)) {
         err = ENOTSUP;
         fprintf(stderr, "Server does not support the requested task\n");
         goto cleanup;
     }
 
     // Ensure the client has permissions to execute the requested task
-    if (!has_permissions(cred, task)) {
+    if (!has_permissions(&cred, task)) {
         err = EPERM;
         fprintf(stderr, "Client does not have permissions for the task\n");
-        goto cleanup;
-    }
-
-    // Retrieve a valid session identifier for the new session
-    session_id = retrieve_session_id(skel->maps.session_map, shared_session_id);
-    if (session_id == INVALID_SESSION_ID) {
-        err = -EINVAL;
-        fprintf(stderr, "failed to retrieve a valid session identifier\n");
         goto cleanup;
     }
 
@@ -237,7 +267,8 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     // NOTE: This must go after inserting the session information and
     // initializing the session-dedicated state map, since both are used by the
     // uprobes
-    err = attach_transition_uprobes(skel, -1 /* all pids */, session_id, task);
+    err = attach_transition_uprobes(skel, -1 /* all pids */, session_id, links,
+                                    task);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to attach state transition uprobes\n");
@@ -247,7 +278,7 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     // Handle filtering criteria
     // NOTE: This must go after finishing all the necessary preparation since it
     // activates the recognition of the session tracees
-    err = add_filter_info(skel, session_id, task);
+    err = add_filter_info(skel, session_id, links, task);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to insert filtering information\n");
@@ -255,7 +286,7 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     }
 
     // Pin links to BPF filesystem
-    err = pin_session_links(skel, instance, session_id);
+    err = pin_session_links(skel, instance, session_id, links);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to pin session links\n");
@@ -359,11 +390,11 @@ finalize_session:
     }
 
 unpin_session_links:
-    unpin_session_links(skel);
+    unpin_session_links(links);
 remove_filter_info:
-    del_filter_info(skel, task);
+    del_filter_info(skel, links, task);
 remove_transition_uprobes:
-    detach_transition_uprobes(skel);
+    detach_transition_uprobes(links);
 revert_session:
     del_session_info(skel->maps.session_map, session_id);
     // Here, we do not remove session states, since the array of maps only
@@ -372,6 +403,7 @@ cleanup:
     free_task(task);
     free_packet(out, type);
     free_policy(policy);
+    free(links);
 
     if (err) {
         err = send_packet(clientfd, &err, PCK_ERR);
@@ -380,20 +412,29 @@ cleanup:
         }
     }
 
-    if (session_id == INVALID_SESSION_ID)
-        printf("Session (unknown): Done.\n");
-    else {
-        printf("Session %d: Done.\n", session_id);
-    }
+    close(clientfd); // close socket file descriptor
 
-    return err;
+    printf("Session %d: Done.\n", session_id);
+
+    return NULL;
 }
+
+/*
+ * Information about the thread spawned by the server to handle client
+ * connections
+ */
+struct thread_info {
+    pthread_t id;                   // Thread identifier
+    struct handle_client_args args; // Thread arguments
+    int ret;                        // Thread creation return value
+};
 
 int main(int argc, char **argv) {
     struct server_cli_args args;
-    struct syscomb_bpf *skel = NULL;
     int err = 0, instance, clientfd = -1;
-    struct shared_session_id *shared_session_id = NULL;
+    struct syscomb_bpf *skel = NULL;
+    struct thread_info thrs[MAX_SESSIONS];
+    uint32_t idx = 0;
 
     // Initialize CLI arguments
     memset(&args, 0, sizeof(args));
@@ -405,10 +446,17 @@ int main(int argc, char **argv) {
         .doc = doc,
     };
 
+    // Initialize thread info structures to ensure we can distinguish the ones
+    // actually used
+    for (uint32_t i = 0; i < MAX_SESSIONS; i++) {
+        thrs[i].args.links = NULL;
+        thrs[i].ret = -1;
+    }
+
     // Parse syscomb-server arguments
     err = argp_parse(&argp, argc, argv, ARGP_IN_ORDER, NULL, &args);
     if (err) {
-        goto full_cleanup;
+        goto cleanup;
     }
 
     // Set global verbose variable
@@ -418,7 +466,7 @@ int main(int argc, char **argv) {
         err = errno;
         perror(
             "Could not create required runtime folder " SERVER_RUNTIME_FOLDER);
-        goto full_cleanup;
+        goto cleanup;
     }
 
     // Do not clear existing socket files, since this may represent
@@ -430,42 +478,23 @@ int main(int argc, char **argv) {
         err = -instance;
         fprintf(stderr, "failed to initialize BPF environment: %s\n",
                 strerror(instance));
-        goto full_cleanup;
+        goto cleanup;
     }
 
     printf("Initialize syscomb server (id=%d)\n", instance);
-
-    // Share session identifier
-    shared_session_id = mmap(NULL, sizeof(*shared_session_id),
-                             PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_SHARED,
-                             -1, 0);
-    if (shared_session_id == MAP_FAILED) {
-        err = errno;
-        perror("failed to share the next available session identifier");
-        goto full_cleanup;
-    }
-
-    // Initialize shared session identifier
-    shared_session_id->id = 0;
-    err = pthread_mutex_init(&shared_session_id->mutex, NULL);
-    if (err) {
-        errno = err;
-        perror("failed to initialize mutex for session identifier");
-        goto full_cleanup;
-    }
 
     // Register signal handler to gracefully terminate the server
     if (signal(SIGINT, server_int_handler) == SIG_ERR) {
         err = errno;
         perror("failed to set signal handler");
-        goto full_cleanup;
+        goto cleanup;
     }
 
     sockfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (sockfd < 0) {
         err = errno;
         perror("Could not create socket");
-        goto full_cleanup;
+        goto cleanup;
     }
 
     // Our socket needs to be world-writable, otherwise
@@ -481,7 +510,7 @@ int main(int argc, char **argv) {
     if (err) {
         err = errno;
         perror("Could not bind the socket");
-        goto full_cleanup;
+        goto cleanup;
     }
     chmod(SERVER_SOCKET, 0666);
 
@@ -491,7 +520,7 @@ int main(int argc, char **argv) {
     if (err) {
         err = errno;
         perror("Could not listen on socket");
-        goto full_cleanup;
+        goto cleanup;
     }
 
     printf("Waiting for connections...\n");
@@ -506,60 +535,53 @@ int main(int argc, char **argv) {
         if (clientfd < 0) {
             err = errno;
             perror("Could not accept a connection from a client");
-            goto full_cleanup;
+            goto cleanup;
         }
 
-        struct ucred clientcred;
-        socklen_t clientcred_len = sizeof(struct ucred);
+        // TODO: If the current idx was already used by a previous thread, we
+        // should wait for the thread termination and reset its info structure
+        // (i.e., links and ret)
 
-        err = getsockopt(clientfd, SOL_SOCKET, SO_PEERCRED, &clientcred,
-                         &clientcred_len);
-        if (err < 0) {
-            err = errno;
-            perror("getsockopt");
-            goto full_cleanup;
-        }
+        thrs[idx].args = (struct handle_client_args){
+            .skel = skel,
+            .instance = instance,
+            .server_args = &args,
+            .session_id = idx,
+            .sockfd = clientfd,
+        };
 
-        printf("Client connected: pid=%d uid=%u gid=%u\n", clientcred.pid,
-               clientcred.uid, clientcred.gid);
-
-        // Fork to handle the client
-        pid_t pid = fork();
-        if (pid < 0) {
-            err = errno;
-            perror("Failed to fork current process");
-            goto full_cleanup;
-        }
-
-        if (pid == 0) {
-            // We can close sockfd as the child doesn't need it
-            // Do not remove the file though!
-            close(sockfd);
-
-            // Handle the connection as fit
-            err = handle_client(skel, instance, &args, shared_session_id,
-                                clientfd, &clientcred);
-
-            // Terminate child process
-            goto partial_cleanup;
-        } else {
-            // The parent can close clientfd as it's needed only by the child
+        thrs[idx].ret = pthread_create(&thrs[idx].id, NULL, handle_client,
+                                       &thrs[idx].args);
+        if (thrs[idx].ret) {
+            errno = thrs[idx].ret;
+            perror("Failed to create thread to handle client");
             close(clientfd);
+            goto cleanup;
+        }
+
+        idx = retrieve_next_session_id(skel->maps.session_map, idx);
+        if (idx == INVALID_SESSION_ID) {
+            err = EMFILE;
+            fprintf(stderr, "failed to retrieve a valid session identifier\n");
+            goto cleanup;
         }
     }
 
     printf("Exit\n");
 
-full_cleanup:
-    // TODO: Terminate all child processes
-    if (shared_session_id && shared_session_id != MAP_FAILED)
-        pthread_mutex_destroy(&shared_session_id->mutex);
-    unpin_links(skel);
+cleanup:
+    // TODO: Notify active threads about server shutdown
+
+    // Wait for all threads to terminate
+    for (uint32_t i = 0; i < MAX_SESSIONS; i++) {
+        if (!thrs[i].ret) {
+            pthread_join(thrs[i].id, NULL);
+        }
+    }
+
     unlink(SERVER_SOCKET);
     close(sockfd);
-partial_cleanup:
-    close(clientfd);
-    munmap(shared_session_id, sizeof(*shared_session_id));
+    unpin_links(skel);
     syscomb_bpf__destroy(skel);
 
     return err;

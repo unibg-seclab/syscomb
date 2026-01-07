@@ -11,15 +11,31 @@
 #include <bpf/libbpf.h>
 
 /*
+ * Uprobe identifiers
+ *
+ * These identifiers are used to index the array of session links and are
+ * relevant when attaching/detaching and pinning/unpinning uprobes
+ */
+enum uprobe {
+    UPROBE_ENABLE_CHILD_PROCESS_TRACING,
+    UPROBE_TRIGGER_STATE_TRANSITION,
+    UPROBE_TRIGGER_ENTER_STATE_TRANSITION,
+    UPROBE_TRIGGER_EXIT_STATE_TRANSITION,
+    UPROBE_NUMBER,
+};
+
+/*
  * Attach uprobes implementing state transition of the application
  */
 int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
-                              uint32_t session_id, struct task_t *task);
+                              uint32_t session_id,
+                              struct bpf_link **session_links,
+                              struct task_t *task);
 
 /*
  * Detach uprobes implementing state transition of the application
  */
-int detach_transition_uprobes(struct syscomb_bpf *skel);
+int detach_transition_uprobes(struct bpf_link **session_links);
 
 /*
  * Attach uprobe to the entry point of the child process

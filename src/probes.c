@@ -276,7 +276,9 @@ int attach_uprobes(struct bpf_program *prog_entry,
 }
 
 int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
-                              uint32_t session_id, struct task_t *task) {
+                              uint32_t session_id,
+                              struct bpf_link **session_links,
+                              struct task_t *task) {
     size_t cnt;
     char **paths = NULL, **syms = NULL;
     size_t *offsets = NULL;
@@ -304,14 +306,14 @@ int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
     // Setup uprobe programs based on the mode of operation
     if (!is_stacking(task)) {
         entry = skel->progs.trigger_state_transition;
-        link_entry = &skel->links.trigger_state_transition;
+        link_entry = &session_links[UPROBE_TRIGGER_STATE_TRANSITION];
         exit = NULL;
         link_exit = NULL;
     } else {
         entry = skel->progs.trigger_enter_state_transition;
-        link_entry = &skel->links.trigger_enter_state_transition;
+        link_entry = &session_links[UPROBE_TRIGGER_ENTER_STATE_TRANSITION];
         exit = skel->progs.trigger_exit_state_transition;
-        link_exit = &skel->links.trigger_exit_state_transition;
+        link_exit = &session_links[UPROBE_TRIGGER_EXIT_STATE_TRANSITION];
     }
 
     err = attach_uprobes(entry, exit, -1 /* all pids */, session_id, paths,
@@ -325,17 +327,12 @@ int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
     return 0;
 }
 
-int detach_transition_uprobes(struct syscomb_bpf *skel) {
+int detach_transition_uprobes(struct bpf_link **session_links) {
     int err;
     struct bpf_link *link;
-    struct bpf_link *links_to_detach[] = {
-        skel->links.trigger_state_transition,
-        skel->links.trigger_enter_state_transition,
-        skel->links.trigger_exit_state_transition,
-    };
 
-    for (int i = 0; i < ARRAY_SIZE(links_to_detach); i++) {
-        link = links_to_detach[i];
+    for (int i = UPROBE_TRIGGER_STATE_TRANSITION; i < UPROBE_NUMBER; i++) {
+        link = session_links[i];
         if (!link) {
             // Skip programs not attached
             continue;

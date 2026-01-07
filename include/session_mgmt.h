@@ -18,11 +18,6 @@
 
 struct ucred;
 
-struct shared_session_id {
-    pthread_mutex_t mutex; // Mutex to protect access to the session id
-    uint32_t id;           // Next available session id
-};
-
 /*
  * Validate if the current server configuration supports to execute the
  * requested task
@@ -37,11 +32,12 @@ int has_support(struct server_cli_args *args, struct task_t *task);
 int has_permissions(struct ucred *cred, struct task_t *task);
 
 /*
- * Retrieve a new session identifier
- * Returns the session identifier on success, a negative value on error
+ * Retrieve next session identifier
+ * Returns the session identifier on success, an invalid session identifier
+ * on error
  */
-uint32_t retrieve_session_id(struct bpf_map *session_map,
-                             struct shared_session_id *shared_session_id);
+uint32_t retrieve_next_session_id(struct bpf_map *session_map,
+                                  uint32_t session_id);
 
 /*
  * Init session information according to the task settings and insert it into
@@ -83,13 +79,14 @@ int add_session_states(struct bpf_map *state_map, uint32_t session_id,
  * Returns 0 on success, a negative value on error
  */
 int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
-                    struct task_t *task);
+                    struct bpf_link **session_links, struct task_t *task);
 
 /*
  * Remove session filtering information according to the task settings
  * Returns 0 on success, a negative value on error
  */
-int del_filter_info(struct syscomb_bpf *skel, struct task_t *task);
+int del_filter_info(struct syscomb_bpf *skel, struct bpf_link **session_links,
+                    struct task_t *task);
 
 /*
  * Get policy associated with the given session id

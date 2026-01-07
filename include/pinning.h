@@ -24,11 +24,11 @@ void unpin_links(struct syscomb_bpf *skel);
  * pinned programs
  */
 int pin_session_links(struct syscomb_bpf *skel, uint32_t instance,
-                      uint32_t session_id);
+                      uint32_t session_id, struct bpf_link **session_links);
 
 /*
  * Unpin eBPF links of the current session
  */
-void unpin_session_links(struct syscomb_bpf *skel);
+void unpin_session_links(struct bpf_link **session_links);
 
 #endif /*__PINNING_H */
