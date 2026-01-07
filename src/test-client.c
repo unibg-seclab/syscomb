@@ -183,7 +183,9 @@ int main(int argc, char **argv) {
             exit_client = true;
             break;
         case PCK_ERR:
-            fprintf(stderr, "Error processing the task request\n");
+            err = *(uint32_t *)out;
+            fprintf(stderr, "Error response by the server (%d: %s)\n", err,
+                    strerror(err));
             exit_client = true;
             break;
         case PCK_POL:

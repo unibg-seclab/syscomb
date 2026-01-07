@@ -343,8 +343,7 @@ cleanup:
     free_policy(policy);
 
     if (err) {
-        // TODO: Send a clear error message to the client
-        err = send_packet(clientfd, NULL, PCK_ERR);
+        err = send_packet(clientfd, &err, PCK_ERR);
         if (err) {
             perror("failed to send error");
         }

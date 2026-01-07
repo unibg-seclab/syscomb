@@ -555,6 +555,31 @@ bool has_peer_closed_connection(int sockfd) {
     return n == 0;
 }
 
+// Receives an error code packet on `sockfd`.
+// Returns `1` on error. Already prints helpful messages.
+int recv_error_code(int sockfd, void **out) {
+    int err = 0;
+
+    char *buffer = malloc(sizeof(uint32_t));
+    ssize_t n = read(sockfd, buffer, sizeof(uint32_t));
+    if (n < 0) {
+        err = 1;
+        perror("Could not read error code");
+        goto cleanup;
+    }
+
+    *out = malloc(sizeof(uint32_t));
+    if (!decode_uint32(buffer, buffer + sizeof(uint32_t), (uint32_t *)*out)) {
+        err = 1;
+        fprintf(stderr, "Could not decode error code\n");
+        goto cleanup;
+    }
+
+cleanup:
+    free(buffer);
+    return err;
+}
+
 // Receives a variable-size packet on `sockfd`.
 // Returns `1` on error. Already prints helpful messages.
 int recv_varsize_packet(int sockfd, enum packet_type type, void **out) {
@@ -635,8 +660,16 @@ handle_packet:
     switch (*type) {
     case PCK_ACK:
     case PCK_BYE:
-    case PCK_ERR:
     case PCK_TERM:
+        break;
+    case PCK_ERR:
+        err = recv_error_code(sockfd, packet);
+        if (err) {
+            fprintf(stderr, "Invalid error packet. Ignoring.\n");
+            free(*packet);
+            *packet = NULL;
+            return 1;
+        }
         break;
     case PCK_POL:
     case PCK_TASK:
@@ -703,9 +736,12 @@ int send_packet(int sockfd, void *packet, enum packet_type type) {
     switch (type) {
     case PCK_ACK:
     case PCK_BYE:
-    case PCK_ERR:
     case PCK_TERM:
         // Nothing to encode
+        break;
+    case PCK_ERR:
+        // Encode error code
+        p = encode_uint32(p, buffer_end, *(uint32_t *)packet);
         break;
     case PCK_POL:
     case PCK_TASK:
