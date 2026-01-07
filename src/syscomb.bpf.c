@@ -19,6 +19,15 @@
 #define TS_COMPAT 0x0002 /* 32bit syscall active (64BIT) */
 
 /*
+ * By disabling tracing/enforcement of existing tasks, we significantly reduce
+ * the syscall overhead for all those tasks that are not affected by the
+ * tracing/enforcement sessions. Moreover, we avoid situations where the same
+ * task should be traced/enforced by multiple sessions, but it is not, since we
+ * only associate a task with a single tracing/enforcement session
+ */
+const volatile bool disable_existing_task = false;
+
+/*
  * By default libbpf loads non-constant eBPF global variables into a bss map
  * that is memory mappable and writable by user-space. This allows any process
  * with access to the file descriptor of the map to update critical variables
@@ -347,6 +356,12 @@ static u32 *to_trace(struct task_struct *task) {
     enum task_filter_t filter_type;
     struct filter key;
     u32 *session_id;
+
+    if (disable_existing_task) {
+        // When tracing/enforcement of existing tasks is disabled, an existing
+        // task should never return a valid session id
+        return NULL;
+    }
 
     // Handle no filtering tracing/enforcement session
     no_filter_session = bpf_map_lookup_elem(&no_filter_session_map,
@@ -991,15 +1006,19 @@ static __always_inline u8 *get_current_syscall_bitmap(struct task_info *info) {
 /*
  * Monitor system call invocation to generate and enforce syscall filters.
  *
- * With the syscomb standalone client, we attach this program to the syscall
- * entry tracepoint only when generating the filters, and when enforcing them
- * with the log action. We prefer this solution because it delivers sensibly
- * better performance with respect to using kprobes.
+ * When possible we prefer to use the syscall entry tracepoint instead of
+ * kprobes attached to error injection functions because it delivers better
+ * performance.
  *
- * With the syscomb client and server, we never attach this program since we
- * always use kprobes attached to error injection functions to both generate and
- * enforce the syscall filters. Indeed, we may need to support both tracing and
- * enforcement sessions.
+ * With the syscomb standalone client, we attach this program to the syscall
+ * entry tracepoint when generating the filters, and when enforcing them with
+ * the log action.
+ *
+ * With the syscomb client and server, we attach this program when the server is
+ * configured to have no support for error injection actions (i.e.,
+ * kill-process, kill-thread, and errno). Indeed, for technical reasons, if we
+ * want to support them we are forced to use kprobes attached to error injection
+ * functions.
  */
 SEC("tp_btf/sys_enter")
 void BPF_PROG(monitor_syscall_event, struct pt_regs *regs, long syscall_id) {
@@ -1078,14 +1097,18 @@ static __always_inline void apply_enforce_action(struct pt_regs *ctx,
 /*
  * Handle system call invocation to generate and enforce syscall filters.
  *
+ * While slower than the syscall entry tracepoint, using kprobes attached to
+ * error injection functions allows us to support all tracing and enforcement
+ * configurations.
+ *
  * With the syscomb standalone client, we attach this program to error injection
- * functions only when enforcing syscall filters with actions that must prevent
- * the execution of the syscall code (i.e., kill-process, kill-thread, and errno
+ * functions when enforcing syscall filters with actions that must prevent the
+ * execution of the syscall code (i.e., kill-process, kill-thread, and errno
  * actions).
  *
- * With the syscomb client and server, we attach this program to error injection
- * functions since it allows us to both keep track of syscall invocations for
- * generation and enforcement with any action.
+ * With the syscomb client and server, we attach this program when the server is
+ * configured to have support for error injection actions (i.e., kill-process,
+ * kill-thread, and errno).
  */
 SEC("kprobe.multi")
 int handle_syscall_event(struct pt_regs *ctx) {

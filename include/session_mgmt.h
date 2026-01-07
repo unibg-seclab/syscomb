@@ -9,6 +9,7 @@
 #define _GNU_SOURCE
 
 #include "policy.h"
+#include "server-cli.h"
 #include "syscomb.skel.h"
 #include "task.h"
 #include <pthread.h>
@@ -21,6 +22,13 @@ struct shared_session_id {
     pthread_mutex_t mutex; // Mutex to protect access to the session id
     uint32_t id;           // Next available session id
 };
+
+/*
+ * Validate if the current server configuration supports to execute the
+ * requested task
+ * Returns true if the requested task is supported, false otherwise
+ */
+int has_support(struct server_cli_args *args, struct task_t *task);
 
 /*
  * Validate if the client has permissions to execute the requested task

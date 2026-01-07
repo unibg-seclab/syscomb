@@ -90,6 +90,9 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    // Set whether tracing/enforcement of existing tasks is disabled
+    skel->rodata->disable_existing_task = (args->filter_type == TASK_FILTER_COMMAND);
+
     // Set the number of concurrent session supported
     err = bpf_map__set_max_entries(skel->maps.state_map, 1);
     if (err) {

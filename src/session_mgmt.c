@@ -15,6 +15,25 @@
 #include <signal.h>
 #include <unistd.h>
 
+int has_support(struct server_cli_args *args, struct task_t *task) {
+    // Check if the server configuration supports error-injection actions
+    if (args->disable_error_injection && !task->tracing &&
+        task->enforce.action != ACTION_LOG) {
+        fprintf(stderr, "Server does not support enforcement actions requiring "
+                "error injection\n");
+        return false;
+    }
+
+    // Check if the server configuration supports existing tasks
+    if (args->disable_existing_task &&
+        task->filter_type != TASK_FILTER_COMMAND) {
+        fprintf(stderr, "Server does not support existing tasks\n");
+        return false;
+    }
+
+    return true;
+}
+
 int has_permissions(struct ucred *cred, struct task_t *task) {
     uid_t euid; // Effective user id of the target task
     pid_t ppid; // Parent process id of the target task

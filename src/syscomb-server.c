@@ -5,6 +5,7 @@
 #include "probes.h"
 #include "session.h"
 #include "session_mgmt.h"
+#include "server-cli.h"
 #include "syscomb.skel.h"
 #include "task.h"
 #include "utils.h"
@@ -30,11 +31,24 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
     return vfprintf(stderr, format, args);
 }
 
+int setup_folders() {
+    int err = 0;
+    struct stat st = { 0 };
+
+    // We can assume /run exists on the system
+    if (stat(SERVER_RUNTIME_FOLDER, &st) == -1)
+        err = mkdir(SERVER_RUNTIME_FOLDER, 0700);
+
+    chmod(SERVER_RUNTIME_FOLDER, 0755);
+
+    return err;
+}
+
 /*
  * Open, load, attach, and pin BPF programs
  * Return the instance identifier if successful, negative error code otherwise
  */
-int bpf_init(struct syscomb_bpf **skel) {
+int bpf_init(struct syscomb_bpf **skel, struct server_cli_args *args) {
     LIBBPF_OPTS(bpf_object_open_opts, open_opts);
     int err, instance;
 
@@ -48,13 +62,32 @@ int bpf_init(struct syscomb_bpf **skel) {
         return err;
     }
 
-    // We only load one single program in the syscall critical path and this
-    // cannot support some enforcement actions
-    err = bpf_program__set_autoload((*skel)->progs.monitor_syscall_event, false);
-    if (err) {
-        fprintf(stderr, "failed to disable loading of BPF program: %s\n",
-                strerror(-err));
-        return err;
+    (*skel)->rodata->disable_existing_task = args->disable_existing_task;
+
+    // We only load one of the two programs operating in the syscall critical
+    // path to avoid the introduction of unmotivated overhead
+    if (args->disable_error_injection) {
+        // Here, we do not need to support disrupting actions needing error
+        // injection support, so we can avoid loading the handle program and use
+        // the more efficient monitor program instead
+        err = bpf_program__set_autoload((*skel)->progs.handle_syscall_event,
+                                        false);
+        if (err) {
+            fprintf(stderr, "failed to disable loading of BPF program: %s\n",
+                    strerror(-err));
+            return err;
+        }
+    } else {
+        // Here, we want to support any kind of enforcement action, including the
+        // ones needing error injection support. Hence, we disable loading of the
+        // monitor program
+        err = bpf_program__set_autoload((*skel)->progs.monitor_syscall_event,
+                                        false);
+        if (err) {
+            fprintf(stderr, "failed to disable loading of BPF program: %s\n",
+                    strerror(-err));
+            return err;
+        }
     }
 
     err = syscomb_bpf__load(*skel);
@@ -69,14 +102,17 @@ int bpf_init(struct syscomb_bpf **skel) {
         return err;
     }
 
-    // Attach program to error injection functions with proper cookie settings,
-    // ensuring the right mapping between error injection function and syscall
-    // number
-    err = attach_kprobes((*skel)->progs.handle_syscall_event,
-                         &(*skel)->links.handle_syscall_event);
-    if (err) {
-        fprintf(stderr, "failed to attach program enforcing syscall filters\n");
-        return err;
+    if (!args->disable_error_injection) {
+        // Attach program to error injection functions with proper cookie
+        // settings, ensuring the right mapping between error injection function
+        // and syscall number
+        err = attach_kprobes((*skel)->progs.handle_syscall_event,
+                             &(*skel)->links.handle_syscall_event);
+        if (err) {
+            fprintf(stderr, "failed to attach program enforcing syscall "
+                    "filters\n");
+            return err;
+        }
     }
 
     instance = pin_links(*skel);
@@ -99,20 +135,8 @@ static void server_int_handler(int signo) {
     exit_server = 1;
 }
 
-int setup_folders() {
-    int err = 0;
-    struct stat st = { 0 };
-
-    // We can assume /run exists on the system
-    if (stat(SERVER_RUNTIME_FOLDER, &st) == -1)
-        err = mkdir(SERVER_RUNTIME_FOLDER, 0700);
-
-    chmod(SERVER_RUNTIME_FOLDER, 0755);
-
-    return err;
-}
-
 int handle_client(struct syscomb_bpf *skel, int instance,
+                  struct server_cli_args *args,
                   struct shared_session_id *shared_session_id, int clientfd,
                   struct ucred *cred) {
     int nevents, err = 0;
@@ -164,6 +188,13 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     printf("--- PCK START ---\n");
     print_task(task, true /* server side */);
     printf("--- PCK END ---\n");
+
+    // Ensure the server supports the requested task
+    if (!has_support(args, task)) {
+        err = ENOTSUP;
+        fprintf(stderr, "Server does not support the requested task\n");
+        goto cleanup;
+    }
 
     // Ensure the client has permissions to execute the requested task
     if (!has_permissions(cred, task)) {
@@ -358,12 +389,30 @@ cleanup:
     return err;
 }
 
-int main() {
+int main(int argc, char **argv) {
+    struct server_cli_args args;
     struct syscomb_bpf *skel = NULL;
     int err = 0, instance, clientfd = -1;
     struct shared_session_id *shared_session_id = NULL;
 
-    // TODO: Parse server parameters (e.g., verbosity)
+    // Initialize CLI arguments
+    memset(&args, 0, sizeof(args));
+
+    // Initialize argp for the syscomb command
+    const struct argp argp = {
+        .options = opt,
+        .parser = parse,
+        .doc = doc,
+    };
+
+    // Parse syscomb-server arguments
+    err = argp_parse(&argp, argc, argv, ARGP_IN_ORDER, NULL, &args);
+    if (err) {
+        goto full_cleanup;
+    }
+
+    // Set global verbose variable
+    verbose = args.verbose;
 
     if (setup_folders()) {
         err = errno;
@@ -376,7 +425,7 @@ int main() {
     // the existance of an active syscomb server instance
     // unlink(SERVER_SOCKET);
 
-    instance = bpf_init(&skel);
+    instance = bpf_init(&skel, &args);
     if (instance < 0) {
         err = -instance;
         fprintf(stderr, "failed to initialize BPF environment: %s\n",
@@ -488,8 +537,8 @@ int main() {
             close(sockfd);
 
             // Handle the connection as fit
-            err = handle_client(skel, instance, shared_session_id, clientfd,
-                                &clientcred);
+            err = handle_client(skel, instance, &args, shared_session_id,
+                                clientfd, &clientcred);
 
             // Terminate child process
             goto partial_cleanup;
