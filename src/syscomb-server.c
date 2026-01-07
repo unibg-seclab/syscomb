@@ -216,7 +216,6 @@ int handle_client(struct syscomb_bpf *skel, int instance,
     // Handle filtering criteria
     // NOTE: This must go after finishing all the necessary preparation since it
     // activates the recognition of the session tracees
-    // TODO: Check if there is already an equivalent active filtering session
     err = add_filter_info(skel, session_id, task);
     if (err) {
         err = -err;

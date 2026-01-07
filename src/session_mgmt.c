@@ -236,10 +236,37 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
     int err = 0;
     struct no_filter_session no_filter_session;
     struct filter filter;
+    uint32_t existing_session_id;
+
+    // NOTE: Here, we do not allow to enable the same filtering criteria
+    // multiple times, since the new session would override the previous one
+    // leading to an inconsistent state. Nonetheless, this does not prevent a
+    // previously configured broader session to 'steal' tasks from a new
+    // narrower one, since we assume each task can be associated with a single
+    // tracing/enforcement session
 
     switch (task->filter_type) {
     case TASK_FILTER_NONE: {
         // No filtering, trace all processes
+
+        // Check if there is already an active no filtering session
+        err = bpf_map__lookup_elem(skel->maps.no_filter_session_map,
+                                   &(uint32_t){0}, sizeof(uint32_t),
+                                   &no_filter_session,
+                                   sizeof(no_filter_session), 0);
+        if (err && err != -ENOENT) {
+            fprintf(stderr, "failed to lookup no filtering session: %s\n",
+                    strerror(-err));
+            break;
+        } else if (!err && no_filter_session.is_active) {
+            fprintf(stderr,
+                    "there is already an active no filtering session (id=%u)\n",
+                    no_filter_session.session_id);
+            err = -EALREADY;
+            break;
+        }
+
+        // Activate no filtering session
         no_filter_session = (struct no_filter_session){
             .is_active = true,
             .session_id = session_id,
@@ -256,11 +283,32 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
     }
     case TASK_FILTER_PID:
     case TASK_FILTER_TID:
-    case TASK_FILTER_UID: {
+    case TASK_FILTER_UID:
+        // Filter by pid, tid, or uid
+
         filter = (struct filter){
             .filter_type = task->filter_type,
             .id = task->id,
         };
+
+        // Check if there is already an equivalent filtering session active
+        err = bpf_map__lookup_elem(skel->maps.rev_idx_session_map, &filter,
+                                   sizeof(filter), &existing_session_id,
+                                   sizeof(existing_session_id), 0);
+        if (err && err != -ENOENT) {
+            fprintf(stderr, "failed to lookup filtering session: %s\n",
+                    strerror(-err));
+            break;
+        } else if (!err) {
+            fprintf(stderr,
+                    "there is already an active filtering session (id=%u) for "
+                    "filter type %d and id %u\n", existing_session_id,
+                    filter.filter_type, filter.id);
+            err = -EALREADY;
+            break;
+        }
+
+        // Activate filtering session
         err = bpf_map__update_elem(skel->maps.rev_idx_session_map, &filter,
                                    sizeof(filter), &session_id,
                                    sizeof(session_id), 0);
@@ -269,7 +317,6 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
                     strerror(-err));
         }
         break;
-    }
     case TASK_FILTER_COMMAND:
         // Trace by command name
         // Attach uprobe to the entry point of the command
