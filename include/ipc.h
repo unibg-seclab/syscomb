@@ -1,7 +1,6 @@
 #ifndef IPC_H
 #define IPC_H
 
-#include "task.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/socket.h>
