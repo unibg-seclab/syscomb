@@ -145,6 +145,7 @@ struct {
             __uint(key_size, sizeof(u32 /* state id */));
             __uint(value_size, sizeof(struct app_state));
             __uint(max_entries, MAX_STATES);
+            __uint(map_flags, BPF_F_INNER_MAP);
         });
 } state_map SEC(".maps");
 

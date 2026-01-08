@@ -191,20 +191,39 @@ int del_session_info(struct bpf_map *session_map, uint32_t session_id) {
     return err;
 }
 
-int add_session_states(struct bpf_map *state_map, uint32_t session_id,
-                       struct task_t *task) {
+int update_session_states(struct bpf_map *state_map, uint32_t session_id,
+                          struct task_t *task) {
     int inner_state_map_fd = -1;
     int err = 0;
-    uint32_t nof_states;
+    uint32_t nof_states = 1;
+
+    if (task) {
+        // Initialize number of states
+        if (task->tracing) {
+            nof_states = get_nof_states(task);
+        } else if (task->enforce.policy) {
+            nof_states = task->enforce.policy->nof_states;
+        } else {
+            err = -EINVAL; // Enforcement mode without a valid policy
+            fprintf(stderr, "no valid policy found for enforcement mode\n");
+            goto cleanup;
+        }
+    }
 
     // Create session-dedicated state map
-    // TODO: Evaluate the performance vs resource usage trade-off of setting
-    // BPF_F_INNER_MAP flag on the inner map to only allocate the exact number
-    // of states needed
+    // By setting BPF_F_INNER_MAP flag on the inner map we only allocate the
+    // exact number of states needed for the session. While this helps in
+    // reducing our memory footprint, this comes at a small performance cost
+    // of approximately 10-20 ns per syscall handling
     // (see https://docs.ebpf.io/linux/syscall/BPF_MAP_CREATE/#bpf_f_inner_map)
+
+    LIBBPF_OPTS(bpf_map_create_opts, opts,
+        .map_flags = BPF_F_INNER_MAP,
+    );
+
     inner_state_map_fd = bpf_map_create(
         BPF_MAP_TYPE_ARRAY, NULL, sizeof(uint32_t), sizeof(struct app_state),
-        MAX_STATES, NULL
+        nof_states, &opts
     );
     if (inner_state_map_fd < 0) {
         err = inner_state_map_fd;
@@ -213,20 +232,19 @@ int add_session_states(struct bpf_map *state_map, uint32_t session_id,
         goto cleanup;
     }
 
-    // Initialize states
-    if (task->tracing) {
-        nof_states = get_nof_states(task);
-        err = init_empty_states(inner_state_map_fd, nof_states);
-    } else if (task->enforce.policy) {
-        err = init_states(inner_state_map_fd, task->enforce.policy);
-    } else {
-        err = -EINVAL; // Enforcement mode without a valid policy
-    }
-    if (err) {
-        fprintf(stderr,
-                "failed to initialize session-dedicated state map: %s\n",
-                strerror(-err));
-        goto cleanup;
+    if (task) {
+        // Initialize states
+        if (task->tracing) {
+            err = init_empty_states(inner_state_map_fd, nof_states);
+        } else {
+            err = init_states(inner_state_map_fd, task->enforce.policy);
+        }
+        if (err) {
+            fprintf(stderr,
+                    "failed to initialize session-dedicated state map: %s\n",
+                    strerror(-err));
+            goto cleanup;
+        }
     }
 
     // Insert session-dedicated state map into the state map
@@ -240,10 +258,7 @@ int add_session_states(struct bpf_map *state_map, uint32_t session_id,
     }
 
 cleanup:
-    if (inner_state_map_fd >= 0) {
-        close(inner_state_map_fd);
-    }
-
+    close(inner_state_map_fd);
     return err;
 }
 

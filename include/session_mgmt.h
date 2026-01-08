@@ -54,12 +54,15 @@ int add_session_info(struct bpf_map *session_map, uint32_t session_id,
 int del_session_info(struct bpf_map *session_map, uint32_t session_id);
 
 /*
- * Init session-dedicated state map according to the task settings and insert it
- * into the global state map (at index equal to the session id)
+ * Update session-dedicated state map according to the task settings and insert
+ * it into the global state map (at index equal to the session id). When the
+ * task is NULL, the session-dedicated state map is overwritten with an empty
+ * state map having a single entry.
+ *
  * Returns 0 on success, a negative value on error
  */
-int add_session_states(struct bpf_map *state_map, uint32_t session_id,
-                       struct task_t *task);
+int update_session_states(struct bpf_map *state_map, uint32_t session_id,
+                          struct task_t *task);
 
 /*
  * Init session filtering according to the task settings

@@ -156,7 +156,7 @@ int main(int argc, char **argv) {
     }
 
     // Initialize syscalls map
-    err = add_session_states(skel->maps.state_map, session_id, args);
+    err = update_session_states(skel->maps.state_map, session_id, args);
     if (err) {
         err = -err;
         goto cleanup;

@@ -263,11 +263,11 @@ void *handle_client(void *args) {
     }
 
     // Setup current session states (i.e., syscall bitmaps and next states)
-    err = add_session_states(skel->maps.state_map, session_id, task);
+    err = update_session_states(skel->maps.state_map, session_id, task);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to insert session states\n");
-        goto revert_session;
+        goto minimize_session_states;
     }
 
     // Attach state transition uprobes to all processes
@@ -404,10 +404,12 @@ remove_filter_info:
     del_filter_info(skel, links, task);
 remove_transition_uprobes:
     detach_transition_uprobes(links);
-revert_session:
-    del_session_info(skel->maps.session_map, session_id);
+minimize_session_states:
     // Here, we do not remove session states, since the array of maps only
     // allows to overwrite entries, not to delete them
+    update_session_states(skel->maps.state_map, session_id, NULL);
+revert_session:
+    del_session_info(skel->maps.session_map, session_id);
 cleanup:
     free_task(task);
     free_packet(out, type);
@@ -587,6 +589,7 @@ int main(int argc, char **argv) {
         if (idx == INVALID_SESSION_ID) {
             err = EMFILE;
             fprintf(stderr, "failed to retrieve a valid session identifier\n");
+            close(clientfd);
             goto cleanup;
         }
     }
