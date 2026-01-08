@@ -263,11 +263,11 @@ void *handle_client(void *args) {
     }
 
     // Setup current session states (i.e., syscall bitmaps and next states)
-    err = update_session_states(skel->maps.state_map, session_id, task);
+    err = add_session_states(skel->maps.state_map, session_id, task);
     if (err) {
         err = -err;
         fprintf(stderr, "failed to insert session states\n");
-        goto minimize_session_states;
+        goto remove_session_states;
     }
 
     // Attach state transition uprobes to all processes
@@ -404,10 +404,8 @@ remove_filter_info:
     del_filter_info(skel, links, task);
 remove_transition_uprobes:
     detach_transition_uprobes(links);
-minimize_session_states:
-    // Here, we do not remove session states, since the array of maps only
-    // allows to overwrite entries, not to delete them
-    update_session_states(skel->maps.state_map, session_id, NULL);
+remove_session_states:
+    del_session_states(skel->maps.state_map, session_id, task);
 revert_session:
     del_session_info(skel->maps.session_map, session_id);
 cleanup:
