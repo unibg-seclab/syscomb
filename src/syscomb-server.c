@@ -21,7 +21,7 @@
 #include <unistd.h>
 
 static volatile int sockfd = -1;
-static volatile sig_atomic_t exit_server = 0;
+static volatile sig_atomic_t exit_server = false;
 static bool verbose = false;
 
 static int libbpf_print_fn(enum libbpf_print_level level, const char *format,
@@ -125,14 +125,23 @@ int bpf_init(struct syscomb_bpf **skel, struct server_cli_args *args) {
     return instance;
 }
 
-static void server_int_handler(int signo) {
+void *handle_signal(void *arg) {
+    sigset_t *set = (sigset_t *)arg;
+    int sig;
+
+    sigwait(set, &sig);
+
+    printf("Initiating shutdown...\n");
+    exit_server = true;
+
     // Close the socket to force accept to terminate, as it is blocking
     // Also, we may need to call shutdown because calling close may not work
     // https://stackoverflow.com/questions/35754754/how-to-terminate-a-socket-accept-blocking
     shutdown(sockfd, SHUT_RD);
     close(sockfd);
     sockfd = -1;
-    exit_server = 1;
+
+    return NULL;
 }
 
 /*
@@ -306,7 +315,7 @@ void *handle_client(void *args) {
     // Keep tracing/enforcement session active while the client has not
     // requested to terminate it, there are tracees, and we have not reached the
     // target duration
-    while (!exit_client_request) {
+    while (!exit_client_request && !exit_server) {
         // Wait for data to read on the socket with proper handling of signals
         // up to 100 ms
         nevents = poll(&pfd, 1, SERVER_LOOP_TIMEOUT);
@@ -335,7 +344,7 @@ void *handle_client(void *args) {
 
             // Exit when the client disconnects or requests to terminate the
             // tracing/enforcement session
-            exit_client_request = 1;
+            exit_client_request = true;
         }
 
         // Lookup session state
@@ -352,7 +361,7 @@ void *handle_client(void *args) {
         // Terminate tracing when we attached to the target task and all tracee
         // tasks are terminated
         if (session.is_attached && !session.tracee_task_count) {
-            exit_client_request = 1;
+            exit_client_request = true;
         }
     }
 
@@ -433,6 +442,8 @@ int main(int argc, char **argv) {
     struct server_cli_args args;
     int err = 0, instance, clientfd = -1;
     struct syscomb_bpf *skel = NULL;
+    sigset_t mask;
+    pthread_t thr_signal_handler;
     struct thread_info thrs[MAX_SESSIONS];
     uint32_t idx = 0;
 
@@ -483,14 +494,23 @@ int main(int argc, char **argv) {
 
     printf("Initialize syscomb server (id=%d)\n", instance);
 
-    // Register signal handler to gracefully terminate the server
-    if (signal(SIGINT, server_int_handler) == SIG_ERR) {
-        err = errno;
-        perror("failed to set signal handler");
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGINT);
+    sigaddset(&mask, SIGTERM);
+
+    // Block SIGINT and SIGTERM in the main thread and the threads handling
+    // clients connections, so only the signal handler thread will receive it
+    pthread_sigmask(SIG_BLOCK, &mask, NULL);
+
+    // Setup a thread handling the graceful termination of the server
+    err = pthread_create(&thr_signal_handler, NULL, handle_signal, &mask);
+    if (err) {
+        errno = err;
+        perror("Failed to create signal handler thread");
         goto cleanup;
     }
 
-    sockfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    sockfd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (sockfd < 0) {
         err = errno;
         perror("Could not create socket");
@@ -526,12 +546,11 @@ int main(int argc, char **argv) {
     printf("Waiting for connections...\n");
 
     while (!exit_server) {
-        // We don't need to save information about the client
-        // through sockaddr_un, we can get the client's identity through
-        // getsockopt and SO_PEERCRED
-        clientfd = accept4(sockfd, NULL, NULL, SOCK_CLOEXEC);
-        if (exit_server)
+        clientfd = accept(sockfd, NULL, NULL);
+        if (exit_server) {
+            printf("No longer accepting connections\n");
             break;
+        }
         if (clientfd < 0) {
             err = errno;
             perror("Could not accept a connection from a client");
@@ -572,10 +591,9 @@ int main(int argc, char **argv) {
         }
     }
 
-    printf("Exit\n");
-
 cleanup:
-    // TODO: Notify active threads about server shutdown
+    // Wait for signal handler thread to terminate
+    pthread_join(thr_signal_handler, NULL);
 
     // Wait for all threads to terminate
     for (uint32_t i = 0; i < MAX_SESSIONS; i++) {
@@ -588,6 +606,8 @@ cleanup:
     close(sockfd);
     unpin_links(skel);
     syscomb_bpf__destroy(skel);
+
+    printf("Shutdown.\n");
 
     return err;
 }
