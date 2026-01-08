@@ -538,9 +538,14 @@ int main(int argc, char **argv) {
             goto cleanup;
         }
 
-        // TODO: If the current idx was already used by a previous thread, we
-        // should wait for the thread termination and reset its info structure
-        // (i.e., links and ret)
+        if (thrs[idx].ret == 0) {
+            // The current idx was already used by a previous thread, so we
+            // first wait for it to avoid creating a zombie thread and then
+            // reset its info structure
+            pthread_join(thrs[idx].id, NULL);
+            thrs[idx].args.links = NULL;
+            thrs[idx].ret = -1;
+        }
 
         thrs[idx].args = (struct handle_client_args){
             .skel = skel,
