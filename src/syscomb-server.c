@@ -445,6 +445,7 @@ int main(int argc, char **argv) {
     sigset_t mask;
     pthread_t thr_signal_handler;
     struct thread_info thrs[MAX_SESSIONS];
+    bool is_session_available = true;
     uint32_t idx = 0;
 
     // Initialize CLI arguments
@@ -557,6 +558,21 @@ int main(int argc, char **argv) {
             goto cleanup;
         }
 
+        if (!is_session_available) {
+            // Try to find an available session identifier. If there is none, we
+            // reject the connection
+            idx = retrieve_next_session_id(skel->maps.session_map, idx);
+            if (idx == INVALID_SESSION_ID) {
+                fprintf(stderr, "Maximum number of active sessions reached. "
+                        "Rejecting new connection.\n");
+                close(clientfd);
+                continue;
+            }
+
+            // Reset session availability flag
+            is_session_available = true;
+        }
+
         if (thrs[idx].ret == 0) {
             // The current idx was already used by a previous thread, so we
             // first wait for it to avoid creating a zombie thread and then
@@ -585,9 +601,10 @@ int main(int argc, char **argv) {
 
         idx = retrieve_next_session_id(skel->maps.session_map, idx);
         if (idx == INVALID_SESSION_ID) {
-            err = EMFILE;
-            fprintf(stderr, "failed to retrieve a valid session identifier\n");
-            goto cleanup;
+            // Here, despite the saturation of the number of active sessions, we
+            // want to keep the server running, so we mark that there is no
+            // available session
+            is_session_available = false;
         }
     }
 
