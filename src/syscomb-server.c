@@ -515,7 +515,7 @@ int main(int argc, char **argv) {
     if (sockfd < 0) {
         err = errno;
         perror("Could not create socket");
-        goto cleanup;
+        goto cleanup_threads;
     }
 
     // Our socket needs to be world-writable, otherwise
@@ -531,7 +531,7 @@ int main(int argc, char **argv) {
     if (err) {
         err = errno;
         perror("Could not bind the socket");
-        goto cleanup;
+        goto cleanup_threads;
     }
     chmod(SERVER_SOCKET, 0666);
 
@@ -541,7 +541,7 @@ int main(int argc, char **argv) {
     if (err) {
         err = errno;
         perror("Could not listen on socket");
-        goto cleanup;
+        goto cleanup_threads;
     }
 
     printf("Waiting for connections...\n");
@@ -555,7 +555,7 @@ int main(int argc, char **argv) {
         if (clientfd < 0) {
             err = errno;
             perror("Could not accept a connection from a client");
-            goto cleanup;
+            goto cleanup_threads;
         }
 
         if (!is_session_available) {
@@ -596,7 +596,7 @@ int main(int argc, char **argv) {
             errno = thrs[idx].ret;
             perror("Failed to create thread to handle client");
             close(clientfd);
-            goto cleanup;
+            goto cleanup_threads;
         }
 
         idx = retrieve_next_session_id(skel->maps.session_map, idx);
@@ -607,6 +607,10 @@ int main(int argc, char **argv) {
             is_session_available = false;
         }
     }
+
+cleanup_threads:
+    exit_server = true;
+    pthread_kill(thr_signal_handler, SIGTERM);
 
 cleanup:
     // Wait for signal handler thread to terminate
