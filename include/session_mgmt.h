@@ -54,17 +54,11 @@ int add_session_info(struct bpf_map *session_map, uint32_t session_id,
 int del_session_info(struct bpf_map *session_map, uint32_t session_id);
 
 /*
- * Add session-dedicated states according to the task settings
+ * Init session-dedicated state map according to the task settings and insert it
+ * into the global state map (at index equal to the session id)
  * Returns 0 on success, a negative value on error
  */
 int add_session_states(struct bpf_map *state_map, uint32_t session_id,
-                       struct task_t *task);
-
-/*
- * Remove session-dedicated states according to the task settings
- * Returns 0 on success, a negative value on error
- */
-int del_session_states(struct bpf_map *state_map, uint32_t session_id,
                        struct task_t *task);
 
 /*

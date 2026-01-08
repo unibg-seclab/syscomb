@@ -67,14 +67,6 @@ enum mode {
 struct task_t;
 
 /*
- * Key to insert and retrieve session-dedicated states
- */
-struct app_state_key {
-    uint32_t session_id;
-    uint32_t state_id;
-};
-
-/*
  * Bitmap-like arrays encoding the syscall profile and the next possible
  * states
  */
@@ -103,20 +95,17 @@ int get_mode(char *str);
  * Initialize empty policy inside the session-dedicated state map
  * Returns 0 on success, a negative value on error
  */
-int init_empty_states(struct bpf_map *state_map, uint32_t session_id,
-                      uint32_t num);
+int init_empty_states(int inner_state_map_fd, uint32_t num);
 
 /*
  * Encode policy information inside the session-dedicated state map
  * Returns 0 on success, a negative value on error
  */
-int init_states(struct bpf_map *state_map, uint32_t session_id,
-                struct app_policy *policy);
+int init_states(int inner_state_map_fd, struct app_policy *policy);
 
 // Read eBPF map to construct the syscall profiles and recover the control-flow
 // information necessary for integrity check during enforcement
-struct app_policy *get_policy(struct task_t *task, struct bpf_map *state_map,
-                              uint32_t session_id);
+struct app_policy *get_policy(struct task_t *task, int inner_map_fd);
 
 /*
  * Post-process the retrieved policy:

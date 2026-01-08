@@ -80,9 +80,7 @@ int get_mode(char *str) {
     return find(MODE_NAMES, str);
 }
 
-int init_empty_states(struct bpf_map *state_map, uint32_t session_id,
-                      uint32_t num) {
-    struct app_state_key key;
+int init_empty_states(int inner_state_map_fd, uint32_t num) {
     struct app_state empty_state;
     uint32_t state_id;
     int err;
@@ -90,12 +88,8 @@ int init_empty_states(struct bpf_map *state_map, uint32_t session_id,
     memset(&empty_state, 0, sizeof(empty_state));
 
     for (state_id = 0; state_id < num; state_id++) {
-        key = (struct app_state_key){
-            .session_id = session_id,
-            .state_id = state_id,
-        };
-        err = bpf_map__update_elem(state_map, &key, sizeof(key), &empty_state,
-                                   sizeof(empty_state), 0);
+        err = bpf_map_update_elem(inner_state_map_fd, &state_id, &empty_state,
+                                  0);
         if (err) {
             fprintf(stderr, "failed to initialize syscalls map: %s\n",
                     strerror(-err));
@@ -106,9 +100,7 @@ int init_empty_states(struct bpf_map *state_map, uint32_t session_id,
     return 0;
 }
 
-int init_states(struct bpf_map *state_map, uint32_t session_id,
-                struct app_policy *policy) {
-    struct app_state_key key;
+int init_states(int inner_state_map_fd, struct app_policy *policy) {
     struct app_state *curr_state;
     uint32_t state_id;
     int err;
@@ -121,13 +113,8 @@ int init_states(struct bpf_map *state_map, uint32_t session_id,
     }
 
     for (state_id = 0; state_id < policy->nof_states; state_id++) {
-        key = (struct app_state_key){
-            .session_id = session_id,
-            .state_id = state_id,
-        };
         curr_state = &policy->states[state_id];
-        err = bpf_map__update_elem(state_map, &key, sizeof(key), curr_state,
-                                   sizeof(*curr_state), 0);
+        err = bpf_map_update_elem(inner_state_map_fd, &state_id, curr_state, 0);
         if (err) {
             fprintf(stderr, "failed to initialize syscalls map: %s\n",
                     strerror(-err));
@@ -138,20 +125,12 @@ int init_states(struct bpf_map *state_map, uint32_t session_id,
     return 0;
 }
 
-int get_states(struct bpf_map *state_map, uint32_t session_id,
-               struct app_state *states, uint32_t num) {
+int get_states(int inner_map_fd, struct app_state *states, uint32_t num) {
     uint32_t state_id;
-    struct app_state_key key;
     int err;
 
     for (state_id = 0; state_id < num; state_id++) {
-        key = (struct app_state_key){
-            .session_id = session_id,
-            .state_id = state_id,
-        };
-        err = bpf_map__lookup_elem(state_map, &key, sizeof(key),
-                                   &states[state_id], sizeof(states[state_id]),
-                                   0);
+        err = bpf_map_lookup_elem(inner_map_fd, &state_id, &states[state_id]);
         if (err) {
             fprintf(stderr, "failed to lookup element with key = %d: %s\n",
                     state_id, strerror(-err));
@@ -374,8 +353,7 @@ void flow_based_backpropagation(struct app_state *states, uint32_t num) {
     }
 }
 
-struct app_policy *get_policy(struct task_t *task, struct bpf_map *state_map,
-                              uint32_t session_id) {
+struct app_policy *get_policy(struct task_t *task, int inner_map_fd) {
     struct app_policy *policy;
     uint32_t nof_states = get_nof_states(task);
     uint32_t nof_syms = nof_states - 1 /* root */;
@@ -409,7 +387,7 @@ struct app_policy *get_policy(struct task_t *task, struct bpf_map *state_map,
     }
 
     // Retrieve syscall profiles and control-flow information
-    err = get_states(state_map, session_id, policy->states, nof_states);
+    err = get_states(inner_map_fd, policy->states, nof_states);
     if (err) {
         free_policy(policy);
         return NULL;

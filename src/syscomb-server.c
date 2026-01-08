@@ -267,7 +267,7 @@ void *handle_client(void *args) {
     if (err) {
         err = -err;
         fprintf(stderr, "failed to insert session states\n");
-        goto remove_session_states;
+        goto revert_session;
     }
 
     // Attach state transition uprobes to all processes
@@ -404,10 +404,10 @@ remove_filter_info:
     del_filter_info(skel, links, task);
 remove_transition_uprobes:
     detach_transition_uprobes(links);
-remove_session_states:
-    del_session_states(skel->maps.state_map, session_id, task);
 revert_session:
     del_session_info(skel->maps.session_map, session_id);
+    // Here, we do not remove session states, since the array of maps only
+    // allows to overwrite entries, not to delete them
 cleanup:
     free_task(task);
     free_packet(out, type);
@@ -587,7 +587,6 @@ int main(int argc, char **argv) {
         if (idx == INVALID_SESSION_ID) {
             err = EMFILE;
             fprintf(stderr, "failed to retrieve a valid session identifier\n");
-            close(clientfd);
             goto cleanup;
         }
     }

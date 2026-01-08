@@ -130,13 +130,26 @@ struct {
 /*
  * Keep information about the application states (i.e., syscalls and next
  * possible states)
+ *
+ * The implementation uses a map of maps structure for performance and memory
+ * usage optimization. Indeed, an implementation of this map with the use of a
+ * single hash map with composite keys (i.e., session id and state id) was done
+ * in commit 1add7f1, but was later reverted to accomplish better performance
+ * and memory usage
  */
 struct {
-    __uint(type, BPF_MAP_TYPE_HASH);
-    __type(key, struct app_state_key);
-    __type(value, struct app_state);
-    __uint(max_entries, MAX_SESSIONS * MAX_STATES);
-    __uint(map_flags, BPF_F_NO_PREALLOC);
+    __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
+    __type(key, u32 /* session id */);
+    __type(value, u32 /* inner map file descriptor */);
+    __uint(max_entries, MAX_SESSIONS);
+    /* anonymous inner map */
+    __array(
+        values, struct {
+            __uint(type, BPF_MAP_TYPE_ARRAY);
+            __uint(key_size, sizeof(u32 /* state id */));
+            __uint(value_size, sizeof(struct app_state));
+            __uint(max_entries, MAX_STATES);
+        });
 } state_map SEC(".maps");
 
 /*
@@ -395,15 +408,16 @@ static u32 *to_trace(struct task_struct *task) {
  * Keep track of the transition between application states
  */
 int register_transition(u32 session_id, u32 from, u32 to) {
-    struct app_state_key key;
+    struct bpf_map *inner_state_map;
     struct app_state *state;
 
-    key = (struct app_state_key){
-        .session_id = session_id,
-        .state_id = from
-    };
+    inner_state_map = bpf_map_lookup_elem(&state_map, &session_id);
+    if (!inner_state_map) {
+        bpf_printk("Error retrieving inner state map");
+        return 1;
+    }
 
-    state = bpf_map_lookup_elem(&state_map, &key);
+    state = bpf_map_lookup_elem(inner_state_map, &from);
     if (!state) {
         bpf_printk("Error retrieving application state");
         return 1;
@@ -424,15 +438,16 @@ int register_transition(u32 session_id, u32 from, u32 to) {
  * Check validity of the application state transition
  */
 int is_valid_transition(u32 session_id, u32 from, u32 to) {
-    struct app_state_key key;
+    struct bpf_map *inner_state_map;
     struct app_state *state;
 
-    key = (struct app_state_key){
-        .session_id = session_id,
-        .state_id = from
-    };
+    inner_state_map = bpf_map_lookup_elem(&state_map, &session_id);
+    if (!inner_state_map) {
+        bpf_printk("Error retrieving inner state map");
+        return 0;
+    }
 
-    state = bpf_map_lookup_elem(&state_map, &key);
+    state = bpf_map_lookup_elem(inner_state_map, &from);
     if (!state) {
         bpf_printk("Error retrieving application state");
         return 0;
@@ -937,7 +952,7 @@ static __always_inline u8 *get_current_syscall_bitmap(struct task_info *info) {
     struct session *session;
     struct stack_item *item;
     u32 *state_id = NULL, *head, root_state_id = 0;
-    struct app_state_key key;
+    struct bpf_map *inner_state_map;
     struct app_state *state;
 
     task = info->task;
@@ -977,12 +992,13 @@ static __always_inline u8 *get_current_syscall_bitmap(struct task_info *info) {
         state_id = &root_state_id;
     }
 
-    key = (struct app_state_key){
-        .session_id = session->id,
-        .state_id = *state_id
-    };
+    inner_state_map = bpf_map_lookup_elem(&state_map, &session->id);
+    if (!inner_state_map) {
+        bpf_printk("Error retrieving inner state map");
+        return NULL;
+    }
 
-    state = bpf_map_lookup_elem(&state_map, &key);
+    state = bpf_map_lookup_elem(inner_state_map, state_id);
     if (!state) {
         bpf_printk("Error retrieving application state");
         return NULL;
