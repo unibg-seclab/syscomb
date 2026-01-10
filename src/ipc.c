@@ -219,63 +219,62 @@ char *alloc_decode_str(char *buffer, char *buffer_end, char **str) {
     return next;
 }
 
+// -------------------------------- Encoding and decoding of a probe
+
+char *encode_probe(char *buffer, char *buffer_end, struct app_probe *probe) {
+    if (!probe)
+        return NULL;
+
+    buffer = encode_str(buffer, buffer_end, probe->path);
+    buffer = encode_str(buffer, buffer_end, probe->symbol);
+    buffer = encode_uint64(buffer, buffer_end, probe->offset);
+    return buffer;
+}
+
+char *decode_probe(char *buffer, char *buffer_end, struct app_probe *probe) {
+    if (!probe)
+        return NULL;
+
+    // Ensure all pointers can be freed in case some of the following
+    // allocations fail
+    memset(probe, 0, sizeof(struct app_probe));
+
+    buffer = alloc_decode_str(buffer, buffer_end, &probe->path);
+    buffer = alloc_decode_str(buffer, buffer_end, &probe->symbol);
+    buffer = decode_uint64(buffer, buffer_end, &probe->offset);
+    return buffer;
+}
+
 // -------------------------------- Encoding and decoding of arrays
 
-// Encode an array of `n` strings from `arr`.
+// Encode an array of `n` elements of size `size` from `arr` to the buffer.
 // Returns the new buffer address, or `NULL` if the new address would be
 // invalid.
-char *encode_str_array(char *buffer, char *buffer_end, char **arr, size_t n) {
+char *encode_array(char *buffer, char *buffer_end, void *arr, size_t n,
+                   size_t size, char *(*encode_elem)(char *, char *, void *)) {
     buffer = encode_size(buffer, buffer_end, n);
     for (size_t i = 0; i < n; i++) {
-        buffer = encode_str(buffer, buffer_end, arr[i]);
+        buffer = encode_elem(buffer, buffer_end, (char *)arr + i * size);
     }
-
     return buffer;
 }
 
-// Decode an array of `n` strings into `arr`.
+// Decode from the buffer an array of `n` elements of size `size` into `arr`.
 // This function allocates `arr` and it is up to the caller to free the memory.
 // Returns the new buffer address, or `NULL` if the new address would be
 // invalid.
-char *decode_str_array(char *buffer, char *buffer_end, char ***arr, size_t *n) {
+char *decode_array(char *buffer, char *buffer_end, void **arr, size_t *n,
+                   size_t size, char* (*decode_elem)(char *, char *, void *)) {
     buffer = decode_size(buffer, buffer_end, n);
     if (buffer == NULL)
         return NULL;
 
-    *arr = calloc(*n, sizeof(char *));
-    for (size_t i = 0; i < *n; i++) {
-        buffer = alloc_decode_str(buffer, buffer_end, &(*arr)[i]);
-    }
-
-    return buffer;
-}
-
-// Encode an array of `n` uint64_t from `arr`.
-// Returns the new buffer address, or `NULL` if the new address would be
-// invalid.
-char *encode_uint64_array(char *buffer, char *buffer_end, uint64_t *arr,
-                          size_t n) {
-    buffer = encode_size(buffer, buffer_end, n);
-    for (size_t i = 0; i < n; i++) {
-        buffer = encode_uint64(buffer, buffer_end, arr[i]);
-    }
-
-    return buffer;
-}
-
-// Decode an array of `n` uint64_t into `arr`.
-// This function allocates `arr` and it is up to the caller to free the memory.
-// Returns the new buffer address, or `NULL` if the new address would be
-// invalid.
-char *decode_uint64_array(char *buffer, char *buffer_end, uint64_t **arr,
-                          size_t *n) {
-    buffer = decode_size(buffer, buffer_end, n);
-    if (buffer == NULL)
+    *arr = calloc(*n, size);
+    if(*n && !(*arr))
         return NULL;
 
-    *arr = calloc(*n, sizeof(uint64_t));
     for (size_t i = 0; i < *n; i++) {
-        buffer = decode_uint64(buffer, buffer_end, &(*arr)[i]);
+        buffer = decode_elem(buffer, buffer_end, (char *)*arr + i * size);
     }
 
     return buffer;
@@ -459,13 +458,9 @@ char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
         // Skipping duration, orig_syms, output, and to_reduce since they are
         // only needed on the client-side
         buffer = encode_mode(buffer, buffer_end, task->trace.mode);
-        buffer = encode_str_array(buffer, buffer_end, task->trace.paths,
-                                  task->trace.num_syms);
-        buffer = encode_str_array(buffer, buffer_end, task->trace.syms,
-                                  task->trace.num_syms);
-        buffer = encode_uint64_array(buffer, buffer_end,
-                                     (uint64_t *)task->trace.offsets,
-                                     task->trace.num_syms);
+        buffer = encode_array(buffer, buffer_end, task->trace.probes,
+                              task->trace.num_probes, sizeof(struct app_probe),
+                              (char *(*)(char *, char *, void *))encode_probe);
     } else {
         // Encode enforce information
         // Skipping profiles_path since it is only needed on the client-side
@@ -480,8 +475,6 @@ char *encode_task(char *buffer, char *buffer_end, struct task_t *task) {
 
 char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
     buffer = decode_task_filter(buffer, buffer_end, &task->filter_type);
-    if (!buffer)
-        return NULL;
 
     switch (task->filter_type) {
     case TASK_FILTER_NONE:
@@ -516,24 +509,12 @@ char *decode_task(char *buffer, char *buffer_end, struct task_t *task) {
 
     if (task->tracing) {
         // Decode tracing information
-        task->trace.syms = NULL;
-
         buffer = decode_mode(buffer, buffer_end, &task->trace.mode);
-        if (!buffer)
-            return NULL;
-
-        size_t na, nb, nc;
-        buffer = decode_str_array(buffer, buffer_end, &task->trace.paths, &na);
-        buffer = decode_str_array(buffer, buffer_end, &task->trace.syms, &nb);
-        buffer = decode_uint64_array(buffer, buffer_end,
-                                     (uint64_t **)&task->trace.offsets, &nc);
-        if (na > MAX_STATES || na != nb || nb != nc)
-            return NULL;
-        task->trace.num_syms = na;
+        buffer = decode_array(buffer, buffer_end, (void **)&task->trace.probes,
+                              &task->trace.num_probes, sizeof(struct app_probe),
+                              (char *(*)(char *, char *, void *))decode_probe);
     } else {
         buffer = decode_action(buffer, buffer_end, &task->enforce.action);
-        if (!buffer)
-            return NULL;
 
         uint32_t error_code;
         buffer = decode_uint32(buffer, buffer_end, &error_code);

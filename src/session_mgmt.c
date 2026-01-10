@@ -103,19 +103,19 @@ int has_permissions(struct ucred *cred, struct task_t *task) {
     }
 
     // Check if the client has r-x permissions on the binary path of the symbols
+    char *path;
     if (task->tracing) {
-        for (size_t i = 0; i < task->trace.num_syms; i++) {
-            if (!has_file_permissions(cred->uid, cred->gid,
-                                      task->trace.paths[i], R_OK | X_OK)) {
+        for (size_t i = 0; i < task->trace.num_probes; i++) {
+            path = task->trace.probes[i].path;
+            if (!has_file_permissions(cred->uid, cred->gid, path, R_OK | X_OK)) {
                 fprintf(stderr, "Client uid=%d gid=%d does not have r-x "
-                        "permissions on %s\n", cred->uid, cred->gid,
-                        task->trace.paths[i]);
+                        "permissions on %s\n", cred->uid, cred->gid, path);
                 return false;
             }
         }
     } else if (task->enforce.policy) {
         for (size_t i = 0; i < task->enforce.policy->nof_states - 1; i++) {
-            char *path = task->enforce.policy->paths[i];
+            path = task->enforce.policy->probes[i].path;
             if (!has_file_permissions(cred->uid, cred->gid, path, R_OK | X_OK)) {
                 fprintf(stderr, "Client uid=%d gid=%d does not have r-- "
                         "permissions on %s\n", cred->uid, cred->gid, path);

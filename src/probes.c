@@ -31,8 +31,8 @@ const char *HEADERS_FSTRINGS[] = {
  * Attach generic uprobe/uretprobe program to multiple symbols
  */
 int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
-                           uint32_t session_id, char **paths, char **syms,
-                           size_t *offsets, size_t cnt, bool is_retprobe,
+                           uint32_t session_id, struct app_probe *probes,
+                           size_t cnt, bool is_retprobe,
                            struct bpf_link **link) {
     int err = 0;
     bool done[cnt];
@@ -79,7 +79,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
 
         // Retrieve symbols associated with the current binary path
         for (int j = i + 1; j < cnt; j++) {
-            if (strcmp(paths[i], paths[j])) {
+            if (strcmp(probes[i].path, probes[j].path)) {
                 // Skip if paths differ
                 continue;
             }
@@ -111,12 +111,12 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         func_cnt = 0;
         for (int j = 0; j < curr_cnt; j++) {
             idx = indexes[j];
-            if (!syms[idx] && offsets[idx]) {
+            if (!probes[idx].symbol && probes[idx].offset) {
                 // Skip address
                 continue;
             }
 
-            curr_syms[func_cnt] = syms[idx];
+            curr_syms[func_cnt] = probes[idx].symbol;
             func_cnt++;
         }
 
@@ -124,7 +124,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             // Initialize ELF source
             src = (struct blaze_inspect_elf_src){
                 .type_size = sizeof(src),
-                .path = paths[i],
+                .path = probes[i].path,
                 .debug_syms = true
             };
 
@@ -150,20 +150,21 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             // Encode both session id and index in the cookie
             cookies[j] = (uint64_t)session_id << 32 | (idx + 1 /* root */);
 
-            if (!syms[idx] && offsets[idx]) {
+            if (!probes[idx].symbol && probes[idx].offset) {
                 // Handle address
-                curr_offsets[j] = offsets[idx];
+                curr_offsets[j] = probes[idx].offset;
             } else {
                 // Handle func[+offset]
                 if (!syms_info[func_cnt]->file_offset) {
-                    fprintf(stderr, "unknown symbol %s:%s+0x%lx\n", paths[i],
-                            curr_syms[func_cnt], offsets[idx]);
+                    fprintf(stderr, "unknown symbol %s:%s+0x%lx\n",
+                            probes[i].path, curr_syms[func_cnt],
+                            probes[idx].offset);
                     err = EINVAL;
                     goto cleanup;
                 }
 
                 curr_offsets[j] = syms_info[func_cnt]->file_offset +
-                                  offsets[idx];
+                                  probes[idx].offset;
                 func_cnt++;
             }
         }
@@ -175,12 +176,12 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             .retprobe = is_retprobe,
         );
 
-        *link = bpf_program__attach_uprobe_multi(prog, pid, paths[i], NULL,
-                                                 &opts);
+        *link = bpf_program__attach_uprobe_multi(prog, pid, probes[i].path,
+                                                 NULL, &opts);
         if (!(*link)) {
             err = errno;
             fprintf(stderr, "failed to attach %s to %s: %s\n",
-                    (is_retprobe ? "uretprobes" : "uprobes"), paths[i],
+                    (is_retprobe ? "uretprobes" : "uprobes"), probes[i].path,
                     strerror(err));
             goto cleanup;
         }
@@ -254,22 +255,21 @@ cleanup:
 
 int attach_uprobes(struct bpf_program *prog_entry,
                    struct bpf_program *prog_exit, pid_t pid,
-                   uint32_t session_id, char **paths, char **syms,
-                   size_t *offsets, size_t cnt, struct bpf_link **link_entry,
-                   struct bpf_link **link_exit) {
+                   uint32_t session_id, struct app_probe *probes, size_t cnt,
+                   struct bpf_link **link_entry, struct bpf_link **link_exit) {
     int err = 0;
 
     if (prog_entry) {
-        err = attach_generic_uprobes(prog_entry, pid, session_id, paths, syms,
-                                     offsets, cnt, false, link_entry);
+        err = attach_generic_uprobes(prog_entry, pid, session_id, probes, cnt,
+                                     false, link_entry);
         if (err) {
             return err;
         }
     }
 
     if (prog_exit) {
-        err = attach_generic_uprobes(prog_exit, pid, session_id, paths, syms,
-                                     offsets, cnt, true, link_exit);
+        err = attach_generic_uprobes(prog_exit, pid, session_id, probes, cnt,
+                                     true, link_exit);
     }
 
     return err;
@@ -280,23 +280,18 @@ int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
                               struct bpf_link **session_links,
                               struct task_t *task) {
     size_t cnt;
-    char **paths = NULL, **syms = NULL;
-    size_t *offsets = NULL;
+    struct app_probe *probes;
     struct bpf_program *entry, *exit;
     struct bpf_link **link_entry, **link_exit;
     int err = 0;
 
     // Setup paths, symbols, and offsets
     if (task->tracing) {
-        cnt = task->trace.num_syms;
-        paths = task->trace.paths;
-        syms = task->trace.syms;
-        offsets = task->trace.offsets;
+        cnt = task->trace.num_probes;
+        probes = task->trace.probes;
     } else if (task->enforce.policy) {
         cnt = task->enforce.policy->nof_states - 1;
-        paths = task->enforce.policy->paths;
-        syms = task->enforce.policy->syms;
-        offsets = task->enforce.policy->offsets;
+        probes = task->enforce.policy->probes;
     } else {
         err = -EINVAL;
         fprintf(stderr, "No policy found for enforcement mode\n");
@@ -316,8 +311,8 @@ int attach_transition_uprobes(struct syscomb_bpf *skel, pid_t pid,
         link_exit = &session_links[UPROBE_TRIGGER_EXIT_STATE_TRANSITION];
     }
 
-    err = attach_uprobes(entry, exit, -1 /* all pids */, session_id, paths,
-                         syms, offsets, cnt, link_entry, link_exit);
+    err = attach_uprobes(entry, exit, -1 /* all pids */, session_id, probes,
+                         cnt, link_entry, link_exit);
     if (err) {
         fprintf(stderr, "failed to attach transition uprobes: %s\n",
                 strerror(err));

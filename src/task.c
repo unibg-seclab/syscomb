@@ -28,11 +28,8 @@ void task_set_defaults(struct task_t *task) {
     task->verbose = false;
     task->trace = (struct task_trace_t){
         .duration = 0,
-        .orig_syms = NULL,
-        .paths = NULL,
-        .syms = NULL,
-        .offsets = NULL,
-        .num_syms = 0,
+        .probes = NULL,
+        .num_probes = 0,
         .output = NULL,
         .mode = MODE_SECCOMP,
         .to_reduce = false,
@@ -45,24 +42,26 @@ void task_set_defaults(struct task_t *task) {
     };
 }
 
-int resolve_symbols_to_paths(struct task_t *task) {
-    if (!task->trace.num_syms) {
+int resolve_strs_to_probes(struct task_t *task) {
+    struct app_probe *probe;
+    int err;
+
+    if (!task->trace.num_probes) {
         // Nothing to resolve
         return 0;
     }
 
-    task->trace.paths = calloc(task->trace.num_syms, sizeof(char *));
-    task->trace.syms = calloc(task->trace.num_syms, sizeof(char *));
-    task->trace.offsets = calloc(task->trace.num_syms, sizeof(size_t));
-    if (!task->trace.paths || !task->trace.syms || !task->trace.offsets) {
-        perror("Error allocating paths, symbols, and offsets");
-        return errno;
+    // Resolve symbols to absolute binary paths, symbols, and offsets
+    for (size_t i = 0; i < task->trace.num_probes; i++) {
+        probe = &task->trace.probes[i];
+        err = get_path_sym_and_offset(probe->str, &probe->path, &probe->symbol,
+                                      &probe->offset);
+        if (err) {
+            return err;
+        }
     }
 
-    // Resolve symbols to absolute binary paths, symbols, and offsets
-    return get_paths_syms_and_offsets(task->trace.orig_syms,
-                                      task->trace.num_syms, task->trace.paths,
-                                      task->trace.syms, task->trace.offsets);
+    return 0;
 }
 
 int complete_task_info(struct task_t *task) {
@@ -79,7 +78,7 @@ int complete_task_info(struct task_t *task) {
 
     if (task->tracing) {
         // Resolve symbols to absolute binary paths, symbols, and offsets
-        err = resolve_symbols_to_paths(task);
+        err = resolve_strs_to_probes(task);
         if (err) {
             return err;
         }
@@ -112,7 +111,7 @@ int complete_task_info(struct task_t *task) {
 
         // Resolve attachment probe paths to absolute binary paths
         for (uint32_t i = 0; i < policy->nof_states - 1 /* root state */; i++) {
-            err = replace_with_absolute_binary_path(&policy->paths[i]);
+            err = replace_with_absolute_binary_path(&policy->probes[i].path);
             if (err) {
                 return err;
             }
@@ -134,16 +133,12 @@ void free_task(struct task_t *task) {
     }
 
     if (task->tracing) {
-        for (size_t i = 0; i < task->trace.num_syms; i++) {
-            if (task->trace.orig_syms)
-                free(task->trace.orig_syms[i]);
-            free(task->trace.paths[i]);
-            free(task->trace.syms[i]);
+        for (size_t i = 0; i < task->trace.num_probes; i++) {
+            free(task->trace.probes[i].str);
+            free(task->trace.probes[i].path);
+            free(task->trace.probes[i].symbol);
         }
-        free(task->trace.orig_syms);
-        free(task->trace.paths);
-        free(task->trace.syms);
-        free(task->trace.offsets);
+        free(task->trace.probes);
         free(task->trace.output);
     } else {
         free(task->enforce.profiles_path);
@@ -158,7 +153,7 @@ uint32_t get_nof_states(const struct task_t *task) {
         return 0;
 
     if (task->tracing)
-        return task->trace.num_syms + 1 /* root state */;
+        return task->trace.num_probes + 1 /* root state */;
     else if (task->enforce.policy)
         return task->enforce.policy->nof_states;
 
@@ -206,19 +201,21 @@ void print_task(const struct task_t *task, bool is_server_side) {
 
     if (task->tracing) {
         printf("Mode:        %d\n", task->trace.mode);
-        printf("Num syms:    %zu\n", task->trace.num_syms);
+        printf("Num syms:    %zu\n", task->trace.num_probes);
         if (!is_server_side) {
-            for (int i = 0; i < task->trace.num_syms; i++)
+            for (int i = 0; i < task->trace.num_probes; i++)
                 printf("  orig_syms=%s, path=%s, sym=%s, offset=%zu\n",
-                       task->trace.orig_syms[i], task->trace.paths[i],
-                       task->trace.syms[i], task->trace.offsets[i]);
+                       task->trace.probes[i].str, task->trace.probes[i].path,
+                       task->trace.probes[i].symbol,
+                       task->trace.probes[i].offset);
             printf("Duration:    %ld\n", task->trace.duration);
             printf("To reduce:   %d\n", task->trace.to_reduce);
             printf("Output:      %s\n", task->trace.output);
         } else {
-            for (int i = 0; i < task->trace.num_syms; i++)
-                printf("  path=%s, sym=%s, offset=%zu\n", task->trace.paths[i],
-                       task->trace.syms[i], task->trace.offsets[i]);
+            for (int i = 0; i < task->trace.num_probes; i++)
+                printf("  path=%s, sym=%s, offset=%zu\n",
+                       task->trace.probes[i].path, task->trace.probes[i].symbol,
+                       task->trace.probes[i].offset);
         }
     } else /* enforcement */ {
         printf("Action:      %d\n", task->enforce.action);

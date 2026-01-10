@@ -226,30 +226,29 @@ void prune_states(struct app_policy *policy,
                   bool to_reduce) {
     uint32_t nof_states = policy->nof_states, skip, i, j;
     bool to_prune[nof_states];
+    struct app_probe *probe;
 
     get_states_to_prune(policy->states, policy->nof_states, to_prune);
 
     skip = 0;
     for (i = 1 /* skip root state */; i < policy->nof_states; i++) {
         if (to_prune[i]) {
-            fprintf(stderr, msg, policy->paths[i - 1], policy->syms[i - 1],
-                    policy->offsets[i - 1]);
+            probe = &policy->probes[i - 1];
+            fprintf(stderr, msg, probe->path, probe->symbol, probe->offset);
 
             if (to_reduce) {
                 if (update_outgoing_edges) {
                     update_outgoing_edges(policy, i);
                 }
 
-                free(policy->paths[i - 1]);
-                free(policy->syms[i - 1]);
+                free(probe->path);
+                free(probe->symbol);
             }
 
             skip++;
         } else if (to_reduce && skip) {
             // Shift current state information
-            policy->paths[i - skip - 1] = policy->paths[i - 1];
-            policy->syms[i - skip - 1] = policy->syms[i - 1];
-            policy->offsets[i - skip - 1] = policy->offsets[i - 1];
+            policy->probes[i - skip - 1] = policy->probes[i - 1];
             policy->states[i - skip] = policy->states[i];
             // Update next state information according to the new identifier
             for (j = 0; j < policy->nof_states; j++) {
@@ -259,6 +258,9 @@ void prune_states(struct app_policy *policy,
     }
 
     if (to_reduce && skip) {
+        policy->probes = reallocarray(policy->probes,
+                                      policy->nof_states - skip - 1,
+                                      sizeof(*policy->probes));
         policy->nof_states -= skip;
     }
 }
@@ -369,11 +371,9 @@ struct app_policy *get_policy(struct task_t *task, int inner_map_fd) {
     policy->mode = task->trace.mode;
     policy->nof_states = nof_states;
 
-    policy->paths = calloc(nof_syms, sizeof(*policy->paths));
-    policy->syms = calloc(nof_syms, sizeof(*policy->syms));
-    policy->offsets = malloc(sizeof(*policy->offsets) * nof_syms);
+    policy->probes = calloc(nof_syms, sizeof(*policy->probes));
     policy->states = malloc(sizeof(*policy->states) * nof_states);
-    if (!policy->paths || !policy->syms || !policy->offsets || !policy->states) {
+    if (!policy->probes || !policy->states) {
         fprintf(stderr, "Out-of-memory error during policy allocation\n");
         free_policy(policy);
         return NULL;
@@ -381,9 +381,9 @@ struct app_policy *get_policy(struct task_t *task, int inner_map_fd) {
 
     // Set attachment probes information
     for (uint32_t i = 0; i < nof_syms; i++) {
-        policy->paths[i] = strdup(task->trace.paths[i]);
-        policy->syms[i] = strdup(task->trace.syms[i]);
-        policy->offsets[i] = task->trace.offsets[i];
+        policy->probes[i].path = strdup(task->trace.probes[i].path);
+        policy->probes[i].symbol = strdup(task->trace.probes[i].symbol);
+        policy->probes[i].offset = task->trace.probes[i].offset;
     }
 
     // Retrieve syscall profiles and control-flow information
@@ -419,6 +419,7 @@ void print_policy(struct app_policy *policy) {
     struct app_state *states;
     uint32_t num;
     uint32_t arch, state_id, syscall_num, next_state_id;
+    struct app_probe *probe;
     char *syscall_name;
 
     // Handle null policy
@@ -444,15 +445,16 @@ void print_policy(struct app_policy *policy) {
         if (!state_id) {
             printf("%d: ", state_id);
         } else {
-            printf("%d (%s:", state_id, policy->paths[state_id - 1]);
-            if (policy->syms[state_id - 1]) {
-                printf("%s", policy->syms[state_id - 1]);
+            probe = &policy->probes[state_id - 1];
+            printf("%d (%s:", state_id, probe->path);
+            if (probe->symbol) {
+                printf("%s", probe->symbol);
             }
-            if (policy->syms[state_id - 1] && policy->offsets[state_id - 1]) {
+            if (probe->symbol && probe->offset) {
                 printf("+");
             }
-            if (policy->offsets[state_id - 1]) {
-                printf("0x%lx", policy->offsets[state_id - 1]);
+            if (probe->offset) {
+                printf("0x%lx", probe->offset);
             }
             printf("): ");
         }
@@ -502,6 +504,7 @@ struct app_policy *parse_policy(char *json, bool verbose) {
     uint32_t nof_states, syscall_num;
     bool *ids = NULL;
     struct app_policy *app_policy = NULL, *ret = NULL;
+    struct app_probe *app_probe = NULL;
     struct app_state *app_state = NULL;
 
     policy = cJSON_Parse(json);
@@ -552,9 +555,7 @@ struct app_policy *parse_policy(char *json, bool verbose) {
     ids = calloc(nof_states, sizeof(*ids));
 
     // Init app policy struct fields
-    app_policy->paths = calloc(nof_states - 1, sizeof(*app_policy->paths));
-    app_policy->syms = calloc(nof_states - 1, sizeof(*app_policy->syms));
-    app_policy->offsets = calloc(nof_states - 1, sizeof(*app_policy->offsets));
+    app_policy->probes = calloc(nof_states - 1, sizeof(*app_policy->probes));
     app_policy->states = calloc(nof_states, sizeof(*app_policy->states));
 
     cJSON_ArrayForEach(state, states) {
@@ -586,13 +587,15 @@ struct app_policy *parse_policy(char *json, bool verbose) {
                 goto cleanup;
             }
 
+            app_probe = &app_policy->probes[id->valueint - 1];
+
             path = cJSON_GetObjectItemCaseSensitive(probe, "path");
             if (!cJSON_IsString(path)) {
                 fprintf(stderr, "missing path in probe of state %d\n",
                         id->valueint);
                 goto cleanup;
             }
-            app_policy->paths[id->valueint - 1] = strdup(path->valuestring);
+            app_probe->path = strdup(path->valuestring);
 
             if ((addr = cJSON_GetObjectItemCaseSensitive(probe, "address"))) {
                 // Handle address probes
@@ -609,8 +612,7 @@ struct app_policy *parse_policy(char *json, bool verbose) {
                             "break\n");
                 }
 
-                if (parse_offset(addr->valuestring,
-                                 &app_policy->offsets[id->valueint - 1])) {
+                if (parse_offset(addr->valuestring, &app_probe->offset)) {
                     fprintf(stderr, "invalid address %s\n", addr->valuestring);
                     goto cleanup;
                 }
@@ -622,9 +624,7 @@ struct app_policy *parse_policy(char *json, bool verbose) {
                             id->valueint);
                     goto cleanup;
                 }
-                app_policy->syms[id->valueint - 1] = strdup(
-                    symbol->valuestring
-                );
+                app_probe->symbol = strdup(symbol->valuestring);
 
                 offset = cJSON_GetObjectItemCaseSensitive(probe, "offset");
                 if (offset /* optional */) {
@@ -634,15 +634,13 @@ struct app_policy *parse_policy(char *json, bool verbose) {
                         goto cleanup;
                     }
 
-                    if (parse_offset(offset->valuestring,
-                                     &app_policy->offsets[id->valueint - 1])) {
+                    if (parse_offset(offset->valuestring, &app_probe->offset)) {
                         fprintf(stderr, "invalid offset %s\n",
                                 offset->valuestring);
                         goto cleanup;
                     }
 
-                    if (verbose && mode == MODE_STACKING &&
-                        app_policy->offsets[id->valueint - 1]) {
+                    if (verbose && mode == MODE_STACKING && app_probe->offset) {
                         fprintf(stderr, "WARNING: the use of offset in "
                                 "stacking mode is unsupported make sure the "
                                 "address you provided is a function otherwise "
@@ -767,9 +765,7 @@ char *serialize_policy(struct app_policy *app_policy) {
     }
 
     enum mode mode = app_policy->mode;
-    char **paths = app_policy->paths;
-    char **syms = app_policy->syms;
-    size_t *offsets = app_policy->offsets;
+    struct app_probe *app_probes = app_policy->probes, *app_probe;
     struct app_state *app_states = app_policy->states;
     uint32_t nof_states = app_policy->nof_states;
     char *syscall_name, *json = NULL;
@@ -818,25 +814,27 @@ char *serialize_policy(struct app_policy *app_policy) {
                 goto cleanup;
             }
 
-            if (!cJSON_AddStringToObject(probe, "path", paths[state_id - 1])) {
+            app_probe = &app_probes[state_id - 1];
+
+            if (!cJSON_AddStringToObject(probe, "path", app_probe->path)) {
                 goto cleanup;
             }
 
-            if (!syms[state_id - 1]) {
+            if (!app_probe->symbol) {
                 // Handle address probes
-                snprintf(hex, sizeof(hex), "0x%lx", offsets[state_id - 1]);
+                snprintf(hex, sizeof(hex), "0x%lx", app_probe->offset);
                 if (!cJSON_AddStringToObject(probe, "address", hex)) {
                     goto cleanup;
                 }
             } else {
                 // Handle func[+offset] probes
                 if (!cJSON_AddStringToObject(probe, "symbol",
-                                             syms[state_id - 1])) {
+                                             app_probe->symbol)) {
                     goto cleanup;
                 }
 
-                if (offsets[state_id - 1]) {
-                    snprintf(hex, sizeof(hex), "0x%lx", offsets[state_id - 1]);
+                if (app_probe->offset) {
+                    snprintf(hex, sizeof(hex), "0x%lx", app_probe->offset);
                     if (!cJSON_AddStringToObject(probe, "offset", hex)) {
                         goto cleanup;
                     }
@@ -932,22 +930,16 @@ void free_policy(struct app_policy *policy) {
     if (policy) {
         nof_syms = policy->nof_states - 1 /* root */;
 
-        if (policy->paths) {
+        if (policy->probes) {
             for (int i = 0; i < nof_syms; i++) {
-                free(policy->paths[i]); // memory allocated by realpath
-            }
-        }
-
-        if (policy->syms) {
-            for (int i = 0; i < nof_syms; i++) {
-                free(policy->syms[i]);
+                free(policy->probes[i].str); // always null in the policy
+                free(policy->probes[i].path);
+                free(policy->probes[i].symbol);
             }
         }
 
         free(policy->bin);
-        free(policy->paths);
-        free(policy->syms);
-        free(policy->offsets);
+        free(policy->probes);
         free(policy->states);
     }
 

@@ -9,11 +9,8 @@
 
 struct task_trace_t {
     long duration;
-    char **orig_syms;
-    char **paths;
-    char **syms;
-    size_t *offsets;
-    size_t num_syms;
+    struct app_probe *probes;
+    size_t num_probes;
     char *output;
     enum mode mode;
     bool to_reduce;

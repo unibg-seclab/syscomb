@@ -199,54 +199,50 @@ int parse_offset(const char *str, size_t *result) {
     return 0;
 }
 
-int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
-                               char **paths, char **syms, size_t *offsets) {
-    char *saveptr, *sym, *offset;
+int get_path_sym_and_offset(char *attachment_point, char **path, char **sym,
+                            size_t *offset) {
+    char *saveptr, *sym_str, *offset_str;
     int err;
 
-    // Split binary paths and symbols
-    for (int i = 0; i < cnt; i++) {
-        // Resolve binary path to an absolute path
-        // NOTE: Not strictly necessary, but avoids inefficiencies when
-        // referencing the same binary with different paths
-        paths[i] = get_absolute_binary_path(
-            strtok_r(attachment_points[i], ":", &saveptr));
-        if (!paths[i]) {
-            err = errno;
-            fprintf(stderr, "Cannot resolve path %s: %s\n",
-                    attachment_points[i], strerror(err));
-            return err;
-        }
+    // Resolve binary path to an absolute path
+    // NOTE: Not strictly necessary, but avoids inefficiencies when
+    // referencing the same binary with different paths
+    *path = get_absolute_binary_path(strtok_r(attachment_point, ":", &saveptr));
+    if (!(*path)) {
+        err = errno;
+        fprintf(stderr, "Cannot resolve path %s: %s\n", attachment_point,
+                strerror(err));
+        return err;
+    }
 
-        sym = strtok_r(NULL, "", &saveptr);
-        if (!sym) {
-            fprintf(stderr, "Invalid empty symbol\n");
+    sym_str = strtok_r(NULL, "", &saveptr);
+    if (!sym_str) {
+        fprintf(stderr, "Invalid empty symbol\n");
+        return EINVAL;
+    }
+
+    if (is_hex_string(sym_str)) {
+        // address
+        *sym = NULL;
+        if (parse_offset(sym_str, offset)) {
+            fprintf(stderr, "Invalid address %s\n", sym_str);
             return EINVAL;
         }
-
-        if (is_hex_string(sym)) {
-            // address
-            syms[i] = NULL;
-            if (parse_offset(sym, &offsets[i])) {
-                fprintf(stderr, "Invalid address %s\n", sym);
-                return EINVAL;
-            }
-        } else if ((offset = strchr(sym, '+'))) {
-            // func+offset
-            syms[i] = strndup(sym, offset - sym);
-            if (parse_offset(offset + 1, &offsets[i])) {
-                fprintf(stderr, "Invalid address %s\n", offset + 1);
-                return EINVAL;
-            }
-        } else {
-            // func
-            syms[i] = strdup(sym);
-            offsets[i] = 0;
+    } else if ((offset_str = strchr(sym_str, '+'))) {
+        // func+offset
+        *sym = strndup(sym_str, offset_str - sym_str);
+        if (parse_offset(offset_str + 1, offset)) {
+            fprintf(stderr, "Invalid address %s\n", offset_str + 1);
+            return EINVAL;
         }
-
-        // Rollback strtok update to the attachment point
-        attachment_points[i][strlen(attachment_points[i])] = ':';
+    } else {
+        // func
+        *sym = strdup(sym_str);
+        *offset = 0;
     }
+
+    // Rollback strtok update to the attachment point
+    attachment_point[strlen(attachment_point)] = ':';
 
     return 0;
 }

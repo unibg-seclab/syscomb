@@ -75,12 +75,17 @@ struct app_state {
     uint8_t next[MAX_STATES];
 };
 
+struct app_probe {
+    char *str;
+    char *path;
+    char *symbol;
+    size_t offset;
+};
+
 struct app_policy {
     char *bin;
     enum mode mode;
-    char **paths;
-    char **syms;
-    size_t *offsets;
+    struct app_probe *probes;
     struct app_state *states;
     uint32_t nof_states;
 };

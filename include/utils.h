@@ -46,10 +46,10 @@ bool is_hex_string(char *str);
 int parse_offset(const char *str, size_t *result);
 
 /*
- * Get binary paths, symbols, and offsets from the attachment points
+ * Get binary path, symbol, and offset from the attachment point string
  */
-int get_paths_syms_and_offsets(char **attachment_points, size_t cnt,
-                               char **paths, char **syms, size_t *offsets);
+int get_path_sym_and_offset(char *attachment_point, char **path, char **sym,
+                            size_t *offset);
 
 /*
  * Get user id of the original user (i.e., the user before the execution of

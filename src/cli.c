@@ -152,9 +152,9 @@ error_t parse_global(int key, char *arg, struct argp_state *state) {
 
 /** Shared parsing utilities**/
 
-bool exists_address(char **attachment_points, size_t cnt) {
+bool exists_address(struct app_probe *probes, size_t cnt) {
     for (int i = 0; i < cnt; i++) {
-        char *addr = strchr(attachment_points[i], ':') + 1;
+        char *addr = strchr(probes[i].str, ':') + 1;
         if (is_hex_string(addr))
             return true;
     }
@@ -162,9 +162,9 @@ bool exists_address(char **attachment_points, size_t cnt) {
     return false;
 }
 
-bool exists_offset(char **attachment_points, size_t cnt) {
+bool exists_offset(struct app_probe *probes, size_t cnt) {
     for (int i = 0; i < cnt; i++) {
-        char *sym = strchr(attachment_points[i], ':') + 1;
+        char *sym = strchr(probes[i].str, ':') + 1;
         if (strchr(sym, '+'))
             return true;
     }
@@ -374,18 +374,20 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
         // Support insertion of multiple symbols by implementing a dynamic
         // array of strings
 
-        env->trace.orig_syms = reallocarray(env->trace.orig_syms,
-                                            env->trace.num_syms + 1,
-                                            sizeof(char *));
-        if (!env->trace.orig_syms) {
+        env->trace.probes = reallocarray(env->trace.probes,
+                                         env->trace.num_probes + 1,
+                                         sizeof(struct app_probe));
+        if (!env->trace.probes) {
             fprintf(stderr, "Out-of-memory error during symbol allocation\n");
             return ENOMEM;
         }
 
-        env->trace.orig_syms[env->trace.num_syms] = strdup(arg);
-        env->trace.num_syms++;
+        env->trace.probes[env->trace.num_probes].str = strdup(arg);
+        env->trace.probes[env->trace.num_probes].path = NULL;
+        env->trace.probes[env->trace.num_probes].symbol = NULL;
+        env->trace.num_probes++;
 
-        if (env->trace.num_syms > MAX_STATES - 1 /* root */) {
+        if (env->trace.num_probes > MAX_STATES - 1 /* root */) {
             fprintf(stderr, "Too many symbols (max %d symbols)\n",
                     MAX_STATES - 1);
             return E2BIG;
@@ -425,8 +427,8 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
         break;
     case ARGP_KEY_END:
         if (env->trace.mode == MODE_STACKING &&
-                (exists_address(env->trace.orig_syms, env->trace.num_syms) ||
-                exists_offset(env->trace.orig_syms, env->trace.num_syms))) {
+                (exists_address(env->trace.probes, env->trace.num_probes) ||
+                 exists_offset(env->trace.probes, env->trace.num_probes))) {
             printf("WARNING: the use of address or func+offset in stacking "
                    "mode is unsupported make sure the address you provided is "
                    "a function otherwise the program will break\n");
