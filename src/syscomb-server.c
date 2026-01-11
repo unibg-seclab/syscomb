@@ -308,6 +308,7 @@ void *handle_client(void *args) {
     // Confirm initialization of the session to the client
     err = send_packet(clientfd, NULL, PCK_ACK);
     if (err) {
+        err = errno;
         perror("failed to send ack about the session initialization");
         goto finalize_session;
     }
@@ -332,6 +333,7 @@ void *handle_client(void *args) {
 
             err = recv_packet(clientfd, &out, &type);
             if (err) {
+                err = errno;
                 fprintf(stderr, "Error parsing packet from client\n");
                 goto finalize_session;
             }
@@ -387,12 +389,14 @@ finalize_session:
             // Send application policy to the client
             err = send_packet(clientfd, policy, PCK_POL);
             if (err) {
+                err = errno;
                 perror("failed to send tracing session termination");
             }
         } else {
             // Send termination of enforcement session to the client
             err = send_packet(clientfd, NULL, PCK_TERM);
             if (err) {
+                err = errno;
                 perror("failed to send enforcement session termination");
             }
         }

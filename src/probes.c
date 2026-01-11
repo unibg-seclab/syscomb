@@ -47,8 +47,9 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
 
     inspector = blaze_inspector_new();
     if (!inspector) {
-        err = blaze_err_last();
-        fprintf(stderr, "failed to create inspector: %s\n", blaze_err_str(err));
+        fprintf(stderr, "failed to create inspector: %s\n",
+                blaze_err_str(blaze_err_last()));
+        err = -ENOMEM;
         goto cleanup;
     }
 
@@ -68,7 +69,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         indexes = malloc(sizeof(uint64_t));
         if (!indexes) {
             fprintf(stderr, "Out-of-memory error during symbol allocation\n");
-            err = ENOMEM;
+            err = -ENOMEM;
             goto cleanup;
         }
         indexes[0] = i;
@@ -89,7 +90,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
             if (!indexes) {
                 fprintf(stderr,
                         "Out-of-memory error during symbol allocation\n");
-                err = ENOMEM;
+                err = -ENOMEM;
                 goto cleanup;
             }
             indexes[curr_cnt] = j;
@@ -104,7 +105,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         cookies = malloc(curr_cnt * sizeof(uint64_t));
         if (!curr_syms || !curr_offsets || !cookies) {
             fprintf(stderr, "Out-of-memory error during symbol allocation\n");
-            err = ENOMEM;
+            err = -ENOMEM;
             goto cleanup;
         }
 
@@ -136,9 +137,9 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
                                                (const char *const *)curr_syms,
                                                func_cnt);
             if (!syms_info) {
-                err = blaze_err_last();
                 fprintf(stderr, "failed inspect symbols: %s\n",
-                        blaze_err_str(err));
+                        blaze_err_str(blaze_err_last()));
+                err = -EINVAL;
                 goto cleanup;
             }
         }
@@ -159,7 +160,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
                     fprintf(stderr, "unknown symbol %s:%s+0x%lx\n",
                             probes[i].path, curr_syms[func_cnt],
                             probes[idx].offset);
-                    err = EINVAL;
+                    err = -EINVAL;
                     goto cleanup;
                 }
 
@@ -179,7 +180,7 @@ int attach_generic_uprobes(struct bpf_program *prog, pid_t pid,
         *link = bpf_program__attach_uprobe_multi(prog, pid, probes[i].path,
                                                  NULL, &opts);
         if (!(*link)) {
-            err = errno;
+            err = -errno;
             fprintf(stderr, "failed to attach %s to %s: %s\n",
                     (is_retprobe ? "uretprobes" : "uprobes"), probes[i].path,
                     strerror(err));
@@ -355,7 +356,7 @@ int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid,
     err = get_elf_entry_point(bin, &ep);
     if (err) {
         fprintf(stderr, "failed to retrieve ELF entry point\n");
-        return err;
+        return -err;
     }
 
     LIBBPF_OPTS(bpf_uprobe_opts, opts,
@@ -365,7 +366,7 @@ int attach_entry_point_uprobe(struct bpf_program *prog, pid_t pid,
 
     *link = bpf_program__attach_uprobe_opts(prog, pid, bin, ep, &opts);
     if (!(*link)) {
-        err = errno;
+        err = -errno;
         fprintf(stderr, "failed to attach uprobe to %s: %s\n", bin,
                 strerror(err));
         return err;
