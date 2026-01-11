@@ -481,9 +481,12 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    // Do not clear existing socket files, since this may represent
-    // the existance of an active syscomb server instance
-    // unlink(SERVER_SOCKET);
+    if (access(SERVER_SOCKET, F_OK) == 0) {
+        fprintf(stderr, SERVER_SOCKET " already exists. Is another syscomb "
+                "server instance running?\n");
+        err = EADDRINUSE;
+        goto cleanup;
+    }
 
     instance = bpf_init(&skel, &args);
     if (instance < 0) {
@@ -515,7 +518,7 @@ int main(int argc, char **argv) {
     if (sockfd < 0) {
         err = errno;
         perror("Could not create socket");
-        goto cleanup_threads;
+        goto cleanup_signal_handler;
     }
 
     // Our socket needs to be world-writable, otherwise
@@ -531,7 +534,7 @@ int main(int argc, char **argv) {
     if (err) {
         err = errno;
         perror("Could not bind the socket");
-        goto cleanup_threads;
+        goto cleanup_signal_handler;
     }
     chmod(SERVER_SOCKET, 0666);
 
@@ -541,7 +544,7 @@ int main(int argc, char **argv) {
     if (err) {
         err = errno;
         perror("Could not listen on socket");
-        goto cleanup_threads;
+        goto cleanup_binding;
     }
 
     printf("Waiting for connections...\n");
@@ -608,13 +611,10 @@ int main(int argc, char **argv) {
         }
     }
 
-cleanup_threads:
-    exit_server = true;
-    pthread_kill(thr_signal_handler, SIGTERM);
 
-cleanup:
-    // Wait for signal handler thread to terminate
-    pthread_join(thr_signal_handler, NULL);
+cleanup_threads:
+    // Notify all client handling threads to exit
+    exit_server = true;
 
     // Wait for all threads to terminate
     for (uint32_t i = 0; i < MAX_SESSIONS; i++) {
@@ -622,8 +622,14 @@ cleanup:
             pthread_join(thrs[i].id, NULL);
         }
     }
-
+cleanup_binding:
     unlink(SERVER_SOCKET);
+cleanup_signal_handler:
+    // Notify signal handler thread to exit
+    pthread_kill(thr_signal_handler, SIGTERM);
+    // Wait for signal handler thread to terminate
+    pthread_join(thr_signal_handler, NULL);
+cleanup:
     close(sockfd);
     unpin_links(skel);
     syscomb_bpf__destroy(skel);

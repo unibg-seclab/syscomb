@@ -56,9 +56,14 @@ int pin_links(struct syscomb_bpf *skel) {
 }
 
 void unpin_links(struct syscomb_bpf *skel) {
-    struct bpf_object_skeleton *obj = skel->skeleton;
+    struct bpf_object_skeleton *obj;
     struct bpf_link *link;
     int err;
+
+    if (!skel)
+        return;
+
+    obj = skel->skeleton;
 
     for (int i = 0; i < obj->prog_cnt; i++) {
         link = *obj->progs[i].link;
