@@ -743,7 +743,7 @@ struct app_policy *import_policy(char *filepath) {
     size_t n = fread(json, fsize, 1, fp);
     if (!n) {
         fprintf(stderr, "failed to read profiles from %s: %s\n", filepath,
-                strerror(ferror(fp)));
+                strerror(errno));
         goto cleanup;
     }
     json[fsize] = '\0';

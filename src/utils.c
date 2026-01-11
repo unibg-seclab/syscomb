@@ -339,7 +339,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
 
     uint8_t elfmag[sizeof(ELFMAG)];
     if (!fread(elfmag, sizeof(ELFMAG) - 1, 1, file)) {
-        err = ferror(file);
+        err = errno;
         fprintf(stderr, "failed to read ELF file from %s: %s\n", path,
                 strerror(err));
         goto cleanup;
@@ -355,7 +355,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
 
     uint8_t ei_class;
     if (!fread(&ei_class, sizeof(ei_class), 1, file)) {
-        err = ferror(file);
+        err = errno;
         fprintf(stderr, "%s does not specify an architecture\n", path);
         goto cleanup;
     }
@@ -374,7 +374,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
     case ELFCLASS32 /* 32-bit arch */:
         // Step 3: Read all the Ehdr and get the e_entry
         if (!fread(&ehdr32, sizeof(ehdr32), 1, file)) {
-            err = ferror(file);
+            err = errno;
             fprintf(stderr, "could not read %s's ELF header", path);
             goto cleanup;
         }
@@ -382,7 +382,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
         // Step 4: Find the Program Header that "contains" the e_entry
         for (unsigned short i = 0; i < ehdr32.e_phnum; i++) {
             if (!fread(&phdr32, sizeof(phdr32), 1, file)) {
-                err = ferror(file);
+                err = errno;
                 fprintf(stderr, "could not read %s's program header", path);
                 goto cleanup;
             }
@@ -398,7 +398,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
     case ELFCLASS64 /* 64-bit arch */:
         // Step 3: Read all the Ehdr and get the e_entry
         if (!fread(&ehdr64, sizeof(ehdr64), 1, file)) {
-            err = ferror(file);
+            err = errno;
             fprintf(stderr, "could not read %s's ELF header", path);
             goto cleanup;
         }
@@ -406,7 +406,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
         // Step 4: Find the Program Header that "contains" the e_entry
         for (unsigned short i = 0; i < ehdr64.e_phnum; i++) {
             if (!fread(&phdr64, sizeof(phdr64), 1, file)) {
-                err = ferror(file);
+                err = errno;
                 fprintf(stderr, "could not read %s's program header", path);
                 goto cleanup;
             }
