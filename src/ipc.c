@@ -599,7 +599,7 @@ int recv_varsize_packet(int sockfd, enum packet_type type, void **out) {
         err = decode_policy(&buffer, (struct app_policy **)out);
         break;
     case PCK_TASK:
-        *out = calloc(1, sizeof(struct task_t));
+        *out = malloc(sizeof(struct task_t));
         err = decode_task(&buffer, (struct task_t *)*out);
         break;
     default:
