@@ -368,7 +368,7 @@ void *handle_client(void *args) {
     }
 
 finalize_session:
-    if (task->filter_type == TASK_FILTER_COMMAND) {
+    if (task->filter_type == TASK_FILTER_CHILD) {
         // Terminate child process
         // NOTE: We cannot move this after gathering the final policy, since
         // the child process may perform syscalls that affect the traced policy

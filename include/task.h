@@ -25,6 +25,7 @@ struct task_enforce_t {
 
 struct task_t {
     uint32_t id;
+    char *binary;
     uid_t uid;
     gid_t gid;
     char **command_and_args;

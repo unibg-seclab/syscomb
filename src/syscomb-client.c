@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
     }
 
     pid_t pid = 0;
-    if (task->filter_type == TASK_FILTER_COMMAND) {
+    if (task->filter_type == TASK_FILTER_CHILD) {
         // Determine user and group ids for the command runner process
         uid_t uid = task->uid != INVALID_UID ? task->uid : get_original_uid();
         gid_t gid = task->gid != INVALID_GID ? task->gid : get_original_gid();
@@ -155,7 +155,7 @@ int main(int argc, char **argv) {
             printf("%s...\n", task->tracing ? "Tracing" : "Enforcement");
             is_task_ok = true;
 
-            if (task->filter_type == TASK_FILTER_COMMAND) {
+            if (task->filter_type == TASK_FILTER_CHILD) {
                 // Notify child process to proceed with the execution of the
                 // command
                 err = kill(pid, SIGUSR1);
@@ -227,7 +227,7 @@ int main(int argc, char **argv) {
     }
 
 cleanup:
-    if (task->filter_type == TASK_FILTER_COMMAND && pid > 0) {
+    if (task->filter_type == TASK_FILTER_CHILD && pid > 0) {
         // Terminate child process
         kill_and_wait_child_process(pid);
     }

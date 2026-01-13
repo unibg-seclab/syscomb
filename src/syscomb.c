@@ -93,7 +93,8 @@ int main(int argc, char **argv) {
     }
 
     // Set whether tracing/enforcement of existing tasks is disabled
-    skel->rodata->disable_existing_task = (args->filter_type == TASK_FILTER_COMMAND);
+    skel->rodata->disable_existing_task = (args->filter_type == TASK_FILTER_BINARY ||
+                                           args->filter_type == TASK_FILTER_CHILD);
 
     // Set the number of concurrent session supported
     err = bpf_map__set_max_entries(skel->maps.state_map, 1);
@@ -105,7 +106,8 @@ int main(int argc, char **argv) {
 
     // Avoid automatic loading of unnecessary programs
 
-    if (args->filter_type != TASK_FILTER_COMMAND) {
+    if (args->filter_type != TASK_FILTER_BINARY &&
+        args->filter_type != TASK_FILTER_CHILD) {
         // Disable child process tracing program
         bpf_program__set_autoload(skel->progs.enable_child_process_tracing,
                                   false);
@@ -162,7 +164,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    if (args->filter_type == TASK_FILTER_COMMAND) {
+    if (args->filter_type == TASK_FILTER_CHILD) {
         // Determine user and group ids for the command runner process
         uid = args->uid != INVALID_UID ? args->uid : get_original_uid();
         gid = args->gid != INVALID_GID ? args->uid : get_original_gid();
@@ -240,7 +242,7 @@ int main(int argc, char **argv) {
 
     printf("%s...\n", args->tracing ? "Tracing" : "Enforcement");
 
-    if (args->filter_type == TASK_FILTER_COMMAND) {
+    if (args->filter_type == TASK_FILTER_CHILD) {
         // Notify child process to proceed with the execution of the
         // command
         err = kill(pid, SIGUSR1);
@@ -286,7 +288,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    if (args->filter_type == TASK_FILTER_COMMAND) {
+    if (args->filter_type == TASK_FILTER_CHILD) {
         // Terminate child process
         kill_and_wait_child_process(pid);
     }

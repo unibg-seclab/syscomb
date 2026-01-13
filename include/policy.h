@@ -34,14 +34,16 @@ enum action {
  * - pid: filter by process ID, trace all threads in the process
  * - tid: filter by thread ID
  * - uid: filter by user ID, trace all threads belonging to the user
- * - command: filter by child process running the command
+ * - child: filter by command and the process ID of the child process
+ * - binary: filter by binary name
  */
 enum task_filter_t {
     TASK_FILTER_NONE,
     TASK_FILTER_PID,
     TASK_FILTER_TID,
     TASK_FILTER_UID,
-    TASK_FILTER_COMMAND,
+    TASK_FILTER_CHILD,
+    TASK_FILTER_BINARY,
 };
 
 /*

@@ -538,7 +538,7 @@ static int register_and_validate_transition(struct task_info *info,
 
         if (info->type == EXISTING_TRACEE &&
             !is_valid_transition(session->id, state_id, next_state_id)) {
-            if (session->filter_type == TASK_FILTER_COMMAND || state_id) {
+            if (session->filter_type == TASK_FILTER_CHILD || state_id) {
                 bpf_printk("Flow integrity violation: invalid transition from "
                            "%d to %d", state_id, next_state_id);
                 bpf_send_signal_thread(SIGKILL);
@@ -843,7 +843,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
         count = &item->count;
 
         if (state_id == 0 /* root state */) {
-            if (session->filter_type == TASK_FILTER_COMMAND) {
+            if (session->filter_type == TASK_FILTER_CHILD) {
                 // When tracing a child process the application state stack is
                 // complete. So, popping the root state is a critical error
                 bpf_printk("Flow integrity error: exiting root state");

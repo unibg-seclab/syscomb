@@ -26,7 +26,7 @@ int has_support(struct server_cli_args *args, struct task_t *task) {
 
     // Check if the server configuration supports existing tasks
     if (args->disable_existing_task &&
-        task->filter_type != TASK_FILTER_COMMAND) {
+        task->filter_type != TASK_FILTER_CHILD) {
         fprintf(stderr, "Server does not support existing tasks\n");
         return false;
     }
@@ -75,7 +75,7 @@ int has_permissions(struct ucred *cred, struct task_t *task) {
             return false;
         }
         break;
-    case TASK_FILTER_COMMAND:
+    case TASK_FILTER_CHILD:
         // Allow request if the task id matches one of the client child
         // processes and the client has r-x permissions on the command binary
 
@@ -299,7 +299,7 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
                     strerror(-err));
         }
         break;
-    case TASK_FILTER_COMMAND:
+    case TASK_FILTER_CHILD:
         // Trace by command name
         // Attach uprobe to the entry point of the command
         err = attach_entry_point_uprobe(
@@ -336,7 +336,7 @@ int del_filter_info(struct syscomb_bpf *skel, struct bpf_link **session_links,
         err = bpf_map__delete_elem(skel->maps.rev_idx_session_map, &filter,
                                    sizeof(filter), 0);
         break;
-    case TASK_FILTER_COMMAND:
+    case TASK_FILTER_CHILD:
         // Detach uprobe from the entry point of the command
         if (session_links[UPROBE_ENABLE_CHILD_PROCESS_TRACING]) {
             err = bpf_link__detach(session_links[UPROBE_ENABLE_CHILD_PROCESS_TRACING]);

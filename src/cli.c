@@ -26,7 +26,8 @@ char doc_global[] =
 static const char args_doc_trace[] = "[--] [COMMAND...]";
 
 static struct argp_option opt_trace[] = {
-    { "duration", 'd', "DURATION", 0, "Duration to trace" },
+    { "binary", 'b', "BINARY", 0, "Binary to trace" },
+    { "duration", 'd', "DURATION", 0, "Duration of the tracing" },
     { "group", 'G', "GROUP", 0, "Group/gid executing the command" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
     { "mode", 'm', "MODE", 0, "Mode: seccomp (default), phasing, stacking" },
@@ -53,10 +54,11 @@ static char doc_trace[] =
     "                                      # policy for symbols\n"
     "trace -d 10                           # trace for 10 seconds only\n"
     "trace -o /path/to/output.json         # write syscall filters to file\n"
+    "trace -b ls                           # trace binary program\n"
     "trace -p 181                          # trace process 181\n"
     "trace -t 123                          # trace thread 123\n"
     "trace -u 1000                         # trace user 1000\n"
-    "trace -- ls -l                        # trace current command\n"
+    "trace -- ls -l                        # trace child command\n"
     "";
 
 static const char args_doc_enforce[] = "PROFILES_PATH [--] [COMMAND...]";
@@ -81,10 +83,11 @@ static const char doc_enforce[] =
     "\v"
     "Examples:\n\n"
     "enforce profiles.json              # enforce all processes\n"
+    "enforce -b ls profiles.json        # enforce binary program\n"
     "enforce -p 181 profiles.json       # enforce process 181\n"
     "enforce -t 123 profiles.json       # enforce thread 123\n"
     "enforce -u 1000 profiles.json      # enforce user 1000\n"
-    "enforce profiles.json -- ls -l     # enforce current command\n"
+    "enforce profiles.json -- ls -l     # enforce child command\n"
     "";
 
 /** Parsing of the syscomb command **/
@@ -190,14 +193,23 @@ bool parse_filter_type(int key, char *arg, struct argp_state *state) {
     long pid, tid, uid;
 
     switch (key) {
+    case 'b':
+        if (cli_args->filter_type != TASK_FILTER_NONE) {
+            fprintf(stderr, "Only one among BINARY, COMMAND, PID, TID, or UID "
+                    "may be set at a time\n");
+            argp_usage(state);
+        }
+        cli_args->binary = strdup(arg);
+        cli_args->filter_type = TASK_FILTER_BINARY;
+        break;
     case 'p':
         if (parse_pid(arg, &pid)) {
             fprintf(stderr, "Invalid process ID: %s\n", arg);
             argp_usage(state);
         }
         if (cli_args->filter_type != TASK_FILTER_NONE) {
-            fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be "
-                    "set at a time\n");
+            fprintf(stderr, "Only one among BINARY, COMMAND, PID, TID, or UID "
+                    "may be set at a time\n");
             argp_usage(state);
         }
         cli_args->id = pid;
@@ -209,8 +221,8 @@ bool parse_filter_type(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         if (cli_args->filter_type != TASK_FILTER_NONE) {
-            fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be "
-                    "set at a time\n");
+            fprintf(stderr, "Only one among BINARY, COMMAND, PID, TID, or UID "
+                    "may be set at a time\n");
             argp_usage(state);
         }
         cli_args->id = tid;
@@ -222,8 +234,8 @@ bool parse_filter_type(int key, char *arg, struct argp_state *state) {
             argp_usage(state);
         }
         if (cli_args->filter_type != TASK_FILTER_NONE) {
-            fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be "
-                    "set at a time\n");
+            fprintf(stderr, "Only one among BINARY, COMMAND, PID, TID, or UID "
+                    "may be set at a time\n");
             argp_usage(state);
         }
         cli_args->id = uid;
@@ -423,11 +435,11 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
             return err;
         }
         if (env->filter_type != TASK_FILTER_NONE) {
-            fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be "
-                    "set at a time\n");
+            fprintf(stderr, "Only one among BINARY, COMMAND, PID, TID, or UID "
+                    "may be set at a time\n");
             argp_usage(state);
         }
-        env->filter_type = TASK_FILTER_COMMAND;
+        env->filter_type = TASK_FILTER_CHILD;
         state->next = state->argc; /* force argp to stop parsing here */
         break;
     case ARGP_KEY_END:
@@ -502,11 +514,11 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
                 return err;
             }
             if (env->filter_type != TASK_FILTER_NONE) {
-                fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be "
-                        "set at a time\n");
+                fprintf(stderr, "Only one among BINARY, COMMAND, PID, TID, or UID "
+                        "may be set at a time\n");
                 argp_usage(state);
             }
-            env->filter_type = TASK_FILTER_COMMAND;
+            env->filter_type = TASK_FILTER_CHILD;
             state->next = state->argc; /* force argp to stop parsing here */
         }
         break;

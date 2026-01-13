@@ -929,13 +929,10 @@ void free_policy(struct app_policy *policy) {
 
     if (policy) {
         nof_syms = policy->nof_states - 1 /* root */;
-
-        if (policy->probes) {
-            for (int i = 0; i < nof_syms; i++) {
-                free(policy->probes[i].str); // always null in the policy
-                free(policy->probes[i].path);
-                free(policy->probes[i].symbol);
-            }
+        for (int i = 0; i < nof_syms; i++) {
+            free(policy->probes[i].str); // always null in the policy
+            free(policy->probes[i].path);
+            free(policy->probes[i].symbol);
         }
 
         free(policy->bin);
