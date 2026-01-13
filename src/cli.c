@@ -422,6 +422,11 @@ static error_t parse_trace(int key, char *arg, struct argp_state *state) {
             perror("Error allocating command and arguments");
             return err;
         }
+        if (env->filter_type != TASK_FILTER_NONE) {
+            fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be "
+                    "set at a time\n");
+            argp_usage(state);
+        }
         env->filter_type = TASK_FILTER_COMMAND;
         state->next = state->argc; /* force argp to stop parsing here */
         break;
@@ -495,6 +500,11 @@ static error_t parse_enforce(int key, char *arg, struct argp_state *state) {
             if (err) {
                 perror("Error allocating command and arguments");
                 return err;
+            }
+            if (env->filter_type != TASK_FILTER_NONE) {
+                fprintf(stderr, "Only one among PID, TID, UID, or COMMAND may be "
+                        "set at a time\n");
+                argp_usage(state);
             }
             env->filter_type = TASK_FILTER_COMMAND;
             state->next = state->argc; /* force argp to stop parsing here */
