@@ -728,8 +728,7 @@ int send_packet(int sockfd, void *packet, enum packet_type type) {
     case PCK_ERR:
         // Encode error code
         if (encode_uint32(&buffer, *(uint32_t *)packet))
-            ;
-        return 1;
+            return 1;
         break;
 
     case PCK_POL:
