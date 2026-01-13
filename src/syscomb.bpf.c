@@ -28,23 +28,6 @@
 const volatile bool disable_existing_task = false;
 
 /*
- * By default libbpf loads non-constant eBPF global variables into a bss map
- * that is memory mappable and writable by user-space. This allows any process
- * with access to the file descriptor of the map to update critical variables
- * such as the validity of the global tracing/enforcement session, effectively
- * disabling the tracing and enforcement. To prevent this security issue, we
- * define a custom bss section that is not memory mappable.
- * Moreover, to ensure replacing existing elements is done atomically, we use
- * BPF_MAP_TYPE_HASH (see https://www.man7.org/linux/man-pages/man2/bpf.2.html)
- */
-struct {
-    __uint(type, BPF_MAP_TYPE_HASH);
-    __type(key, u32 /* constant zero value */);
-    __type(value, struct no_filter_session);
-    __uint(max_entries, 1);
-} no_filter_session_map SEC(".maps");
-
-/*
  * Reverse index to identify if a task is associated with a tracing/enforcing
  * session based on existing task filtering criteria and the task identifier
  */
@@ -367,18 +350,14 @@ static u32 *to_trace(struct task_struct *task) {
         return NULL;
     }
 
-    // Handle no filtering tracing/enforcement session
-    no_filter_session = bpf_map_lookup_elem(&no_filter_session_map,
-                                            &(uint32_t){ 0 });
-    if (no_filter_session && no_filter_session->is_active) {
-        return &no_filter_session->session_id;
-    }
-
     // Handle filtering tracing/enforcement sessions
-    for (filter_type = TASK_FILTER_PID; filter_type <= TASK_FILTER_UID;
+    for (filter_type = TASK_FILTER_NONE; filter_type <= TASK_FILTER_UID;
          filter_type++) {
         key.filter_type = filter_type;
         switch (filter_type) {
+        case TASK_FILTER_NONE:
+            key.id = 0;
+            break;
         case TASK_FILTER_PID:
             key.id = (u32)task->tgid;
             break;

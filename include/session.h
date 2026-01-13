@@ -9,14 +9,6 @@
 #include "policy.h"
 
 /*
- * Information about the tracing/enforcement session with no filtering
- */
-struct no_filter_session {
-    bool is_active;      // Marks whether there is an active no-filter session
-    uint32_t session_id; // Identifier of the session
-};
-
-/*
  * Existing task filtering criteria
  */
 struct filter {
