@@ -50,7 +50,7 @@ const char *ERROR_NAMES[] = {
     "EHWPOISON", NULL
 };
 
-const char *MODE_NAMES[] = {"seccomp", "phasing", "stacking", NULL};
+const char *MODE_NAMES[] = { "seccomp", "phasing", "stacking", NULL };
 
 int find(const char *strs[], char *str) {
     int i = 0;
@@ -349,7 +349,7 @@ void flow_based_backpropagation(struct app_state *states, uint32_t num) {
             for (uint32_t i = 0; i < component_size; i++)
                 for (state_id = 0; state_id < num; state_id++)
                     if (adj[state_id][component[i]] &&
-                            roots[state_id] != component[0])
+                        roots[state_id] != component[0])
                         backpropagation(states[state_id].syscalls, syscalls);
         }
     }
@@ -561,7 +561,7 @@ struct app_policy *parse_policy(char *json, bool verbose) {
     cJSON_ArrayForEach(state, states) {
         id = cJSON_GetObjectItemCaseSensitive(state, "id");
         if (!cJSON_IsNumber(id) || id->valueint < 0 ||
-                id->valueint > nof_states - 1) {
+            id->valueint > nof_states - 1) {
             fprintf(stderr, "missing/invalid state id value\n");
             goto cleanup;
         }
@@ -607,9 +607,9 @@ struct app_policy *parse_policy(char *json, bool verbose) {
 
                 if (verbose && mode == MODE_STACKING) {
                     fprintf(stderr, "WARNING: the use of address in stacking "
-                            "mode is unsupported make sure the address you "
-                            "provided is a function otherwise the program will "
-                            "break\n");
+                                    "mode is unsupported make sure the address you "
+                                    "provided is a function otherwise the program will "
+                                    "break\n");
                 }
 
                 if (parse_offset(addr->valuestring, &app_probe->offset)) {
@@ -642,9 +642,9 @@ struct app_policy *parse_policy(char *json, bool verbose) {
 
                     if (verbose && mode == MODE_STACKING && app_probe->offset) {
                         fprintf(stderr, "WARNING: the use of offset in "
-                                "stacking mode is unsupported make sure the "
-                                "address you provided is a function otherwise "
-                                "the program will break\n");
+                                        "stacking mode is unsupported make sure the "
+                                        "address you provided is a function otherwise "
+                                        "the program will break\n");
                     }
                 }
             }
@@ -669,8 +669,7 @@ struct app_policy *parse_policy(char *json, bool verbose) {
                 app_state->syscalls[syscall->valueint] = true;
             } else if (cJSON_IsString(syscall)) {
                 syscall_num = seccomp_syscall_resolve_name(
-                    syscall->valuestring
-                );
+                    syscall->valuestring);
                 if (syscall_num < 0) {
                     fprintf(stderr, "unknown syscall %s in state %d\n",
                             syscall->valuestring, id->valueint);
@@ -687,7 +686,7 @@ struct app_policy *parse_policy(char *json, bool verbose) {
         nexts = cJSON_GetObjectItemCaseSensitive(state, "next" /* optional */);
         cJSON_ArrayForEach(next, nexts) {
             if (!cJSON_IsNumber(next) || next->valueint < 0 ||
-                    next->valueint > nof_states - 1) {
+                next->valueint > nof_states - 1) {
                 fprintf(stderr, "invalid next id in state %d\n", id->valueint);
                 goto cleanup;
             }
@@ -757,145 +756,134 @@ cleanup:
     return app_policy;
 }
 
-char *serialize_policy(struct app_policy *app_policy) {
-    if (app_policy == NULL) {
+cJSON *json_serialize_probe(cJSON *json_probe, struct app_probe *probe) {
+    if (!json_probe)
+        return NULL;
+
+    if (!cJSON_AddStringToObject(json_probe, "path", probe->path))
+        return NULL;
+
+    char hex[23];
+    if (probe->offset)
+        snprintf(hex, sizeof(hex), "0x%lx", probe->offset);
+
+    if (probe->symbol) {
+        // We have a symbol, so we encode `hex` as the offset
+        if (!cJSON_AddStringToObject(json_probe, "symbol", probe->symbol))
+            return NULL;
+
+        if (probe->offset && !cJSON_AddStringToObject(json_probe, "offset", hex))
+            return NULL;
+    } else {
+        // No symbol, `hex` is the entire address
+        if (!cJSON_AddStringToObject(json_probe, "address", hex))
+            return NULL;
+    }
+
+    return json_probe;
+}
+
+cJSON *json_serialize_syscalls(cJSON *json_syscalls_array, struct app_state *state) {
+    if (!json_syscalls_array)
+        return NULL;
+
+    for (uint32_t syscall_num = 0; syscall_num < NOF_SYSCALLS; syscall_num++) {
+        if (!state->syscalls[syscall_num])
+            continue;
+
+        uint32_t arch = seccomp_arch_native();
+        char *syscall_name = seccomp_syscall_resolve_num_arch(arch, syscall_num);
+        cJSON *json_syscall = syscall_name == NULL
+                                  ? cJSON_CreateNumber(syscall_num)
+                                  : cJSON_CreateString(syscall_name);
+        free(syscall_name);
+
+        if (!json_syscall)
+            return NULL;
+
+        cJSON_AddItemToArray(json_syscalls_array, json_syscall);
+    }
+
+    return json_syscalls_array;
+}
+
+cJSON *json_serialize_cfi_next(cJSON *json_next, struct app_state *state, uint32_t nof_states) {
+    if (!json_next)
+        return NULL;
+
+    for (uint32_t next_id = 0; next_id < nof_states; next_id++) {
+        if (!state->next[next_id])
+            continue;
+
+        cJSON *next_state = cJSON_CreateNumber(next_id);
+        if (!next_state)
+            return NULL;
+
+        cJSON_AddItemToArray(json_next, next_state);
+    }
+
+    return json_next;
+}
+
+char *serialize_policy(struct app_policy *policy) {
+    if (policy == NULL) {
         errno = EINVAL;
         perror("Cannot serialize NULL policy");
         return NULL;
     }
 
-    enum mode mode = app_policy->mode;
-    struct app_probe *app_probes = app_policy->probes, *app_probe;
-    struct app_state *app_states = app_policy->states;
-    uint32_t nof_states = app_policy->nof_states;
-    char *syscall_name, *json = NULL;
-    cJSON *policy = NULL, *states, *state, *probe, *syscalls, *syscall;
-    cJSON *next, *next_state;
-    uint32_t arch, state_id, next_state_id, syscall_num;
-    char hex[23];
+    char *json_str = NULL;
 
-    // Retrieve current architecture token
-    arch = seccomp_arch_native();
-
-    policy = cJSON_CreateObject();
-    if (!policy) {
+    cJSON *json_policy = cJSON_CreateObject();
+    if (!json_policy)
         goto cleanup;
-    }
 
-    if (app_policy->bin &&
-        !cJSON_AddStringToObject(policy, "binary", app_policy->bin)) {
+    if (policy->bin && !cJSON_AddStringToObject(json_policy, "binary", policy->bin))
         goto cleanup;
-    }
 
-    if (!cJSON_AddStringToObject(policy, "mode", MODE_NAMES[mode])) {
+    if (!cJSON_AddStringToObject(json_policy, "mode", MODE_NAMES[policy->mode]))
         goto cleanup;
-    }
 
-    states = cJSON_AddArrayToObject(policy, "states");
-    if (!states) {
+    cJSON *json_states_array = cJSON_AddArrayToObject(json_policy, "states");
+    if (!json_states_array)
         goto cleanup;
-    }
 
-    for (state_id = 0; state_id < nof_states; state_id++) {
-        state = cJSON_CreateObject();
-        if (!state) {
+    for (uint32_t id = 0; id < policy->nof_states; id++) {
+        cJSON *json_state = cJSON_CreateObject();
+        if (!json_state)
             goto cleanup;
-        }
 
-        cJSON_AddItemToArray(states, state);
+        cJSON_AddItemToArray(json_states_array, json_state);
 
-        if (!cJSON_AddNumberToObject(state, "id", state_id)) {
+        if (!cJSON_AddNumberToObject(json_state, "id", id))
             goto cleanup;
-        }
 
-        if (state_id) {
-            probe = cJSON_AddObjectToObject(state, "probe");
-            if (!probe) {
+        if (id > 0) {
+            cJSON *json_probe = cJSON_AddObjectToObject(json_state, "probe");
+            if (!json_serialize_probe(json_probe, &policy->probes[id - 1]))
                 goto cleanup;
-            }
-
-            app_probe = &app_probes[state_id - 1];
-
-            if (!cJSON_AddStringToObject(probe, "path", app_probe->path)) {
-                goto cleanup;
-            }
-
-            if (!app_probe->symbol) {
-                // Handle address probes
-                snprintf(hex, sizeof(hex), "0x%lx", app_probe->offset);
-                if (!cJSON_AddStringToObject(probe, "address", hex)) {
-                    goto cleanup;
-                }
-            } else {
-                // Handle func[+offset] probes
-                if (!cJSON_AddStringToObject(probe, "symbol",
-                                             app_probe->symbol)) {
-                    goto cleanup;
-                }
-
-                if (app_probe->offset) {
-                    snprintf(hex, sizeof(hex), "0x%lx", app_probe->offset);
-                    if (!cJSON_AddStringToObject(probe, "offset", hex)) {
-                        goto cleanup;
-                    }
-                }
-            }
         }
 
-        // Export syscall profiles
-        syscalls = cJSON_AddArrayToObject(state, "syscalls");
-        if (!syscalls) {
+        cJSON *json_syscalls_array = cJSON_AddArrayToObject(json_state, "syscalls");
+        if (!json_serialize_syscalls(json_syscalls_array, &policy->states[id]))
             goto cleanup;
-        }
-
-        for (syscall_num = 0; syscall_num < NOF_SYSCALLS; syscall_num++) {
-            if (app_states[state_id].syscalls[syscall_num]) {
-                syscall_name = seccomp_syscall_resolve_num_arch(arch,
-                                                                syscall_num);
-                if (!syscall_name) {
-                    // Fallback to the use of the syscall number
-                    syscall = cJSON_CreateNumber(syscall_num);
-                } else {
-                    syscall = cJSON_CreateString(syscall_name);
-                }
-                free(syscall_name);
-
-                if (!syscall) {
-                    goto cleanup;
-                }
-
-                cJSON_AddItemToArray(syscalls, syscall);
-            }
-        }
 
         // Export control-flow integrity information when necessary for
         // integrity check during enforcement
-        next = cJSON_AddArrayToObject(state, "next");
-        if (!next) {
+        cJSON *json_next = cJSON_AddArrayToObject(json_state, "next");
+        if (!json_serialize_cfi_next(json_next, &policy->states[id], policy->nof_states))
             goto cleanup;
-        }
-
-        for (next_state_id = 0; next_state_id < nof_states; next_state_id++) {
-            if (app_states[state_id].next[next_state_id]) {
-                next_state = cJSON_CreateNumber(next_state_id);
-                if (!next_state) {
-                    goto cleanup;
-                }
-
-                cJSON_AddItemToArray(next, next_state);
-            }
-        }
     }
 
-    json = cJSON_PrintUnformatted(policy);
-    if (!json) {
+    json_str = cJSON_PrintUnformatted(json_policy);
+    if (!json_str) {
         fprintf(stderr, "Failed to export syscall filters and flows.\n");
         goto cleanup;
     }
 
 cleanup:
-    cJSON_Delete(policy);
-    return json;
+    cJSON_Delete(json_policy);
+    return json_str;
 }
 
 int export_policy(struct app_policy *app_policy, char *filepath) {
