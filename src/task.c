@@ -133,7 +133,6 @@ void free_task(struct task_t *task) {
         return;
 
     free(task->binary);
-
     if (task->command_and_args) {
         for (size_t i = 0; task->command_and_args[i] != NULL; i++) {
             free(task->command_and_args[i]);
