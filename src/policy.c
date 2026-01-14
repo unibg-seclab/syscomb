@@ -5,6 +5,7 @@
 
 #include <bpf/bpf.h>
 #include <cJSON/cJSON.h>
+#include <elf.h>
 #include <errno.h>
 #include <seccomp.h>
 #include <stdbool.h>
@@ -15,6 +16,8 @@
 #include "policy.h"
 #include "task.h"
 #include "utils.h"
+
+const char *SYSCOMB_ELF_SECTION_NAME = ".syscomb";
 
 const char *ACTION_NAMES[] = {
     "log", "kill-process", "kill-thread", "errno", NULL
@@ -929,4 +932,53 @@ void free_policy(struct app_policy *policy) {
     }
 
     free(policy);
+}
+
+struct app_policy *extract_policy_from_elf(char *elfdata) {
+    // Get the header info, which contains...
+    Elf64_Ehdr *ehdr = (Elf64_Ehdr *)elfdata;
+    // ... the list of SECTION HEADERS.
+    Elf64_Shdr *sections = (Elf64_Shdr *)(elfdata + ehdr->e_shoff);
+
+    // Among these, we should search for `.syscomb`, which is the section we
+    // add to embed the policy in the binary.
+
+    // First, keep aside the SECTION HEADER STRING TABLE, where we can find
+    // the name of the sections. We'll use this to check the `.syscomb` string
+    // name.
+    Elf64_Shdr *sh_str_table = (Elf64_Shdr *)(elfdata + ehdr->e_shoff + ehdr->e_shstrndx * ehdr->e_shentsize);
+    // Then, we can get the actual data, a list of zero-terminated strings that
+    // represent the section header names.
+    char *shdr_names = elfdata + sh_str_table->sh_offset;
+
+    Elf64_Shdr *syscomb_hdr = NULL;
+    for (int i = 0; i < ehdr->e_shnum; i++) {
+        // Note: sh_name is a byte offset into the `shdr_names` array.
+        char *name = shdr_names + sections[i].sh_name;
+
+        if (strcmp(name, SYSCOMB_ELF_SECTION_NAME) == 0) {
+            syscomb_hdr = &sections[i];
+            break;
+        }
+    }
+
+    if (syscomb_hdr == NULL) {
+        fprintf(stderr, "ELF file does not contain .syscomb section");
+        return NULL;
+    }
+
+    // Once we have the section header, we have the offset into the file, and
+    // we know where to read.
+
+    char *encoded_policy = malloc(syscomb_hdr->sh_size);
+    if (encoded_policy == NULL) {
+        perror("Cannot allocate buffer for parsing ELF-embedded section");
+        return NULL;
+    }
+    strncpy(encoded_policy, elfdata + syscomb_hdr->sh_offset, syscomb_hdr->sh_size);
+
+    struct app_policy *policy = parse_policy(encoded_policy, false);
+
+    free(encoded_policy);
+    return policy;
 }

@@ -135,6 +135,10 @@ struct app_policy *import_policy(char *filepath);
 // Export syscall profiles and control-flow information to JSON file
 int export_policy(struct app_policy *policy, char *filepath);
 
+// Extracts a policy from some ELF data, specifically from a `.syscomb` ELF
+// section. Returns `NULL` if missing.
+struct app_policy *extract_policy_from_elf(uint8_t *elfdata);
+
 void free_policy(struct app_policy *policy);
 
 #endif /* __POLICY_H */
