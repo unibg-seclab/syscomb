@@ -14,10 +14,10 @@
 // Taken from the kernel https://lkml.org/lkml/2007/3/9/10.
 // This macro calculates an array size and gives an error if we pass
 // a pointer to it.
-#define ARRAY_SIZE(arr)                                                        \
-    (sizeof(arr) / sizeof((arr)[0]) +                                          \
-     sizeof(typeof(int[1 - 2 * !!__builtin_types_compatible_p(                 \
-                                   typeof(arr), typeof(&arr[0]))])) *          \
+#define ARRAY_SIZE(arr)                                               \
+    (sizeof(arr) / sizeof((arr)[0]) +                                 \
+     sizeof(typeof(int[1 - 2 * !!__builtin_types_compatible_p(        \
+                                   typeof(arr), typeof(&arr[0]))])) * \
          0)
 
 /*
@@ -73,6 +73,11 @@ int resume_env_variables();
  */
 int get_elf_entry_point(char *path, uint64_t *ep);
 
+// Gets the content of a given section in the ELF at path `path`.
+// Returns `0` on success, `1` on error.
+// It allocates `section_content` and it is up to the caller to free the memory
+// (unless an error is given).
+int get_elf_section(char *path, const char *section_name, char **section_content);
 /*
  * Run command with the fork-exec pattern
 

@@ -318,6 +318,23 @@ int resume_env_variables() {
     return 0;
 }
 
+int is_elf(FILE *fp) {
+    rewind(fp);
+    uint8_t elfmag[sizeof(ELFMAG)];
+    if (!fread(elfmag, sizeof(ELFMAG) - 1, 1, fp))
+        return -1;
+
+    return strncmp((char *)elfmag, ELFMAG, sizeof(ELFMAG) - 1) == 0;
+}
+
+int get_elf_ei_class(FILE *fp, uint8_t *ei_class) {
+    if (fseek(fp, sizeof(ELFMAG) - 1, SEEK_SET))
+        return 1;
+    if (fread(ei_class, sizeof(*ei_class), 1, fp) != 1)
+        return 1;
+    return 0;
+}
+
 int get_elf_entry_point(char *path, uint64_t *ep) {
     FILE *file = NULL;
     int err = 0;
@@ -337,15 +354,13 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
 
     // Step 1: Check if it is a valid ELF and get the architecture
 
-    uint8_t elfmag[sizeof(ELFMAG)];
-    if (!fread(elfmag, sizeof(ELFMAG) - 1, 1, file)) {
+    int res = is_elf(file);
+    if (res == -1) {
         err = errno;
-        fprintf(stderr, "failed to read ELF file from %s: %s\n", path,
-                strerror(err));
+        fprintf(stderr, "failed to read ELF file from %s: %s\n", path, strerror(err));
         goto cleanup;
     }
-
-    if (strncmp((char *)elfmag, ELFMAG, sizeof(ELFMAG) - 1)) {
+    if (res == 0) {
         fprintf(stderr, "%s is not a valid ELF file\n", path);
         err = EINVAL;
         goto cleanup;
@@ -354,7 +369,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
     // Step 2: Understand if it's 32-bit or 64-bit and read the header
 
     uint8_t ei_class;
-    if (!fread(&ei_class, sizeof(ei_class), 1, file)) {
+    if (get_elf_ei_class(file, &ei_class)) {
         err = errno;
         fprintf(stderr, "%s does not specify an architecture\n", path);
         goto cleanup;
@@ -388,7 +403,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
             }
 
             if (ehdr32.e_entry >= phdr32.p_offset &&
-                    ehdr32.e_entry < phdr32.p_offset + phdr32.p_filesz) {
+                ehdr32.e_entry < phdr32.p_offset + phdr32.p_filesz) {
                 *ep = ehdr32.e_entry - phdr32.p_vaddr + phdr32.p_offset;
                 break;
             }
@@ -412,7 +427,7 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
             }
 
             if (ehdr64.e_entry >= phdr64.p_offset &&
-                    ehdr64.e_entry < phdr64.p_offset + phdr64.p_filesz) {
+                ehdr64.e_entry < phdr64.p_offset + phdr64.p_filesz) {
                 *ep = ehdr64.e_entry - phdr64.p_vaddr + phdr64.p_offset;
                 break;
             }
@@ -428,6 +443,142 @@ int get_elf_entry_point(char *path, uint64_t *ep) {
 cleanup:
     if (file)
         fclose(file);
+    return err;
+}
+
+int get_elf_section(char *path, const char *section_name, char **section_content) {
+    int err = 0;
+    FILE *file = fopen(path, "r");
+
+    char *elfdata = NULL;
+
+    if (file == NULL) {
+        err = 1;
+        fprintf(stderr, "failed to get ELF section: no such file %s\n", path);
+        goto cleanup;
+    }
+
+    int res = is_elf(file);
+    if (res == -1) {
+        err = 1;
+        fprintf(stderr, "failed to get ELF section: could not read file %s\n", path);
+        goto cleanup;
+    }
+
+    uint8_t ei_class;
+    if (get_elf_ei_class(file, &ei_class)) {
+        err = 1;
+        fprintf(stderr, "failed to get ELF section: could not get ELF class for %s\n", path);
+        goto cleanup;
+    }
+
+    // Allocate the necessary data
+
+    fseek(file, 0, SEEK_END);
+    size_t size = ftell(file);
+    elfdata = malloc(size);
+    if (elfdata == NULL) {
+        err = 1;
+        perror("failed to get ELF section");
+        goto cleanup;
+    }
+
+    // Read the entire file
+
+    rewind(file);
+    if (fread(elfdata, size, 1, file) != 1) {
+        err = 1;
+        fprintf(stderr, "failed to get ELF section: could not read file %s\n", path);
+        goto cleanup;
+    }
+
+    // The steps at a high level
+    // 1. Get the ELF header which contains the offset of the list of section headers
+    // 2. Get a pointer to the Section Header String Table, which is a list of
+    //    null-terminated strings of section names
+    // 3. Loop all sections until we find the one we are searching, i.e., `section_name`
+    //    NOTE: sh_name is a byte-offset into the Section Header String Table
+    // 4. Through the obtained offset, copy all the data into `section_content`
+
+    Elf64_Ehdr *ehdr64;
+    Elf32_Ehdr *ehdr32;
+
+    switch (ei_class) {
+    case ELFCLASS32:
+        ehdr32 = (Elf32_Ehdr *)elfdata;
+        Elf32_Shdr *shdr32 = (Elf32_Shdr *)(elfdata + ehdr32->e_shoff);
+
+        Elf32_Shdr *sh_strtbl32 = (Elf32_Shdr *)(elfdata + ehdr32->e_shoff + ehdr32->e_shstrndx * ehdr32->e_shentsize);
+        char *sh_names32 = elfdata + sh_strtbl32->sh_offset;
+
+        Elf32_Shdr *wanted_hdr32 = NULL;
+        for (int i = 0; i < ehdr32->e_shnum; i++) {
+            char *name = sh_names32 + shdr32[i].sh_name;
+            if (strcmp(name, section_name) == 0) {
+                wanted_hdr32 = &shdr32[i];
+                break;
+            }
+        }
+
+        if (wanted_hdr32 == NULL) {
+            err = 1;
+            fprintf(stderr, "ELF file does not contain %s section\n", section_name);
+            goto cleanup;
+        }
+
+        *section_content = malloc(wanted_hdr32->sh_size);
+        if (section_content == NULL) {
+            err = 1;
+            perror("failed to get ELF section");
+            goto cleanup;
+        }
+        strncpy(*section_content, elfdata + wanted_hdr32->sh_offset, wanted_hdr32->sh_size);
+
+        break;
+
+    case ELFCLASS64:
+        ehdr64 = (Elf64_Ehdr *)elfdata;
+        Elf64_Shdr *shdr64 = (Elf64_Shdr *)(elfdata + ehdr64->e_shoff);
+
+        Elf64_Shdr *sh_strtbl64 = (Elf64_Shdr *)(elfdata + ehdr64->e_shoff + ehdr64->e_shstrndx * ehdr64->e_shentsize);
+        char *sh_names64 = elfdata + sh_strtbl64->sh_offset;
+
+        Elf64_Shdr *wanted_hdr64 = NULL;
+        for (int i = 0; i < ehdr64->e_shnum; i++) {
+            char *name = sh_names64 + shdr64[i].sh_name;
+            if (strcmp(name, section_name) == 0) {
+                wanted_hdr64 = &shdr64[i];
+                break;
+            }
+        }
+
+        if (wanted_hdr64 == NULL) {
+            err = 1;
+            fprintf(stderr, "ELF file does not contain %s section\n", section_name);
+            goto cleanup;
+        }
+
+        *section_content = malloc(wanted_hdr64->sh_size);
+        if (section_content == NULL) {
+            err = 1;
+            perror("failed to get ELF section");
+            goto cleanup;
+        }
+        strncpy(*section_content, elfdata + wanted_hdr64->sh_offset, wanted_hdr64->sh_size);
+
+        break;
+
+    default:
+        err = 1;
+        fprintf(stderr, "failed to get ELF section: unknown arch\n");
+        goto cleanup;
+    }
+
+cleanup:
+    if (file)
+        fclose(file);
+    if (err)
+        free(*section_content);
     return err;
 }
 
@@ -530,7 +681,8 @@ int kill_and_wait_process(pid_t pid) {
     } else if (nevents == 0) {
         err = ETIMEDOUT;
         fprintf(stderr, "timeout expired while waiting for process %d "
-                "termination\n", pid);
+                        "termination\n",
+                pid);
         goto cleanup;
     } else if (nevents == 1 && !(pfd.revents & POLLIN)) {
         err = EINVAL;
