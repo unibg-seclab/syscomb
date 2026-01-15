@@ -349,6 +349,14 @@ void *handle_client(void *args) {
             exit_client_request = true;
         }
 
+        if (task->filter_type == TASK_FILTER_NONE ||
+            task->filter_type == TASK_FILTER_UID ||
+            task->filter_type == TASK_FILTER_BINARY) {
+            // Skip lookup of the tracee task count for the filtering types not
+            // based on specific tasks
+            continue;
+        }
+
         // Lookup session state
         err = bpf_map__lookup_elem(skel->maps.session_map, &session_id,
                                    sizeof(session_id), &session,

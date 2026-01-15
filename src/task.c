@@ -20,7 +20,6 @@ void task_set_defaults(struct task_t *task) {
         return;
 
     task->id = INVALID_ID;
-    task->binary = NULL;
     task->uid = INVALID_UID;
     task->gid = INVALID_GID;
     task->command_and_args = NULL;
@@ -69,13 +68,8 @@ int complete_task_info(struct task_t *task) {
     int err = 0;
     struct app_policy *policy = NULL;
 
-    if (task->filter_type == TASK_FILTER_BINARY) {
-        // Resolve binary to absolute binary path
-        err = replace_with_absolute_binary_path(&task->binary);
-        if (err) {
-            return err;
-        }
-    } else if (task->filter_type == TASK_FILTER_CHILD) {
+    if (task->filter_type == TASK_FILTER_BINARY ||
+        task->filter_type == TASK_FILTER_CHILD) {
         // Resolve command to absolute binary path
         err = replace_with_absolute_binary_path(&task->command_and_args[0]);
         if (err) {
@@ -132,7 +126,6 @@ void free_task(struct task_t *task) {
     if (!task)
         return;
 
-    free(task->binary);
     if (task->command_and_args) {
         for (size_t i = 0; task->command_and_args[i] != NULL; i++) {
             free(task->command_and_args[i]);
@@ -187,15 +180,17 @@ void print_task(const struct task_t *task, bool is_server_side) {
     // Common information
     printf("Tracing:     %d\n", task->tracing);
     printf("Filter type: %d\n", task->filter_type);
-    if (task->filter_type == TASK_FILTER_BINARY)
-        printf("Binary:      %s\n", task->binary);
-    else if (task->filter_type != TASK_FILTER_NONE)
+    if (task->filter_type != TASK_FILTER_BINARY &&
+        task->filter_type != TASK_FILTER_NONE)
         printf("Task ID:     %d\n", task->id);
     if (task->filter_type == TASK_FILTER_CHILD) {
         if (!is_server_side) {
             printf("User ID:     %d\n", task->uid);
             printf("Group ID:    %d\n", task->gid);
         }
+    }
+    if (task->filter_type == TASK_FILTER_BINARY ||
+        task->filter_type == TASK_FILTER_CHILD) {
         printf("Command:     ");
         if (task->command_and_args) {
             for (int i = 0; task->command_and_args[i] != NULL; i++)

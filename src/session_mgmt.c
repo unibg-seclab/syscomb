@@ -26,6 +26,7 @@ int has_support(struct server_cli_args *args, struct task_t *task) {
 
     // Check if the server configuration supports existing tasks
     if (args->disable_existing_task &&
+        task->filter_type != TASK_FILTER_BINARY &&
         task->filter_type != TASK_FILTER_CHILD) {
         fprintf(stderr, "Server does not support existing tasks\n");
         return false;
@@ -97,6 +98,14 @@ int has_permissions(struct ucred *cred, struct task_t *task) {
             fprintf(stderr, "Client uid=%d gid=%d does not have r-x "
                     "permissions on %s\n", cred->uid, cred->gid,
                     task->command_and_args[0]);
+            return false;
+        }
+        break;
+    case TASK_FILTER_BINARY:
+        // Allow only if the client is root
+        if (cred->uid != 0 /* root user */) {
+            fprintf(stderr, "Client uid %d is not allowed to trace/enforce by "
+                    "binary name\n", cred->uid);
             return false;
         }
         break;
@@ -253,6 +262,7 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
     int err = 0;
     struct filter filter;
     uint32_t existing_session_id;
+    pid_t pid;
 
     // NOTE: Here, we do not allow to enable the same filtering criteria
     // multiple times, since the new session would override the previous one
@@ -299,15 +309,22 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
                     strerror(-err));
         }
         break;
+    case TASK_FILTER_BINARY:
+        // TODO: Ensure there is not already an active filtering session for the
+        // same binary
+        // TODO: Ensure the entry probes filtering by binary have higher priority
+        // than those of child processes (otherwise child processes can bypass
+        // binary filtering)
     case TASK_FILTER_CHILD:
-        // Trace by command name
+        // Trace by command or by command and process ID of the child process
         // Attach uprobe to the entry point of the command
+        pid = (task->filter_type == TASK_FILTER_BINARY) ? -1 : task->id;
         err = attach_entry_point_uprobe(
-            skel->progs.enable_child_process_tracing,
-            task->id /* command pid */,
+            skel->progs.enable_process_tracing,
+            pid /* either all pids or child process pid */,
             session_id,
             task->command_and_args[0],
-            &session_links[UPROBE_ENABLE_CHILD_PROCESS_TRACING]
+            &session_links[UPROBE_ENABLE_PROCESS_TRACING]
         );
         if (err) {
             fprintf(stderr, "failed to attach entry point uprobe: %s\n",
@@ -337,9 +354,11 @@ int del_filter_info(struct syscomb_bpf *skel, struct bpf_link **session_links,
                                    sizeof(filter), 0);
         break;
     case TASK_FILTER_CHILD:
+    case TASK_FILTER_BINARY:
         // Detach uprobe from the entry point of the command
-        if (session_links[UPROBE_ENABLE_CHILD_PROCESS_TRACING]) {
-            err = bpf_link__detach(session_links[UPROBE_ENABLE_CHILD_PROCESS_TRACING]);
+        // TODO: The following does not seem to work
+        if (session_links[UPROBE_ENABLE_PROCESS_TRACING]) {
+            err = bpf_link__detach(session_links[UPROBE_ENABLE_PROCESS_TRACING]);
         }
         break;
     }

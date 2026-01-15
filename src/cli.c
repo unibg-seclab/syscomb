@@ -66,6 +66,7 @@ static const char args_doc_enforce[] = "PROFILES_PATH [--] [COMMAND...]";
 static struct argp_option opt_enforce[] = {
     { "action", 'a', "ACTION", 0,
       "Action: log, kill-process, kill-thread, errno (default)" },
+    { "binary", 'b', "BINARY", 0, "Binary to trace" },
     { "error", 'e', "ERROR", 0, "Error code to return (default: EPERM)" },
     { "group", 'G', "GROUP", 0, "Group/gid executing the command" },
     { NULL, 'h', NULL, OPTION_HIDDEN, "Show the full help" },
@@ -199,7 +200,8 @@ bool parse_filter_type(int key, char *arg, struct argp_state *state) {
                     "may be set at a time\n");
             argp_usage(state);
         }
-        cli_args->binary = strdup(arg);
+        cli_args->command_and_args = calloc(2 /* command and terminator */, sizeof(char *));
+        cli_args->command_and_args[0] = strdup(arg);
         cli_args->filter_type = TASK_FILTER_BINARY;
         break;
     case 'p':

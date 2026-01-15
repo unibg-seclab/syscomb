@@ -238,10 +238,10 @@ static struct tracee_item *add_tracee(struct session *session,
 }
 
 /*
- * Enable tracing at the entry point of the child process
+ * Enable tracing at the entry point of the process
  */
 SEC("uprobe")
-int enable_child_process_tracing(struct pt_regs *ctx) {
+int enable_process_tracing(struct pt_regs *ctx) {
     u32 session_id;
     struct session *session;
     struct task_struct *task;
@@ -255,7 +255,8 @@ int enable_child_process_tracing(struct pt_regs *ctx) {
         return 1;
     }
 
-    if (!session->is_attached) {
+    if (session->filter_type == TASK_FILTER_BINARY ||
+        (session->filter_type == TASK_FILTER_CHILD && !session->is_attached)) {
         task = bpf_get_current_task_btf();
         // Mark current task as a tracee
         ids = (struct tracee_item){
@@ -292,6 +293,32 @@ int BPF_PROG(inherit_state_info, struct task_struct *parent,
         if (!success) {
             bpf_printk("Error adding task to the tracee task set");
             return 1;
+        }
+    }
+
+    return 0;
+}
+
+/*
+ * Disable tracing of a binary session whenever a new binary is being executed
+ */
+SEC("tp_btf/sched_process_exec")
+int BPF_PROG(disable_process_tracing, struct task_struct *task,
+             pid_t old_pid, struct linux_binprm *bprm) {
+    struct tracee_item *ids;
+    struct session *session;
+
+    ids = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+    if (ids /* is tracee */) {
+        session = bpf_map_lookup_elem(&session_map, &ids->session_id);
+        if (!session) {
+            bpf_printk("Error looking up session information");
+            return 1;
+        }
+
+        if (session->filter_type == TASK_FILTER_BINARY) {
+            // Remove task from tracee set
+            bpf_task_storage_delete(&tracee_map, task);
         }
     }
 

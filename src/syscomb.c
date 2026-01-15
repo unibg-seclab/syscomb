@@ -108,20 +108,25 @@ int main(int argc, char **argv) {
 
     if (args->filter_type != TASK_FILTER_BINARY &&
         args->filter_type != TASK_FILTER_CHILD) {
-        // Disable child process tracing program
-        bpf_program__set_autoload(skel->progs.enable_child_process_tracing,
+        // Do not load child process tracing program
+        bpf_program__set_autoload(skel->progs.enable_process_tracing,
                                   false);
+    }
+
+    if (args->filter_type != TASK_FILTER_BINARY) {
+        // Do not load disable process tracing program
+        bpf_program__set_autoload(skel->progs.disable_process_tracing, false);
     }
 
     if (nof_states == 1 || (args->tracing && args->trace.mode == MODE_STACKING) ||
            (!args->tracing && args->enforce.policy->mode == MODE_STACKING)) {
-        // Disable basic state transition program
+        // Do not load basic state transition program
         bpf_program__set_autoload(skel->progs.trigger_state_transition, false);
     }
 
     if (nof_states == 1 || (args->tracing && args->trace.mode != MODE_STACKING) ||
         (!args->tracing && args->enforce.policy->mode != MODE_STACKING)) {
-        // Disable stacking state transition programs
+        // Do not load stacking state transition programs
         bpf_program__set_autoload(skel->progs.trigger_enter_state_transition,
                                   false);
         bpf_program__set_autoload(skel->progs.trigger_exit_state_transition,
@@ -129,10 +134,10 @@ int main(int argc, char **argv) {
     }
 
     if (args->tracing || (!args->tracing && args->enforce.action == ACTION_LOG)) {
-        // Disable syscall filter override program
+        // Do not load syscall filter override program
         bpf_program__set_autoload(skel->progs.handle_syscall_event, false);
     } else {
-        // Disable syscall monitoring program
+        // Do not load syscall monitoring program
         bpf_program__set_autoload(skel->progs.monitor_syscall_event, false);
     }
 
@@ -267,6 +272,14 @@ int main(int argc, char **argv) {
 
     while (!exiting) {
         nanosleep(&SLEEP_DURATION, NULL);
+
+        if (args->filter_type == TASK_FILTER_NONE ||
+            args->filter_type == TASK_FILTER_UID ||
+            args->filter_type == TASK_FILTER_BINARY) {
+            // Skip lookup of the tracee task count for the filtering types not
+            // based on specific tasks
+            continue;
+        }
 
         // Lookup global variables
         err = bpf_map__lookup_elem(skel->maps.session_map, &session_id,

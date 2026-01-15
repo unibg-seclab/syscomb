@@ -420,26 +420,24 @@ int encode_task(struct ipc_buffer *buffer, struct task_t *task) {
     case TASK_FILTER_UID:
         err = encode_uint32(buffer, task->id);
         break;
+    case TASK_FILTER_BINARY:
     case TASK_FILTER_CHILD:
-        err = encode_uint32(buffer, task->id);
         if (!task->command_and_args) {
-            fprintf(stderr, "Filter by child command without command info\n");
+            fprintf(stderr, "Filter by binary or child command without command "
+                    "info\n");
             ipc_buffer_invalidate(buffer);
             return 1;
+        }
+
+        if (task->filter_type == TASK_FILTER_CHILD) {
+            // For filtering by child command, we need to pass also the process
+            // ID of the child process to the server
+            err = encode_uint32(buffer, task->id);
         }
 
         // Encode only the path of the command (other arguments are not
         // needed by the server)
         err = encode_str(buffer, task->command_and_args[0]);
-        break;
-    case TASK_FILTER_BINARY:
-        if (!task->binary) {
-            fprintf(stderr, "Filter by binary without binary info\n");
-            ipc_buffer_invalidate(buffer);
-            return 1;
-        }
-
-        err = encode_str(buffer, task->binary);
         break;
     }
 
@@ -494,19 +492,20 @@ int decode_task(struct ipc_buffer *buffer, struct task_t *task) {
         }
         break;
 
+    case TASK_FILTER_BINARY:
     case TASK_FILTER_CHILD:
-        err = decode_uint32(buffer, &task->id);
-        if (task->id > INT32_MAX) {
-            ipc_buffer_invalidate(buffer);
-            return 1;
+        if (task->filter_type == TASK_FILTER_CHILD) {
+            // This field is only used for filtering by child command to pass
+            // the process ID of the child process
+            err = decode_uint32(buffer, &task->id);
+            if (task->id > INT32_MAX) {
+                ipc_buffer_invalidate(buffer);
+                return 1;
+            }
         }
 
         task->command_and_args = calloc(2 /* cmd and term */, sizeof(char *));
         err = alloc_decode_str(buffer, &task->command_and_args[0]);
-        break;
-
-    case TASK_FILTER_BINARY:
-        err = alloc_decode_str(buffer, &task->binary);
         break;
     }
 

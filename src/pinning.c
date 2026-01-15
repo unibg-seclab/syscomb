@@ -87,7 +87,7 @@ int pin_session_links(struct syscomb_bpf *skel, uint32_t instance,
     struct bpf_program *progs[UPROBE_NUMBER];
 
     // We initialize the array this way to explicitly match the enum order
-    progs[UPROBE_ENABLE_CHILD_PROCESS_TRACING] = skel->progs.enable_child_process_tracing;
+    progs[UPROBE_ENABLE_PROCESS_TRACING] = skel->progs.enable_process_tracing;
     progs[UPROBE_TRIGGER_STATE_TRANSITION] = skel->progs.trigger_state_transition;
     progs[UPROBE_TRIGGER_ENTER_STATE_TRANSITION] = skel->progs.trigger_enter_state_transition;
     progs[UPROBE_TRIGGER_EXIT_STATE_TRANSITION] = skel->progs.trigger_exit_state_transition;
