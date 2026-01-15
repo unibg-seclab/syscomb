@@ -963,7 +963,7 @@ struct app_policy *extract_policy_from_elf(char *elfdata) {
     }
 
     if (syscomb_hdr == NULL) {
-        fprintf(stderr, "ELF file does not contain .syscomb section");
+        fprintf(stderr, "ELF file does not contain .syscomb section\n");
         return NULL;
     }
 
