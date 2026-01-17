@@ -317,7 +317,8 @@ int BPF_PROG(disable_process_tracing, struct task_struct *task,
         }
 
         if (session->filter_type == TASK_FILTER_BINARY) {
-            // Remove task from tracee set
+            // Remove task from tracee task set
+            __sync_fetch_and_add(&session->tracee_task_count, -1);
             bpf_task_storage_delete(&tracee_map, task);
         }
     }
