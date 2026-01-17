@@ -44,7 +44,7 @@ struct {
  * filtering criteria already exists
  *
  * Used only to keep track of active binary filtering sessions on the user-space
- * side (this should probably be done without involving BPF maps)
+ * side (this could be done without involving BPF maps)
  */
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
@@ -69,6 +69,16 @@ struct {
 struct tracee_item {
     /* Identifier of the tracing/enforcement session */
     u32 session_id;
+
+    /*
+     * Identifier of the previous tracing/enforcement session overwritten by a
+     * binary filtering session
+     *
+     * When a task associated with the binary filtering sessions executes a new
+     * binary, this field is used to restore the previous session. If a previous
+     * session does not exist, this field should be set to INVALID_SESSION_ID
+     */
+    u32 prev_session_id;
 
     /*
      * For seccomp mode: a reference to the syscall profile (i.e., an identifier
@@ -260,7 +270,7 @@ int enable_process_tracing(struct pt_regs *ctx) {
     u32 session_id;
     struct session *session;
     struct task_struct *task;
-    struct tracee_item ids, *success;
+    struct tracee_item *item, ids;
 
     session_id = (u32)bpf_get_attach_cookie(ctx);
 
@@ -273,13 +283,30 @@ int enable_process_tracing(struct pt_regs *ctx) {
     if (session->filter_type == TASK_FILTER_BINARY ||
         (session->filter_type == TASK_FILTER_CHILD && !session->is_attached)) {
         task = bpf_get_current_task_btf();
+
+        item = bpf_task_storage_get(&tracee_map, task, NULL, 0);
+        if (item /* is tracee */ &&
+            session->filter_type == TASK_FILTER_BINARY) {
+            // Store previous session id to allow restoring it later
+            item->prev_session_id = item->session_id;
+            // Overwrite existing session id with the session id of the binary
+            // filtering session. This ensures that the binary filtering session
+            // has priority over any other filtering session
+            item->session_id = session_id;
+            // Mark the sessions as attached and increment the tracee task count
+            session->is_attached = true;
+            __sync_fetch_and_add(&session->tracee_task_count, 1);
+            return 0;
+        }
+
         // Mark current task as a tracee
         ids = (struct tracee_item){
             .session_id = session_id,
+            .prev_session_id = INVALID_SESSION_ID,
             .state_id = 0 /* root state */
         };
-        success = add_tracee(session, task, NULL, &ids);
-        if (!success) {
+        item = add_tracee(session, task, NULL, &ids);
+        if (!item) {
             bpf_printk("Error adding task to the tracee task set");
             return 1;
         }
@@ -332,11 +359,37 @@ int BPF_PROG(disable_process_tracing, struct task_struct *task,
         }
 
         if (session->filter_type == TASK_FILTER_BINARY) {
-            // Remove task from tracee task set
+            if (ids->prev_session_id == INVALID_SESSION_ID) {
+                // No previous session to restore, so remove task from tracee
+                // task set
+                bpf_task_storage_delete(&tracee_map, task);
+            } else {
+                // Restore previous session id
+                ids->session_id = ids->prev_session_id;
+                ids->prev_session_id = INVALID_SESSION_ID;
+            }
+
             __sync_fetch_and_add(&session->tracee_task_count, -1);
-            bpf_task_storage_delete(&tracee_map, task);
         }
     }
+
+    return 0;
+}
+
+int decrease_session_tracee_task_count(u32 session_id) {
+    struct session *session;
+
+    if (session_id == INVALID_SESSION_ID) {
+        return 0;
+    }
+
+    session = bpf_map_lookup_elem(&session_map, &session_id);
+    if (!session) {
+        bpf_printk("Error looking up session information");
+        return 1;
+    }
+
+    __sync_fetch_and_add(&session->tracee_task_count, -1);
 
     return 0;
 }
@@ -352,17 +405,11 @@ int BPF_PROG(disable_process_tracing, struct task_struct *task,
 SEC("tp_btf/sched_process_exit")
 int BPF_PROG(decrease_tracee_task_count, struct task_struct *task) {
     struct tracee_item *ids;
-    struct session *session;
 
     ids = bpf_task_storage_get(&tracee_map, task, NULL, 0);
     if (ids /* is tracee */) {
-        session = bpf_map_lookup_elem(&session_map, &ids->session_id);
-        if (!session) {
-            bpf_printk("Error looking up session information");
-            return 1;
-        }
-
-        __sync_fetch_and_add(&session->tracee_task_count, -1);
+        decrease_session_tracee_task_count(ids->session_id);
+        decrease_session_tracee_task_count(ids->prev_session_id);
     }
 
     return 0;
@@ -668,6 +715,7 @@ int trigger_state_transition(struct pt_regs *ctx) {
 
         new_ids = (struct tracee_item){
             .session_id = session->id,
+            .prev_session_id = INVALID_SESSION_ID,
             .state_id = next_state_id
         };
 
@@ -804,6 +852,7 @@ int trigger_enter_state_transition(struct pt_regs *ctx) {
 
         new_ids = (struct tracee_item){
             .session_id = session->id,
+            .prev_session_id = INVALID_SESSION_ID,
             .state_id = 0 /* head */
         };
 
@@ -948,6 +997,7 @@ int trigger_exit_state_transition(struct pt_regs *ctx) {
     } else if (info.type == NEW_TRACEE) {
         new_ids = (struct tracee_item){
             .session_id = session->id,
+            .prev_session_id = INVALID_SESSION_ID,
             .state_id = 0 /* head */
         };
 
@@ -1002,6 +1052,7 @@ static __always_inline u8 *get_current_syscall_bitmap(struct task_info *info) {
     } else if (info->type == NEW_TRACEE) {
         new_ids = (struct tracee_item){
             .session_id = session->id,
+            .prev_session_id = INVALID_SESSION_ID,
             .state_id = root_state_id
         };
 

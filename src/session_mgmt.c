@@ -329,7 +329,6 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
         };
 
         // Check if there is already an equivalent filtering session active
-        // TODO: Use a user-space hash map for this operation
         err = bpf_map__lookup_elem(skel->maps.rev_idx_bin_session_map,
                                    &bin_filter, sizeof(bin_filter),
                                    &existing_session_id,
@@ -357,10 +356,6 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
             fprintf(stderr, "failed to mark existance of the binary filtering "
                     "session: %s\n", strerror(-err));
         }
-
-        // TODO: Ensure the entry probes filtering by binary have higher priority
-        // than those of child processes (otherwise child processes can bypass
-        // binary filtering)
 
         // Fallthrough to attach the uprobe and activate the binary filtering
         // session
