@@ -291,7 +291,7 @@ void *handle_client(void *args) {
     if (err) {
         err = -err;
         fprintf(stderr, "failed to insert filtering information\n");
-        goto remove_filter_info;
+        goto remove_transition_uprobes;
     }
 
     // Pin links to BPF filesystem
@@ -299,7 +299,7 @@ void *handle_client(void *args) {
     if (err) {
         err = -err;
         fprintf(stderr, "failed to pin session links\n");
-        goto unpin_session_links;
+        goto remove_filter_info;
     }
 
     printf("Session %d: %s...\n", session_id,
