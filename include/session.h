@@ -17,6 +17,15 @@ struct filter {
 };
 
 /*
+ * Binary filtering criteria
+ */
+struct bin_filter {
+    ino_t inode;                    // Inode of the binary executable
+    dev_t dev_id;                   // Device ID of the file system containing
+                                    // the binary executable
+};
+
+/*
  * Keep information relevant for the correct functioning of the tracing and
  * enforcement session
  */

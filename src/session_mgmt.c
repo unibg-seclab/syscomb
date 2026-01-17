@@ -13,6 +13,7 @@
 #include <bpf/libbpf.h>
 #include <errno.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 int has_support(struct server_cli_args *args, struct task_t *task) {
@@ -262,6 +263,8 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
     int err = 0;
     struct filter filter;
     uint32_t existing_session_id;
+    struct stat st;
+    struct bin_filter bin_filter;
     pid_t pid;
 
     // NOTE: Here, we do not allow to enable the same filtering criteria
@@ -310,11 +313,57 @@ int add_filter_info(struct syscomb_bpf *skel, uint32_t session_id,
         }
         break;
     case TASK_FILTER_BINARY:
-        // TODO: Ensure there is not already an active filtering session for the
-        // same binary
+        // Filter by binary name
+
+        // Retrieve inode and device id of the binary executable
+        if (stat(task->command_and_args[0], &st) == -1) {
+            fprintf(stderr, "failed to retrieve file info for %s: %s\n",
+                    task->command_and_args[0], strerror(errno));
+            err = -errno;
+            break;
+        }
+
+        bin_filter = (struct bin_filter){
+            .inode = st.st_ino,
+            .dev_id = st.st_dev,
+        };
+
+        // Check if there is already an equivalent filtering session active
+        // TODO: Use a user-space hash map for this operation
+        err = bpf_map__lookup_elem(skel->maps.rev_idx_bin_session_map,
+                                   &bin_filter, sizeof(bin_filter),
+                                   &existing_session_id,
+                                   sizeof(existing_session_id), 0);
+        if (err && err != -ENOENT) {
+            fprintf(stderr, "failed to lookup filtering session: %s\n",
+                    strerror(-err));
+            break;
+        } else if (!err) {
+            fprintf(stderr,
+                    "there is already an active filtering session (id=%u) for "
+                    "binary filtering and binary (inode %lu, dev %lu)\n",
+                    existing_session_id, bin_filter.inode, bin_filter.dev_id);
+            err = -EALREADY;
+            break;
+        }
+
+        // Insert information about the binary filtering session
+        // NOTE: Used only to keep track of active binary filtering sessions on
+        // the user-space side
+        err = bpf_map__update_elem(skel->maps.rev_idx_bin_session_map,
+                                   &bin_filter, sizeof(bin_filter), &session_id,
+                                   sizeof(session_id), 0);
+        if (err) {
+            fprintf(stderr, "failed to mark existance of the binary filtering "
+                    "session: %s\n", strerror(-err));
+        }
+
         // TODO: Ensure the entry probes filtering by binary have higher priority
         // than those of child processes (otherwise child processes can bypass
         // binary filtering)
+
+        // Fallthrough to attach the uprobe and activate the binary filtering
+        // session
     case TASK_FILTER_CHILD:
         // Trace by command or by command and process ID of the child process
         // Attach uprobe to the entry point of the command
@@ -340,6 +389,8 @@ int del_filter_info(struct syscomb_bpf *skel, struct bpf_link **session_links,
                     struct task_t *task) {
     int err = 0;
     struct filter filter;
+    struct stat st;
+    struct bin_filter bin_filter;
 
     switch (task->filter_type) {
     case TASK_FILTER_NONE:
@@ -353,11 +404,38 @@ int del_filter_info(struct syscomb_bpf *skel, struct bpf_link **session_links,
         err = bpf_map__delete_elem(skel->maps.rev_idx_session_map, &filter,
                                    sizeof(filter), 0);
         break;
-    case TASK_FILTER_CHILD:
     case TASK_FILTER_BINARY:
+        // Retrieve inode and device id of the binary executable
+        if (stat(task->command_and_args[0], &st) == -1) {
+            fprintf(stderr, "failed to retrieve file info for %s: %s\n",
+                    task->command_and_args[0], strerror(errno));
+            err = -errno;
+            break;
+        }
+
+        bin_filter = (struct bin_filter){
+            .inode = st.st_ino,
+            .dev_id = st.st_dev,
+        };
+
+        err = bpf_map__delete_elem(skel->maps.rev_idx_bin_session_map,
+                                   &bin_filter, sizeof(bin_filter), 0);
+        if (err) {
+            fprintf(stderr, "failed to remove binary filtering session info: "
+                    "%s\n", strerror(-err));
+            break;
+        }
+
+        // Fallthrough to detach the uprobe and deactivate the binary filtering
+        // session
+    case TASK_FILTER_CHILD:
         // Detach uprobe from the entry point of the command
         if (session_links[UPROBE_ENABLE_PROCESS_TRACING]) {
             err = bpf_link__destroy(session_links[UPROBE_ENABLE_PROCESS_TRACING]);
+            if (err) {
+                fprintf(stderr, "failed to detach entry point uprobe: %s\n",
+                        strerror(-err));
+            }
         }
         break;
     }

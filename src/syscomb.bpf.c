@@ -38,6 +38,21 @@ struct {
     __uint(max_entries, MAX_SESSIONS);
 } rev_idx_session_map SEC(".maps");
 
+
+/*
+ * Reverse index to identify if a tracing/enforcing session based on binary
+ * filtering criteria already exists
+ *
+ * Used only to keep track of active binary filtering sessions on the user-space
+ * side (this should probably be done without involving BPF maps)
+ */
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __type(key, struct bin_filter);
+    __type(value, u32 /* session id */);
+    __uint(max_entries, MAX_SESSIONS);
+} rev_idx_bin_session_map SEC(".maps");
+
 /*
  * Keep information about the tracing/enforcement sessions
  */

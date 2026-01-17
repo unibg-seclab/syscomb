@@ -334,8 +334,6 @@ int detach_transition_uprobes(struct bpf_link **session_links) {
             continue;
         }
 
-        // Here, we use bpf_link__destroy, since bpf_link__detach is not
-        // supported
         err = bpf_link__destroy(link);
         if (err) {
             fprintf(stderr, "failed to destroy transition uprobe: %s\n",
