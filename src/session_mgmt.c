@@ -356,9 +356,8 @@ int del_filter_info(struct syscomb_bpf *skel, struct bpf_link **session_links,
     case TASK_FILTER_CHILD:
     case TASK_FILTER_BINARY:
         // Detach uprobe from the entry point of the command
-        // TODO: The following does not seem to work
         if (session_links[UPROBE_ENABLE_PROCESS_TRACING]) {
-            err = bpf_link__detach(session_links[UPROBE_ENABLE_PROCESS_TRACING]);
+            err = bpf_link__destroy(session_links[UPROBE_ENABLE_PROCESS_TRACING]);
         }
         break;
     }
