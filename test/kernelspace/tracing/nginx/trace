@@ -2,10 +2,23 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-trace="$projroot/tracing/kernelspace/trace"
+trace="$projroot/syscomb trace"
 nginx="$(which nginx)"
 
-$trace -s $nginx:main -s $nginx:ngx_master_process_cycle -s $nginx:ngx_master_process_cycle+0x1f0 "$@"
+# $trace -s $nginx:main -s $nginx:ngx_master_process_cycle -s $nginx:ngx_master_process_cycle+0x1f0 "$@"
+$trace -s $nginx:main \
+  -s $nginx:ngx_master_process_cycle \
+  -s $nginx:0x624bf \
+  -s $nginx:0x636c3 \
+  -s $nginx:0x64270 \
+  -s $nginx:0x634d9 \
+  "$@"
+
+# I simboli sono, in ordine
+# -s $nginx:ngx_start_worker_processes \
+# -s $nginx:ngx_worker_process_cycle \
+# -s $nginx:ngx_worker_process_exit \
+# -s $nginx:ngx_master_process_exit \  
 
 # These are the main loops found by SysPart (and the one chosen)
 # 
