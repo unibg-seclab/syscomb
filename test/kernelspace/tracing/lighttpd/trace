@@ -8,11 +8,21 @@ lighttpd="$projroot/test/kernelspace/tracing/lighttpd/out-build/src/lighttpd"
 # $bin -s $lighttpd:main -s $lighttpd:54ac6 $@
 
 $bin -s $lighttpd:main \
-  -s $lighttpd:server_main_setup \
   -s $lighttpd:server_main_loop \
   -s $lighttpd:fdevent_accept_listenfd \
   -s $lighttpd:server_pid_file_remove \
   "$@"
+
+# Other possibly usefult states
+# -s $lighttpd:server_main_setup \
+# main
+# -> server_main_setup
+# -> network_register_fdevents
+# -> server_main_loop
+# -> network_server_handle_fdevent
+# -> fdevent_accept_listenfd (biforca)
+#    -> network_server_handle_fdevent
+#    -> connection_accepted -> fd_event_accept_listenfd
 
 # This is clearly the main loop, but the symbol is "private" so we use the address
 # 54ac6 <server_main_loop>:
