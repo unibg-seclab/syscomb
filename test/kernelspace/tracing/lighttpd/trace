@@ -2,10 +2,17 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-bin="$projroot/tracing/kernelspace/trace"
+bin="$projroot/syscomb trace"
 lighttpd="$projroot/test/kernelspace/tracing/lighttpd/out-build/src/lighttpd"
 
-$bin -s $lighttpd:main -s $lighttpd:54ac6 $@
+# $bin -s $lighttpd:main -s $lighttpd:54ac6 $@
+
+$bin -s $lighttpd:main \
+  -s $lighttpd:server_main_setup \
+  -s $lighttpd:server_main_loop \
+  -s $lighttpd:fdevent_accept_listenfd \
+  -s $lighttpd:server_pid_file_remove \
+  "$@"
 
 # This is clearly the main loop, but the symbol is "private" so we use the address
 # 54ac6 <server_main_loop>:

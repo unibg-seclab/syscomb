@@ -2,5 +2,7 @@
 
 tracingroot="$(git rev-parse --show-toplevel)/test/kernelspace/tracing"
 
-cd "$tracingroot/lighttpd/lighttpd1.4"
-make check LIGHTTPD_EXE_PATH="$tracingroot/lighttpd/out-build/src/lighttpd"
+# cd "$tracingroot/lighttpd/lighttpd1.4"
+# make check
+
+meson test -C out-build
