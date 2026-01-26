@@ -43,3 +43,6 @@
 [submodule "test/kernelspace/tracing/mysql/mysql-server"]
 	path = test/kernelspace/tracing/mysql/mysql-server
 	url = https://github.com/mysql/mysql-server.git
+[submodule "test/kernelspace/tracing/apache/httpd-tests"]
+	path = test/kernelspace/tracing/apache/httpd-tests
+	url = https://github.com/apache/httpd-tests

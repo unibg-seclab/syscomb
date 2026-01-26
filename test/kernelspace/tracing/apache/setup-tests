@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+
+if command -v direnv > /dev/null; then
+  echo 'layout perl' > httpd-tests/.envrc
+fi
+
+cd httpd-tests
+
+# These will take a lot of time
+perl -MCPAN -e 'install Apache::Test5005compat'
+perl -MPCAN -e 'install Test'
+
+cpan App::cpanminus
+cpanm Bundle::ApacheTest \
+  HTTP::DAV DateTime Time::HiRes \
+  Test::Harness Crypt::SSLeay Net::SSLeay IO::Socket::SSL \
+  IO::Socket::IP IO::Select LWP::Protocol::https AnyEvent \
+  AnyEvent::WebSocket::Client  LWP::Protocol::AnyEvent::http FCGI
+
+# Be sure to clean stuff quite often, the tests are prone to breaking
+# Paths must be absolute otherwise it breaks
+
+projroot="$(git rev-parse --show-toplevel)"
+bin="$projroot/test/kernelspace/tracing/apache/httpd/_out/bin"
+make clean
+perl Makefile.PL -apxs "$bin/apxs"
+t/TEST -httpd "$bin/httpd"
