@@ -2,10 +2,23 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-trace="$projroot/tracing/kernelspace/trace"
+trace="$projroot/syscomb trace"
 memcached="$projroot/test/kernelspace/tracing/memcached/memcached-source/memcached-debug"
 
-$trace -s $memcached:_start -s libevent.so:event_base_loop -s libevent.so:event_base_loop+0xb9 $@
+# $trace -s $memcached:_start -s libevent.so:event_base_loop -s libevent.so:event_base_loop+0xb9 $@
+
+$trace \
+  -s $memcached:_start \
+  -s libevent.so:event_base_new_with_config \
+  -s $memcached:2b760 \
+  -s libevent.so:event_base_loop \
+  -s libevent.so:event_base_free \
+  "$@"
+
+# Other possibly useful symbols
+# 2b760 $memcached:worker_libevent \
+# 69dc0 $memcached:create_worker == __gcov_.create_worker \
+# 2d110 $memcached:memcached_thread_init \
 
 # These are the main loops found by SysPart (and the one chosen)
 # 
