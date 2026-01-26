@@ -10,15 +10,18 @@ httpd=$projroot/test/kernelspace/tracing/apache/httpd/_out/bin/httpd
 # $trace -s $httpd:main -s $httpd:child_main -s $httpd:child_main+0x4c4 "$@"
 
 # With proper phasing
-$trace -s $httpd:main \
-  -s $httpd:ap_run_mpm \
-  -s $httpd:child_main \
-  -s $httpd:worker_thread \
+$trace \
+  -s $httpd:main \
   -s $httpd:server_main_loop \
+  -s $httpd:child_main \
   -s $httpd:clean_child_exit \
-  -s $httpd:ap_run_child_stopping \
-  -s $httpd:destroy_and_exit_process \
   "$@"
+
+# More possibly useful symbols
+# -s $httpd:ap_run_mpm \
+# -s $httpd:worker_thread \
+# -s $httpd:ap_run_child_stopping \
+# -s $httpd:destroy_and_exit_process \
 
 # These are the main loops found by SysPart (and the one chosen)
 # 
