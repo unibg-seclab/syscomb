@@ -3,12 +3,26 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-trace="$projroot/tracing/kernelspace/trace"
-# redis="/home/michele/git/code/redis/src/redis-server"
-redis="$projroot/test/kernelspace/tracing/redis/redis-source/src/redis-server"
+trace="$projroot/syscomb trace"
+redis="/home/michele/git/code/redis/src/redis-server"
+# redis="$projroot/test/kernelspace/tracing/redis/redis-source/src/redis-server"
 
 # Main loop is obtained from SysPart
-$trace -s $redis:main -s $redis:aeMain $@
+# $trace -s $redis:main -s $redis:aeMain $@
+
+$trace \
+  -s $redis:main \
+  -s $redis:initServer \
+  -s $redis:aeMain \
+  -s $redis:prepareForShutdown \
+  "$@"
+
+# More potentially useful symbols, and address translations
+# -s $redis:initServerConfig
+# -s $redis:164af0 # loadServerConfig
+# -s $redis:initListeners
+# -s $redis:InitServerLast
+# -s $redis:aeDeleteEventLoop
 
 # These are the main loops found by SysPart (and the one chosen)
 # 
