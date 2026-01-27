@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+pushd bind9
+
+if command -v direnv > /dev/null; then
+  echo 'layout python' > .envrc
+fi
+
+pip install pytest==8.4.2 dnspython jinja2
+
+popd

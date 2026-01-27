@@ -2,7 +2,7 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-trace="$projroot/tracing/kernelspace/trace"
+trace="$projroot/syscomb trace"
 named="$projroot/test/kernelspace/tracing/bind/bind9/bin/named/.libs/named"
 
 # SysPart crashes on bind, so we are using a manually selected main loop
@@ -10,6 +10,30 @@ named="$projroot/test/kernelspace/tracing/bind/bind9/bin/named/.libs/named"
 # (isc_loopmgr_run seemed the main run) and then calculated the offset from <main>
 # from the disassembled binary
 # $trace -s $named:main -s $named:main -s $named:main+0xf13 $@
-$trace -s $named:main -s $named:18fb0 $@
+# $trace -s $named:main -s $named:18fb0 $@
 #
 # $trace -s named:main -s libisc.so:isc_loopmgr_run $@
+
+$trace \
+  -s $named:main \
+  -s $named:18fb0 \
+  -s $named:run_server \
+  -s $named:shutdown_server \
+  "$@"
+
+# Not found anywhere
+# -s $named:setup \
+# -s $named:create_managers \
+# -s $named:isc_thread_create \
+# -s $named:isc_thread_main \
+# -s $named:isc_thread_join \
+# -s $named:cleanup \ -> multiple?
+
+# More possibly useful symbols
+# -s $named:named_server_destroy \
+# -s $named:named_server_create \
+
+# Translation of addresses
+# 18fb0 isc_loopmgr_run@plt
+# 199d0 isc_managers_destroy@plt
+# 19430 isc_loopmgr_shutdown@plt
