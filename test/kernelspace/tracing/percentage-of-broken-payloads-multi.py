@@ -25,12 +25,13 @@ with open('./syscalls-per-payload') as f:
 
 payload_data = [l.strip().split(sep=' ') for l in payload_data if not l.startswith('#')]
 
-stopped = {}
-for s in SOFTWARES:
-    stopped[s] = 0
-
 for file in ['multi-phase-seccomp.json', 'multi-phase-phasing.json']:
     print(f'Doing {file}')
+
+    stopped = {}
+    for s in SOFTWARES:
+        stopped[s] = 0
+
     for payload, *malicious_syscalls in payload_data:
         for s in SOFTWARES:
             with open(f'./{s}/{file}') as f:
