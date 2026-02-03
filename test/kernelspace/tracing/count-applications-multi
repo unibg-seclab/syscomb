@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+
+# With multi-phasing, i.e., JSONs with "multi-" prefix, the structure is more
+# standard. Essentially, we always have these indeces
+# 0: all the system
+# 1: main
+# 2: start listening
+# 3: serving
+# 4: cleanup
+#
+# The only exception is memcached, where we have
+# 1: _start (== main)
+# 2: start listening
+# 3: another symbol (skipped)
+# 4: serving
+# 5: cleanup
+
+softwares="apache lighttpd nginx memcached redis bind"
+
+if [[ "$#" = "0" || "$1" = "--help" || "$1" = "-h" ]]; then
+  echo "Usage: count-syscall SYSCALLNAME"
+  echo ""
+  echo "Counts in how many applications we stop the given syscall."
+  echo "We only consider syspart applications, i.e., $softwares"
+  echo "When using seccomp results, we count from serving onward."
+  exit 1
+fi
+
+syscall="$1"
+
+echo "Only outputting applications that do not have the given syscall."
+
+stopped=0
+echo "== seccomp mode"
+for s in $softwares; do
+  case $s in
+    memcached)
+      i=4;;
+    apache|nginx|lighttpd|redis|bind)
+      i=3;;
+  esac
+  out=$(cat "$s/multi-phase-seccomp.json" | jq ".states["$i"].syscalls | index(\"$syscall\")")
+  if [[ "$out" = "null" ]]; then
+    echo "$s"
+    ((stopped++))
+  fi
+done
+echo "stopped in $stopped cases"
+
+stopped=0
+echo "== phasing mode"
+for s in $softwares; do
+  case $s in
+    memcached)
+      i=4;;
+    apache|nginx|lighttpd|redis|bind)
+      i=3;;
+  esac
+  out=$(cat "$s/multi-phase-phasing.json" | jq ".states["$i"].syscalls | index(\"$syscall\")")
+  if [[ "$out" = "null" ]]; then
+    echo "$s"
+    ((stopped++))
+  fi
+done
+echo "stopped in $stopped cases"
