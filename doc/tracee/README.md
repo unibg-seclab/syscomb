@@ -20,9 +20,8 @@ and its output we need to specify a tracing policy and a Tracee configuration.
 
 ### Policy
 
-Despite the [official documentation](https://aquasecurity.github.io/tracee/latest/docs/events/)
-says otherwise, Tracee does not support passing a generic event of type `syscalls`.
-On the other hand, we had to produce a list of events containing all syscalls.
+From the [official documentation](https://aquasecurity.github.io/tracee/latest/docs/events/)
+Tracee supports passing a generic event of type `syscalls`.
 
 In Kubernetes the executable filter does not work, so we use the command name
 instead.
@@ -33,7 +32,6 @@ It is possible to define how the events that Tracee collects should be
 displayed. More information in the [official documentation](https://aquasecurity.github.io/tracee/latest/docs/outputs/output-formats/).
 
 > NOTE: We use a gotemplate to extract the syscall number and its name
-> (differently from the examples `.` reference the tracee.Event class)
 
 In Kubernetes reporoducing the same setup would require to change the Tracee
 image, so we are ok getting all the contents of the tracee.Event.
