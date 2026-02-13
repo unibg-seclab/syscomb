@@ -3,6 +3,6 @@
 
 - rule: Trace syscalls of a benchmark pod
   desc: Trace syscalls enter events caused by a benchmark pod
-  condition: syscall.type exists and evt.dir = > and benchmark
+  condition: syscall.type exists and benchmark
   output: syscall=%syscall.type
   priority: INFO
