@@ -10,8 +10,10 @@ guide.
 
 ## Tracing
 
+To trace system call events run:
+
 ```shell
-docker exec tetragon-container tetra getevents -o compact
+docker exec tetragon tetra getevents -o compact
 ```
 
 ### Tracing policy
@@ -21,12 +23,9 @@ labels, instead we have to use the binary name.
 
 ## Enforcement
 
-This installation uses the latest version of Tetragon, and this requires to
-specify the syscall64 type instead of the uint64 type.
-After the change applying the enforcement policy breaks the system forcing a
-system restart.
+Kprobes requires to manually list all kernel symbols belonging to blocked system
+calls. On the other hand, tracepoints allow to specify both allow-list and
+block-list, but require to use the notify enforcer action for error injection.
 
-An alternative tracingpolicy using the notify killer action (meant to be used
-on systems where the kernel lacks multi kprobe feature) fails, due to missing
-symbols. I bet this is due to Linux kernel v6.5 having support for the multi
-kprobe feature, thus not needing that kind of program.
+To perform the enforcement action synchronously the enforcer should have
+complete coverage of the blocked system calls.

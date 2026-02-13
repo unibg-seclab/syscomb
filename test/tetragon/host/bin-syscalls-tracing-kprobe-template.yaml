@@ -1,14 +1,13 @@
 apiVersion: cilium.io/v1alpha1
 kind: TracingPolicy
 metadata:
-  name: bin-syscalls-tracepoint
+  name: bin-syscalls-tracing-kprobe
 spec:
-  tracepoints:
-  - subsystem: raw_syscalls
-    event: sys_enter
-    args:
-    - index: 4
-      type: uint64
+  lists:
+  - name: all-syscalls
+    type: generated_syscalls
+  kprobes:
+  - call: list:all-syscalls
     selectors:
     - matchBinaries:
       - operator: In

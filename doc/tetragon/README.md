@@ -139,10 +139,3 @@ There are two ways that Tetragon performs enforcement:
   Anyway even using the set of syscall generated with the `tetra` CLI the
   actual attachment of the tracing policy fails to trace the syscalls without
   throwing any errors.
-
-- both enforcement methods follow a deny-list approach
-
-  This can prove suboptimal since the introduction of a new syscall in the
-  kernel would require the update of the policy to keep up with the kernel
-  change. Indeed, currently Tetragon does not provide a way to follow an
-  allow-list approach.

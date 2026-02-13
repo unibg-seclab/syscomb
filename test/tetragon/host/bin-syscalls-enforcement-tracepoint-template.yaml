@@ -1,0 +1,61 @@
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: bin-syscalls-enforcement-tracepoint
+spec:
+  lists:
+  - name: all-syscalls
+    type: generated_syscalls
+  - name: allow-list
+    type: syscalls
+    values:
+    - sys_access
+    - sys_arch_prctl
+    - sys_brk
+    - sys_clock_gettime
+    - sys_close
+    - sys_exit_group
+    - sys_getpid
+    - sys_getrandom
+    - sys_mmap
+    - sys_mprotect
+    - sys_munmap
+    - sys_newfstatat
+    - sys_openat
+    - sys_pread64
+    - sys_prlimit64
+    - sys_read
+    - sys_rseq
+    - sys_set_robust_list
+    - sys_set_tid_address
+    - sys_write
+  enforcers:
+  - calls:
+    # NOTE: A precise block-list would be way more accurate, because the
+    # generated_syscalls does NOT include all syscalls. For instance sys_getpid
+    # is missing
+    - "list:all-syscalls"
+  tracepoints:
+  - subsystem: raw_syscalls
+    event: sys_enter
+    args:
+    - index: 4
+      type: syscall64
+    selectors:
+    - matchArgs:
+      - index: 0
+        operator: NotInMap
+        # operator: InMap
+        values:
+        - list:allow-list
+      matchBinaries:
+      - operator: In
+        values:
+        - BENCHMARK_PATH
+      matchActions:
+      # - action: Post            # log
+      # - action: Sigkill         # kill-process (the syscall is still executed)
+      - action: NotifyEnforcer
+        argError: -1              # errno
+        argSig: 9                 # kill-process (in conjunction with argError
+                                  # the syscall is not executed)

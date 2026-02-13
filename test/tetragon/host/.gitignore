@@ -1,4 +1,4 @@
-bin-syscalls-tracepoint-enforcement.yaml
-bin-syscalls-tracepoint-killer.yaml
-bin-syscalls-tracepoint.yaml
-bin-syscalls.yaml
+bin-syscalls-enforcement-kprobe.yaml
+bin-syscalls-enforcement-tracepoint.yaml
+bin-syscalls-tracing-kprobe.yaml
+bin-syscalls-tracing-tracepoint.yaml

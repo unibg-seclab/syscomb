@@ -1,0 +1,50 @@
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "bin-syscalls-enforcement-kprobe"
+spec:
+  lists:
+  - name: "allow-list"
+    type: "syscalls"
+    values:
+    - "sys_access"
+    - "sys_arch_prctl"
+    - "sys_brk"
+    - "sys_clock_gettime"
+    - "sys_close"
+    - "sys_exit_group"
+    - "sys_getpid"
+    - "sys_getrandom"
+    - "sys_mmap"
+    - "sys_mprotect"
+    - "sys_munmap"
+    - "sys_newfstatat"
+    - "sys_openat"
+    - "sys_pread64"
+    - "sys_prlimit64"
+    - "sys_read"
+    - "sys_rseq"
+    - "sys_set_robust_list"
+    - "sys_set_tid_address"
+    - "sys_write"
+  # TODO: To avoid any error we should list all kernel symbols associated with
+  # the syscalls to block (even the ones that do not have a __x64_ prefix). For
+  # the complete list of kernel symbols supporting error injection, see
+  # /sys/kernel/debug/error_injection/list
+  # - name: "block-list"
+  #   values:
+  #   - "sys_execve"
+  kprobes:
+  - call: "list:allow-list"
+  # - call: "list:block-list"
+    selectors:
+    - matchBinaries:
+      - operator: "In"
+        values:
+        - "/home/matt/tracing/syscalls/benchmark/benchmark"
+      matchActions:
+      - action: "Post"      # log
+      # - action: "Override"  # errno
+      #   argError: -1
+      # - action: "SigKill"   # kill-process (in conjunction with Override the
+      #                       # syscall is not executed)
