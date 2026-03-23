@@ -2,7 +2,7 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-trace="$projroot/tracing/kernelspace/trace"
+trace="$projroot/syscomb trace"
 postgres="$(which postgres)"
 
 # postgres="$projroot/test/kernelspace/tracing/postgres/postgres-source/tmp_install/usr/bin/postgres"
@@ -15,7 +15,7 @@ postgres="$(which postgres)"
 # hard, and we have the perfect main loop as a function
 # If we want to use a stripped version, then the other command should work
 # relatively well
-$trace -s $postgres:main -s $postgres:ServerLoop.isra.0 $@
+# $trace -s $postgres:main -s $postgres:ServerLoop.isra.0 $@
 
 # This is based on a stripped version of postgresl
 # 
@@ -26,3 +26,42 @@ $trace -s $postgres:main -s $postgres:ServerLoop.isra.0 $@
 # Address:        4b21a0
 # PostmasterMain: 4b2ece
 # Delta:          0xd2e
+
+$trace \
+  -s $postgres:main \
+  -s $postgres:ServerLoop.isra.0 \
+  -s $postgres:5981e0 \
+  -s $postgres:564340 \
+  "$@"
+
+# $trace \
+#    1 -s $postgres:main \
+#    2 -s $postgres:745610 \
+#    3 -s $postgres:InitializeSession \
+#    4 -s $postgres:boot_yylex_init \
+#    5 -s $postgres:742df0 \
+#    6 -s $postgres:565d70 \
+#    7 -s $postgres:BackendMain \
+#    8 -s $postgres:5981e0 \
+#    9 -s $postgres:4dc080 \
+#   10 -s $postgres:21e950 \
+#   11 -s $postgres:2d5220 \
+#   12 -s $postgres:ServerLoop.isra.0 \
+#   13 -s $postgres:cleanup.part.0 \
+#   14 -s $postgres:564340 \
+#   "$@"
+
+# Addresses (from objdump)
+# 745610 InitPostgres
+# 742df0 InitPostmasterChild
+# 565d70 InitShmemAllocation
+# 5981e0 PostgresMain
+# 4dc080 PostmasterMain
+# 21e950 boot_yyparse
+# 2d5220 EventTriggerOnLogin
+# 564340 proc_exit
+
+# Notes
+# Not found: EmitConnectionWarnings, main_fn, InitPostmasterDeathWatchHandle, ReadCommand
+#            ExitPostmaster, Cleanup
+# Typo? InitShmemeAllocator
