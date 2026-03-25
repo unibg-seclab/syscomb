@@ -17,7 +17,7 @@
 
 import json
 
-SOFTWARES = ['apache', 'bind', 'lighttpd', 'memcached', 'nginx', 'redis']
+SOFTWARES = ['apache', 'lighttpd', 'nginx', 'memcached', 'redis', 'mysql', 'postgres', 'bind']
 TOT_SHELLCODES = 535  # Taken by faith from previous paper
 
 with open('./syscalls-per-payload') as f:
@@ -25,8 +25,13 @@ with open('./syscalls-per-payload') as f:
 
 payload_data = [l.strip().split(sep=' ') for l in payload_data if not l.startswith('#')]
 
-for file in ['multi-phase-seccomp.json', 'multi-phase-phasing.json']:
-    print(f'Doing {file}')
+is_mono = True
+
+for file in ['multi-phase-seccomp.json', 'multi-phase-seccomp.json', 'multi-phase-phasing.json']:
+    if is_mono:
+        print(f'Doing mono')
+    else:
+        print(f'Doing {file}')
 
     stopped = {}
     for s in SOFTWARES:
@@ -37,7 +42,9 @@ for file in ['multi-phase-seccomp.json', 'multi-phase-phasing.json']:
             with open(f'./{s}/{file}') as f:
                 beesecure_output = json.load(f)
 
-            if s in ['memcached']:
+            if is_mono:
+                i = 1
+            elif s in ['memcached']:
                 i = 4
             else:
                 i = 3
@@ -47,6 +54,7 @@ for file in ['multi-phase-seccomp.json', 'multi-phase-phasing.json']:
             if is_stopped:
                 stopped[s] += 1
             
+    is_mono = False
 
     for k, v in stopped.items():
         percentage = v / TOT_SHELLCODES
