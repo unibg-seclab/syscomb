@@ -2,7 +2,35 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-trace="$projroot/tracing/kernelspace/trace"
+trace="$projroot/syscomb trace"
 mysql="$projroot/test/kernelspace/tracing/mysql/mysql-server/out-build/bin/mysqld"
 
-$trace -s $mysql:main -s $mysql:_ZN26Connection_handler_manager22process_new_connectionEP12Channel_info $@
+# $trace -s $mysql:main -s $mysql:_ZN26Connection_handler_manager22process_new_connectionEP12Channel_info $@
+
+$trace \
+  -s $mysql:main \
+  -s $mysql:_ZL29server_components_initializedv \
+  -s $mysql:e36290 \
+  -s $mysql:_ZL8clean_upb \
+  "$@"
+
+# $trace \
+#   1 -s $mysql:main \
+#   2 -s $mysql:_Z20start_handle_managerv \
+#   3 -s $mysql:_ZL29server_components_initializedv \
+#   4 -s $mysql:1aeaf00 _ZN21Server_state_delegate24before_handle_connectionEP3THD \
+#   5 -s $mysql:e36290 _ZNK22Mysqld_socket_listener47check_and_spawn_admin_connection_handler_threadEv \
+#   6 -s $mysql:_ZN26Connection_handler_manager22process_new_connectionEP12Channel_info \
+#   7 -s $mysql:_Z29unregister_pfs_metric_sourcesv \
+#   8 -s $mysql:_ZL8clean_upb \
+#   9 -s $mysql:_ZL11mysqld_exiti \
+#   "$@"
+
+# Not found
+# setup_conn_event_handler_threads
+# connection_event_loop
+# set_server_shutting_down
+#
+# Addresses:
+# 1aeaf00 _ZN21Server_state_delegate24before_handle_connectionEP3THD
+# e36290 _ZNK22Mysqld_socket_listener47check_and_spawn_admin_connection_handler_threadEv
