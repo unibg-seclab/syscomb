@@ -7,6 +7,7 @@ from typing import Dict, List, Set, Tuple
 
 SOFTWARES = ["apache", "lighttpd", "nginx", "memcached", "redis", "mysql", "postgres", "bind"]
 MODE_HEADERS = {
+    "strace": "== strace mode",
     "mono": "== mono mode",
     "seccomp": "== seccomp mode",
     "phasing": "== phasing mode",
@@ -101,10 +102,13 @@ def parse_cve_table(table_path: Path) -> List[Tuple[List[str], List[str]]]:
 
 
 def parse_count_script_output(output: str) -> Dict[str, Set[str]]:
-    result = {"mono": set(), "seccomp": set(), "phasing": set()}
+    result = {"strace": set(), "mono": set(), "seccomp": set(), "phasing": set()}
     current_mode = None
     for raw_line in output.splitlines():
         line = raw_line.strip()
+        if line == MODE_HEADERS["strace"]:
+            current_mode = "strace"
+            continue
         if line == MODE_HEADERS["mono"]:
             current_mode = "mono"
             continue
@@ -148,10 +152,12 @@ def compute_counts(table_path: Path, script_path: Path, cwd: Path) -> List[dict]
             if sc not in syscall_cache:
                 syscall_cache[sc] = stopped_apps_for_syscall(script_path, sc, cwd)
 
+        strace_apps = set(SOFTWARES)
         mono_apps = set(SOFTWARES)
         seccomp_apps = set(SOFTWARES)
         phasing_apps = set(SOFTWARES)
         for sc in syscalls:
+            strace_apps &= syscall_cache[sc]["strace"]
             mono_apps &= syscall_cache[sc]["mono"]
             seccomp_apps &= syscall_cache[sc]["seccomp"]
             phasing_apps &= syscall_cache[sc]["phasing"]
@@ -160,6 +166,8 @@ def compute_counts(table_path: Path, script_path: Path, cwd: Path) -> List[dict]
             {
                 "cves": cves,
                 "syscalls": syscalls,
+                "strace_count": len(strace_apps),
+                "strace_apps": sorted(strace_apps),
                 "mono_count": len(mono_apps),
                 "mono_apps": sorted(mono_apps),
                 "seccomp_count": len(seccomp_apps),
@@ -176,6 +184,7 @@ def print_results(results: List[dict]) -> None:
         cve_label = ", ".join(row["cves"])
         syscall_label = ", ".join(row["syscalls"])
         print(f"{cve_label}\n  syscalls: {syscall_label}")
+        print(f"  strace: {row['strace_count']} -> {', '.join(row['strace_apps']) if row['strace_apps'] else '-'}")
         print(
             f"  mono: {row['mono_count']} -> {', '.join(row['mono_apps']) if row['mono_apps'] else '-'}"
         )

@@ -31,6 +31,16 @@ syscall="$1"
 echo "Only outputting applications that do not have the given syscall."
 
 stopped=0
+echo "== strace mode"
+for s in $softwares; do
+  if ! grep -q "$syscall" "$s/strace-full.txt"; then
+    echo "$s"
+    ((stopped++))
+  fi
+done
+echo "stopped in $stopped cases"
+
+stopped=0
 echo "== mono mode"
 for s in $softwares; do
   i=1
