@@ -31,12 +31,24 @@ syscall="$1"
 echo "Only outputting applications that do not have the given syscall."
 
 stopped=0
+echo "== mono mode"
+for s in $softwares; do
+  i=1
+  out=$(cat "$s/multi-phase-seccomp.json" | jq ".states["$i"].syscalls | index(\"$syscall\")")
+  if [[ "$out" = "null" ]]; then
+    echo "$s"
+    ((stopped++))
+  fi
+done
+echo "stopped in $stopped cases"
+
+stopped=0
 echo "== seccomp mode"
 for s in $softwares; do
   case $s in
     memcached)
       i=4;;
-    apache|nginx|lighttpd|redis|bind)
+    apache|nginx|lighttpd|redis|mysql|postgres|bind)
       i=3;;
   esac
   out=$(cat "$s/multi-phase-seccomp.json" | jq ".states["$i"].syscalls | index(\"$syscall\")")
@@ -53,7 +65,7 @@ for s in $softwares; do
   case $s in
     memcached)
       i=4;;
-    apache|nginx|lighttpd|redis|bind)
+    apache|nginx|lighttpd|redis|mysql|postgres|bind)
       i=3;;
   esac
   out=$(cat "$s/multi-phase-phasing.json" | jq ".states["$i"].syscalls | index(\"$syscall\")")
