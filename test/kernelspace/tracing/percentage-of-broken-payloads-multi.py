@@ -20,10 +20,44 @@ import json
 SOFTWARES = ['apache', 'lighttpd', 'nginx', 'memcached', 'redis', 'mysql', 'postgres', 'bind']
 TOT_SHELLCODES = 535  # Taken by faith from previous paper
 
+def is_payload_stopped(allowed_syscalls, malicious_syscalls):
+    return len(set(allowed_syscalls) & set(malicious_syscalls)) != len(set(malicious_syscalls))
+
+
+def reset_stopped(stopped):
+    for s in SOFTWARES:
+        stopped[s] = 0
+
+
+def print_output(stopped):
+    for k, v in stopped.items():
+        percentage = v / TOT_SHELLCODES
+        print(f'{k}: {percentage * 100} (total {v})')
+    print('')
+
+
 with open('./syscalls-per-payload') as f:
     payload_data = f.readlines()
 
 payload_data = [l.strip().split(sep=' ') for l in payload_data if not l.startswith('#')]
+stopped = {}
+
+# Handling strace
+
+reset_stopped(stopped)
+for payload, *malicious_syscalls in payload_data:
+    for s in SOFTWARES:
+        with open(f'./{s}/strace-full.txt') as f:
+            strace_output = f.readlines()
+
+        strace_output = [syscall.strip() for syscall in strace_output]
+        if is_payload_stopped(strace_output, malicious_syscalls):
+            stopped[s] += 1
+
+print('Doing strace')
+print_output(stopped)
+
+# Handling our solution
 
 is_mono = True
 
@@ -33,9 +67,7 @@ for file in ['multi-phase-seccomp.json', 'multi-phase-seccomp.json', 'multi-phas
     else:
         print(f'Doing {file}')
 
-    stopped = {}
-    for s in SOFTWARES:
-        stopped[s] = 0
+    reset_stopped(stopped)
 
     for payload, *malicious_syscalls in payload_data:
         for s in SOFTWARES:
@@ -50,14 +82,8 @@ for file in ['multi-phase-seccomp.json', 'multi-phase-seccomp.json', 'multi-phas
                 i = 3
             allowed_syscalls = beesecure_output['states'][i]['syscalls']
 
-            is_stopped = len(set(allowed_syscalls) & set(malicious_syscalls)) != len(set(malicious_syscalls))
-            if is_stopped:
+            if is_payload_stopped(allowed_syscalls, malicious_syscalls):
                 stopped[s] += 1
             
     is_mono = False
-
-    for k, v in stopped.items():
-        percentage = v / TOT_SHELLCODES
-        print(f'{k}: {percentage * 100} (total {v})')
-
-    print('')
+    print_output(stopped)
