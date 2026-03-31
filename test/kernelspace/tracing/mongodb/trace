@@ -2,7 +2,7 @@
 
 projroot="$(git rev-parse --show-toplevel)"
 
-trace="$projroot/tracing/kernelspace/trace"
+trace="$projroot/syscomb trace"
 mongod="$(which mongod)"
 
 # For some reason, mongo's binary has some offset into their addresses
@@ -18,4 +18,33 @@ mongod="$(which mongod)"
 #        8d58cf0 <_ZN5mongo6Client10initThreadENS_10StringDataEPNS_7ServiceESt10shared_ptrINS_9transport7SessionEE>
 # which is the first instruction of _initAndListen
 # After the last call
-$trace -s $mongod:main -s $mongod:_ZN5mongo11mongod_mainEiPPc -s $mongod:_ZN5mongo6Client10initThreadENS_10StringDataEPNS_7ServiceESt10shared_ptrINS_9transport7SessionEE $@
+# $trace -s $mongod:main -s $mongod:_ZN5mongo11mongod_mainEiPPc -s $mongod:_ZN5mongo6Client10initThreadENS_10StringDataEPNS_7ServiceESt10shared_ptrINS_9transport7SessionEE $@
+
+
+# $trace \
+#   -s $mongod:main \
+#   -s $mongod:2f7f4c0  \
+#   -s $mongod:_ZN5mongo9transport15ServiceExecutor10startupAllEPNS_14ServiceContextE \
+#   -s $mongod:_ZN5mongo22ServerLifecycleMonitor18onFinishingStartupEv \
+#   -s $mongod:_ZN5mongo9transport15SessionWorkflow5startEv \
+#   -s $mongod:_ZN5mongo9transport15SessionWorkflow4Impl15_receiveRequestEv \
+#   -s $mongod:_ZN5mongo9transport15SessionWorkflow4Impl13_dispatchWorkEv \
+#   -s $mongod:_ZN5mongo15waitForShutdownEv \
+#   -s $mongod:_ZN5mongo11exitCleanlyENS_8ExitCodeE \
+#   -s $mongod:_ZN5mongo19shutdownNoTerminateERKNS_16ShutdownTaskArgsE \
+#   -s $mongod:47c33e0 \
+#   -s $mongod:901b880 \
+#   "$@"
+
+$trace \
+  -s $mongod:main \
+  -s $mongod:_ZN5mongo9transport15ServiceExecutor10startupAllEPNS_14ServiceContextE \
+  -s $mongod:_ZN5mongo9transport15SessionWorkflow4Impl15_receiveRequestEv \
+  -s $mongod:_ZN5mongo11exitCleanlyENS_8ExitCodeE \
+  "$@"
+  
+# 2f7f4c0 _ZTSZN5mongo12_GLOBAL__N_114_initAndListenEPNS_14ServiceContextEiEUlPNS_16OperationContextEE_
+# 47c33e0 _ZN5mongo23ServiceEntryPointMongod13handleRequestEPNS_16OperationContextERKNS_7MessageE
+# 4749770 _ZN5mongo12_GLOBAL__N_112shutdownTaskERKNS_16ShutdownTaskArgsE
+# 901b880 _ZN5mongo12_GLOBAL__N_126runRegisteredShutdownTasksESt5stackINS_15unique_functionIFvRKNS_16ShutdownTaskArgsEEEESt5dequeIS7_SaIS7_EEES5_
+
