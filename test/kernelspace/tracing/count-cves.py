@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
-SOFTWARES = ["apache", "lighttpd", "nginx", "memcached", "redis", "mysql", "postgres", "bind"]
+SOFTWARES = ["apache", "lighttpd", "nginx", "memcached", "mongodb", "redis", "mysql", "postgres", "bind"]
 MODE_HEADERS = {
     "strace": "== strace mode",
     "mono": "== mono mode",

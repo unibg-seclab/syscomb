@@ -15,7 +15,7 @@
 # 4: serving
 # 5: cleanup
 
-softwares="apache lighttpd nginx memcached redis mysql postgres bind"
+softwares="apache lighttpd nginx memcached mongodb redis mysql postgres bind"
 
 if [[ "$#" = "0" || "$1" = "--help" || "$1" = "-h" ]]; then
   echo "Usage: count-syscall SYSCALLNAME"

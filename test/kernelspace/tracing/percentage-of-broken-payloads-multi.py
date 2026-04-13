@@ -17,7 +17,7 @@
 
 import json
 
-SOFTWARES = ['apache', 'lighttpd', 'nginx', 'memcached', 'redis', 'mysql', 'postgres', 'bind']
+SOFTWARES = ['apache', 'lighttpd', 'nginx', 'memcached', 'mongodb', 'redis', 'mysql', 'postgres', 'bind']
 TOT_SHELLCODES = 535  # Taken by faith from previous paper
 
 def is_payload_stopped(allowed_syscalls, malicious_syscalls):
