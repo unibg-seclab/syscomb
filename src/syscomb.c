@@ -273,6 +273,12 @@ int main(int argc, char **argv) {
     while (!exiting) {
         nanosleep(&SLEEP_DURATION, NULL);
 
+        // Terminate tracing when we reach the target duration
+        if (args->tracing && args->trace.duration && time(NULL) > time_end) {
+            exiting = 1;
+            continue;
+        }
+
         if (args->filter_type == TASK_FILTER_NONE ||
             args->filter_type == TASK_FILTER_UID ||
             args->filter_type == TASK_FILTER_BINARY) {
@@ -292,11 +298,9 @@ int main(int argc, char **argv) {
             goto cleanup;
         }
 
-        // Terminate tracing when:
-        // - we attached to the target task and all tracee tasks are terminated
-        // - we reach the target duration
-        if ((session.is_attached && !session.tracee_task_count) ||
-            (args->tracing && args->trace.duration && time(NULL) > time_end)) {
+        // Terminate tracing when we attached to the target task and all tracee
+        // tasks are terminated
+        if (session.is_attached && !session.tracee_task_count) {
             exiting = 1;
         }
     }
