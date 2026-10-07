@@ -37,9 +37,7 @@ int setup_folders() {
 
     // We can assume /run exists on the system
     if (stat(SERVER_RUNTIME_FOLDER, &st) == -1)
-        err = mkdir(SERVER_RUNTIME_FOLDER, 0700);
-
-    chmod(SERVER_RUNTIME_FOLDER, 0755);
+        err = mkdir(SERVER_RUNTIME_FOLDER, 0755);
 
     return err;
 }
