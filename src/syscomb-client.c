@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    pid_t pid = 0;
+    pid_t pid = -1;
     if (task->filter_type == TASK_FILTER_CHILD) {
         // Determine user and group ids for the command runner process
         uid_t uid = task->uid != INVALID_UID ? task->uid : get_original_uid();
@@ -69,9 +69,8 @@ int main(int argc, char **argv) {
         // Spawn a child process, if necessary change its user permissions, and
         // wait for a notification from the parent to start the execution of the
         // command
-        pid = setup_command_runner(task->command_and_args, uid, gid);
-        if (pid < 0) {
-            err = -pid;
+        err = setup_command_runner(task->command_and_args, uid, gid, &pid);
+        if (err) {
             fprintf(stderr, "failed to setup command runner: %s\n",
                     strerror(err));
             goto cleanup;

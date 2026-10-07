@@ -44,7 +44,7 @@ int main(int argc, char **argv) {
     struct syscomb_bpf *skel = NULL;
     struct bpf_link **links = NULL;
     uint32_t session_id = 0;
-    pid_t pid;
+    pid_t pid = -1;
     uid_t uid;
     gid_t gid;
     int instance;
@@ -177,9 +177,8 @@ int main(int argc, char **argv) {
         // Spawn a child process, if necessary change its user permissions, and
         // wait for a notification from the parent to start the execution of the
         // command
-        pid = setup_command_runner(args->command_and_args, uid, gid);
-        if (pid < 0) {
-            err = -pid;
+        err = setup_command_runner(args->command_and_args, uid, gid, &pid);
+        if (err) {
             fprintf(stderr, "failed to setup command runner: %s\n",
                     strerror(err));
             goto cleanup;

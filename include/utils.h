@@ -61,7 +61,7 @@ uid_t get_original_uid();
  * Get group id of the original group (i.e., the group before the execution of
  * sudo)
  */
-uid_t get_original_gid();
+gid_t get_original_gid();
 
 /*
  * Resume environment variables to what they were before running sudo
@@ -85,9 +85,9 @@ int get_elf_section(char *path, const char *section_name, char **section_content
  * permissions and waits for the notification of the parent before executing the
  * command
  *
- * Returns 0 on success, a negative value on error
+ * Returns 0 on success, otherwise an error code
  */
-int setup_command_runner(char **command_and_args, uid_t uid, gid_t gid);
+int setup_command_runner(char **command_and_args, uid_t uid, gid_t gid, pid_t *pid);
 
 /*
  * Send signal to the process and wait for it to exit.

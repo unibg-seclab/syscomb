@@ -11,6 +11,7 @@
 #include <ctype.h>
 #include <elf.h>
 #include <errno.h>
+#include <grp.h>
 #include <poll.h>
 #include <pwd.h>
 #include <signal.h>
@@ -247,7 +248,7 @@ int get_path_sym_and_offset(char *attachment_point, char **path, char **sym,
     return 0;
 }
 
-uid_t get_original_id(const char *env) {
+uid_t get_id_from_env_var(const char *env) {
     char *str;
     long id;
 
@@ -266,11 +267,19 @@ uid_t get_original_id(const char *env) {
 }
 
 uid_t get_original_uid() {
-    return get_original_id("SUDO_UID");
+    uid_t uid = get_id_from_env_var("SUDO_UID");
+    if (uid == INVALID_UID) {
+        uid = getuid();
+    }
+    return uid;
 }
 
-uid_t get_original_gid() {
-    return get_original_id("SUDO_GID");
+gid_t get_original_gid() {
+    gid_t gid = get_id_from_env_var("SUDO_GID");
+    if (gid == INVALID_GID) {
+        gid = getgid();
+    }
+    return gid;
 }
 
 int resume_env_variables() {
@@ -584,10 +593,14 @@ cleanup:
 
 // TODO: Implement get_elf_info (class, entry point, machine)
 
-int setup_command_runner(char **command_and_args, uid_t uid, gid_t gid) {
+int setup_command_runner(char **command_and_args, uid_t uid, gid_t gid, pid_t *pid) {
     sigset_t mask;
-    pid_t pid;
+    struct passwd *pw = NULL;
     int err, sig;
+
+    if (!command_and_args || !command_and_args[0] || !pid) {
+        return EINVAL;
+    }
 
     sigemptyset(&mask);
     sigaddset(&mask, SIGUSR1);
@@ -596,15 +609,31 @@ int setup_command_runner(char **command_and_args, uid_t uid, gid_t gid) {
     // signals before the child is ready to receive it
     sigprocmask(SIG_BLOCK, &mask, NULL);
 
-    pid = fork();
-    if (pid == -1) {
-        err = -errno;
+    *pid = fork();
+    if (*pid == -1) {
         perror("failed to fork current process");
-        return err;
+        return errno;
     }
 
-    if (pid == 0 /* child process */) {
+    if (*pid == 0 /* child process */) {
         // Set desired UNIX permissions before the execution of the command
+
+        // Set the process’s supplementary groups to the default group set for
+        // the user
+        if (uid != INVALID_UID && uid != getuid()) {
+            pw = getpwuid(uid);
+            if (!pw) {
+                fprintf(stderr, "failed to retrieve user information for user "
+                        "id %d: %s\n", uid, strerror(errno));
+                return errno;
+            }
+            err = initgroups(pw->pw_name, gid != INVALID_GID ? gid : pw->pw_gid);
+            if (err) {
+                fprintf(stderr, "failed to initialize groups for user id %d: "
+                        "%s\n", uid, strerror(errno));
+                return errno;
+            }
+        }
 
         // Set group id when either the user specified it or we were able to
         // retrieve the previous one
@@ -636,10 +665,9 @@ int setup_command_runner(char **command_and_args, uid_t uid, gid_t gid) {
         // Run command with empty environment
         err = execvpe(command_and_args[0], command_and_args, NULL);
         if (err) {
-            err = -errno;
             fprintf(stderr, "failed to execute command %s: %s\n",
-                    command_and_args[0], strerror(err));
-            return err;
+                    command_and_args[0], strerror(errno));
+            return errno;
         }
     }
 
@@ -648,7 +676,7 @@ int setup_command_runner(char **command_and_args, uid_t uid, gid_t gid) {
     // Unblock signals in the parent process
     sigprocmask(SIG_UNBLOCK, &mask, NULL);
 
-    return pid;
+    return 0;
 }
 
 int kill_and_wait_process(pid_t pid) {
